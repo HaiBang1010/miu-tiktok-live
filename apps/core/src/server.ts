@@ -1,0 +1,106 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import fastifyStatic from '@fastify/static';
+import fastifyWebsocket from '@fastify/websocket';
+import { clientMessageSchema, WS_PATH } from '@miu/shared';
+import Fastify from 'fastify';
+import type { WebSocket } from 'ws';
+import { createBridge, MockBridge } from './bridge/index.js';
+import { loadConfig, ROOT_DIR } from './config.js';
+import { GameEngine } from './game/engine.js';
+import { createSanitizer } from './moderation.js';
+import { StageHub } from './ws/hub.js';
+
+const config = loadConfig();
+const isDev = config.env.NODE_ENV !== 'production';
+
+const app = Fastify({
+  logger: isDev
+    ? { transport: { target: 'pino-pretty', options: { ignore: 'pid,hostname' } } }
+    : true,
+});
+
+const hub: StageHub = new StageHub(() => engine.snapshot());
+const engine = new GameEngine({
+  game: config.game,
+  cats: config.cats,
+  bridgeMode: config.env.BRIDGE_MODE,
+  sanitize: createSanitizer(config.bannedWords),
+  emit: (event) => hub.broadcast(event),
+});
+const bridge = createBridge(config.env);
+
+function sendError(socket: WebSocket, message: string): void {
+  socket.send(JSON.stringify({ error: message }));
+}
+
+function handleClientMessage(socket: WebSocket, raw: string): void {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    sendError(socket, 'invalid JSON');
+    return;
+  }
+  const parsed = clientMessageSchema.safeParse(json);
+  if (!parsed.success) {
+    sendError(socket, 'invalid message');
+    return;
+  }
+  const message = parsed.data;
+
+  switch (message.type) {
+    case 'hello':
+      hub.setRole(socket, message.role);
+      hub.sendSnapshot(socket);
+      return;
+    case 'snapshot.request':
+      hub.sendSnapshot(socket);
+      return;
+    case 'admin.simulate':
+    case 'admin.simulateViewers': {
+      if (hub.roleOf(socket) !== 'admin') {
+        sendError(socket, 'admin commands require role admin');
+        return;
+      }
+      // Never mix fake events into a real live session.
+      if (!(bridge instanceof MockBridge)) {
+        sendError(socket, 'simulation is only available with BRIDGE_MODE=mock');
+        return;
+      }
+      if (message.type === 'admin.simulate') bridge.inject(message.event);
+      else bridge.simulateViewers(message.count);
+      return;
+    }
+  }
+}
+
+await app.register(fastifyWebsocket);
+
+app.get('/health', async () => ({ ok: true, bridge: bridge.mode, clients: hub.size }));
+
+app.get(WS_PATH, { websocket: true }, (socket) => {
+  hub.add(socket);
+  socket.on('message', (data) => handleClientMessage(socket, String(data)));
+});
+
+// Built overlay, served at a fixed address for TikTok LIVE Studio / OBS.
+const stageDist = join(ROOT_DIR, 'apps/stage/dist');
+if (existsSync(stageDist)) {
+  await app.register(fastifyStatic, { root: stageDist, prefix: '/stage/' });
+  app.get('/stage', (_req, reply) => reply.redirect('/stage/'));
+} else {
+  app.log.warn('apps/stage/dist not found; run `pnpm build` to serve the overlay at /stage');
+}
+
+await bridge.start((event) => engine.handle(event));
+await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
+
+const shutdown = async (signal: string) => {
+  app.log.info(`${signal} received, shutting down`);
+  await bridge.stop();
+  await app.close();
+  process.exit(0);
+};
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));

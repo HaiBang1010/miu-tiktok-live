@@ -1,0 +1,8 @@
+{
+  "cats": [
+    { "id": 1, "name": "Miu Cam", "color": "#F59E0B" },
+    { "id": 2, "name": "Miu Xám", "color": "#64748B" },
+    { "id": 3, "name": "Miu Mun", "color": "#1F2937" },
+    { "id": 4, "name": "Miu Tam", "color": "#EC4899" }
+  ]
+}

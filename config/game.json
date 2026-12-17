@@ -1,0 +1,25 @@
+{
+  "teams": {
+    "maxSwitchesPerSession": 1
+  },
+  "round": {
+    "questionSeconds": 20,
+    "revealSeconds": 4,
+    "intermissionSeconds": [10, 15],
+    "autoAdvance": true
+  },
+  "scoring": {
+    "correctPoints": 10,
+    "speedBonus": [5, 3, 2],
+    "comebackMultiplier": 1.2
+  },
+  "progression": {
+    "levelBase": 500,
+    "levelExponent": 1.5,
+    "sessionWinnerBonus": 0.2
+  },
+  "commands": {
+    "scoreCooldownSeconds": 30,
+    "menuCooldownSeconds": 60
+  }
+}

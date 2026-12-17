@@ -1,0 +1,194 @@
+import type { ClientMessage, LiveEvent, StageEvent } from '@miu/shared';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useAdmin } from './store';
+
+type Send = (message: ClientMessage) => void;
+
+const inputClass =
+  'w-full rounded-md bg-slate-800 px-3 py-2 text-sm outline-none ring-1 ring-slate-700 focus:ring-sky-500';
+const buttonClass =
+  'rounded-md bg-sky-600 px-3 py-2 text-sm font-semibold hover:bg-sky-500 disabled:opacity-40';
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl bg-slate-900 p-4 ring-1 ring-slate-800">
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Status() {
+  const { socket, snapshot } = useAdmin();
+  const dot = (ok: boolean) => (ok ? 'bg-emerald-400' : 'bg-rose-500');
+  return (
+    <Panel title="Status">
+      <div className="space-y-2 text-sm">
+        <div className="flex items-center gap-2">
+          <span className={`h-2 w-2 rounded-full ${dot(socket === 'open')}`} />
+          Core socket: {socket}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`h-2 w-2 rounded-full ${dot(snapshot?.bridge.status === 'connected')}`} />
+          Bridge: {snapshot?.bridge.mode ?? '-'} / {snapshot?.bridge.status ?? '-'}
+        </div>
+        <div>Viewers: {snapshot?.viewers ?? 0}</div>
+      </div>
+    </Panel>
+  );
+}
+
+function Teams() {
+  const snapshot = useAdmin((s) => s.snapshot);
+  if (!snapshot) return null;
+  return (
+    <Panel title="Teams">
+      <div className="grid grid-cols-2 gap-2">
+        {snapshot.cats.map((cat) => (
+          <div key={cat.id} className="flex items-center gap-2 rounded-md bg-slate-800 p-2">
+            <span className="h-4 w-4 rounded-full" style={{ background: cat.color }} />
+            <span className="flex-1 text-sm">
+              {cat.id}. {cat.name}
+            </span>
+            <span className="font-mono text-sm">
+              {snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
+  const [userId, setUserId] = useState('test-user');
+  const [nickname, setNickname] = useState('Tester');
+  const [text, setText] = useState('1');
+  const [giftName, setGiftName] = useState('Rose');
+  const [diamonds, setDiamonds] = useState(1);
+  const [repeat, setRepeat] = useState(1);
+
+  const simulate = (event: LiveEvent) => send({ type: 'admin.simulate', event });
+  const user = () => ({ userId, nickname, ts: Date.now() });
+
+  const sendChat = (e: FormEvent) => {
+    e.preventDefault();
+    simulate({ type: 'chat', ...user(), avatar: '', text });
+  };
+
+  return (
+    <Panel title="Simulate (mock bridge)">
+      {!enabled && (
+        <p className="mb-3 text-sm text-amber-400">
+          Simulation is only available with BRIDGE_MODE=mock.
+        </p>
+      )}
+      <fieldset disabled={!enabled} className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {[1, 20, 100].map((count) => (
+            <button
+              key={count}
+              className={buttonClass}
+              onClick={() => send({ type: 'admin.simulateViewers', count })}
+            >
+              +{count} viewers
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <input className={inputClass} value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="userId" />
+          <input className={inputClass} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="nickname" />
+        </div>
+
+        <form onSubmit={sendChat} className="flex gap-2">
+          <input className={inputClass} value={text} onChange={(e) => setText(e.target.value)} placeholder="comment" />
+          <button className={buttonClass}>Comment</button>
+        </form>
+
+        <div className="flex gap-2">
+          <input className={inputClass} value={giftName} onChange={(e) => setGiftName(e.target.value)} placeholder="gift name" />
+          <input className={`${inputClass} w-24`} type="number" min={0} value={diamonds} onChange={(e) => setDiamonds(Number(e.target.value))} title="diamonds" />
+          <input className={`${inputClass} w-20`} type="number" min={1} value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} title="repeat" />
+          <button
+            className={buttonClass}
+            onClick={() =>
+              simulate({
+                type: 'gift',
+                ...user(),
+                giftId: 0,
+                giftName,
+                diamonds,
+                repeatCount: Math.max(1, repeat),
+                streakEnded: true,
+              })
+            }
+          >
+            Gift
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          <button className={buttonClass} onClick={() => simulate({ type: 'like', userId, count: 15, ts: Date.now() })}>
+            Like x15
+          </button>
+          <button className={buttonClass} onClick={() => simulate({ type: 'follow', ...user() })}>
+            Follow
+          </button>
+        </div>
+      </fieldset>
+    </Panel>
+  );
+}
+
+function summarize(event: StageEvent): string {
+  switch (event.type) {
+    case 'debug.event': {
+      const { type: _type, ...rest } = event.event;
+      return `${event.event.type} ${JSON.stringify(rest)}`;
+    }
+    case 'state.snapshot':
+      return 'snapshot';
+    default: {
+      const { type: _type, ...rest } = event;
+      return JSON.stringify(rest);
+    }
+  }
+}
+
+function Log() {
+  const { log, clearLog } = useAdmin();
+  return (
+    <Panel title="Event log">
+      <button className="mb-2 text-xs text-slate-400 hover:text-slate-200" onClick={clearLog}>
+        Clear
+      </button>
+      <div className="h-[60vh] overflow-auto font-mono text-xs">
+        {log.map((entry) => (
+          <div key={entry.seq} className="flex gap-2 border-b border-slate-800 py-1">
+            <span className="w-10 shrink-0 text-slate-500">{entry.seq}</span>
+            <span className="w-28 shrink-0 text-sky-400">{entry.event.type}</span>
+            <span className="break-all text-slate-300">{summarize(entry.event)}</span>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+export function App({ send }: { send: Send }) {
+  const mode = useAdmin((s) => s.snapshot?.bridge.mode);
+  return (
+    <main className="mx-auto grid max-w-6xl gap-4 p-6 md:grid-cols-[380px_1fr]">
+      <div className="space-y-4">
+        <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
+        <Status />
+        <Teams />
+        <Simulator send={send} enabled={mode === 'mock'} />
+      </div>
+      <Log />
+    </main>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@miu/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ws-client": "./src/ws-client.ts",
+    "./i18n/vi": "./src/i18n/vi.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

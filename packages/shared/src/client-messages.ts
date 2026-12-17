@@ -1,0 +1,18 @@
+import { z } from 'zod';
+import { liveEventSchema } from './live-events.js';
+
+/** Messages stage and admin send to core over WebSocket. */
+export const clientMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello'), role: z.enum(['stage', 'admin']) }),
+  z.object({ type: z.literal('snapshot.request') }),
+  /** Admin only, mock bridge only: inject one fake live event. */
+  z.object({ type: z.literal('admin.simulate'), event: liveEventSchema }),
+  /** Admin only, mock bridge only: spawn fake viewers that join random teams. */
+  z.object({
+    type: z.literal('admin.simulateViewers'),
+    count: z.number().int().min(1).max(500),
+  }),
+]);
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+export type ClientRole = Extract<ClientMessage, { type: 'hello' }>['role'];
