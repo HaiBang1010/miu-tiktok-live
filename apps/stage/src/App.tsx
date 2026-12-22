@@ -1,18 +1,16 @@
 import {
   CHOICE_LETTERS,
-  ROUND_STATES,
-  type CatPlayState,
   type CatView,
   type LeaderboardView,
   type LiveEvent,
   type RoundView,
   type SessionResultView,
-  type TeamView,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useState } from 'react';
 import { catName } from './cats';
-import { useStage } from './store';
+import type { CatTileView, ContentZone, SessionZone } from './presenter';
+import { presenter, useStage } from './store';
 
 const STAGE_WIDTH = 1080;
 const STAGE_HEIGHT = 1920;
@@ -30,15 +28,7 @@ function useStageScale(): number {
   return scale;
 }
 
-function CatTile({
-  cat,
-  team,
-  play,
-}: {
-  cat: CatView;
-  team: TeamView | undefined;
-  play: CatPlayState;
-}) {
+function CatTile({ tile: { cat, members, play } }: { tile: CatTileView }) {
   return (
     <div className={`cat-tile cat-play-${play}`} style={{ borderColor: cat.color }}>
       {/* Placeholder until the cat clips exist (week 3). */}
@@ -47,33 +37,26 @@ function CatTile({
       </div>
       <div className="cat-name">{cat.name}</div>
       <div className="cat-level">{vi.catLevel(cat.level)}</div>
-      <div className="cat-members">{vi.members(team?.members ?? 0)}</div>
+      <div className="cat-members">{vi.members(members)}</div>
     </div>
   );
 }
 
 const MAX_CORRECT_NAMES = 5;
 
-function useSecondsLeft(endsAt: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, []);
-  return Math.max(0, Math.ceil((endsAt - now) / 1000));
-}
-
 /** Question, countdown, answered counts and, after the answer window, the result. */
 function RoundPanel({
   round,
+  secondsLeft,
   cats,
   paused,
 }: {
   round: RoundView;
+  /** Null once the answer window has closed. */
+  secondsLeft: number | null;
   cats: CatView[];
   paused: boolean;
 }) {
-  const secondsLeft = useSecondsLeft(round.endsAt);
   const { result } = round;
   const names = result?.correctPlayers.map((p) => p.nickname) ?? [];
 
@@ -219,11 +202,51 @@ function describe(event: LiveEvent): string {
   }
 }
 
+/** The content zone for a session state; `paused` marks the round countdown as paused. */
+function SessionContent({
+  zone,
+  cats,
+  paused,
+}: {
+  zone: SessionZone;
+  cats: CatView[];
+  paused: boolean;
+}) {
+  switch (zone.mode) {
+    case 'question':
+    case 'result':
+      return (
+        <RoundPanel
+          key={zone.round.roundId}
+          round={zone.round}
+          secondsLeft={zone.mode === 'question' ? zone.secondsLeft : null}
+          cats={cats}
+          paused={paused}
+        />
+      );
+    case 'leaderboard':
+      return <LeaderboardPanel leaderboard={zone.leaderboard} cats={cats} />;
+    case 'summary':
+      return <SummaryPanel result={zone.result} cats={cats} />;
+    case 'joining':
+    case 'blank':
+      return null;
+  }
+}
+
+function Content({ zone, cats }: { zone: ContentZone; cats: CatView[] }) {
+  return zone.mode === 'paused' ? (
+    <SessionContent zone={zone.behind} cats={cats} paused />
+  ) : (
+    <SessionContent zone={zone} cats={cats} paused={false} />
+  );
+}
+
 export function App() {
   const scale = useStageScale();
-  const { snapshot, toasts, debug, socket } = useStage();
-  const round =
-    snapshot?.round && ROUND_STATES.includes(snapshot.session.state) ? snapshot.round : null;
+  const { presenter: state, now, socket } = useStage();
+  const view = presenter.present(state, now);
+  const cats = view.catTiles.map((tile) => tile.cat);
 
   return (
     <div
@@ -231,44 +254,22 @@ export function App() {
       style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT, transform: `scale(${scale})` }}
     >
       <header className="stage-header">
-        <div className="join-hint">
-          {snapshot?.session.state === 'lobby' ? vi.session.lobby : vi.joinHint}
-        </div>
+        <div className="join-hint">{view.header.lobby ? vi.session.lobby : vi.joinHint}</div>
         <div className="ai-label">{vi.aiLabel}</div>
       </header>
 
-      {snapshot && (
+      {view.catTiles.length > 0 && (
         <section className="cat-grid">
-          {snapshot.cats.map((cat) => (
-            <CatTile
-              key={cat.id}
-              cat={cat}
-              team={snapshot.teams.find((t) => t.catId === cat.id)}
-              play={snapshot.catPlay[cat.id]}
-            />
+          {view.catTiles.map((tile) => (
+            <CatTile key={tile.cat.id} tile={tile} />
           ))}
         </section>
       )}
 
-      {snapshot && round && (
-        <RoundPanel
-          key={round.roundId}
-          round={round}
-          cats={snapshot.cats}
-          paused={snapshot.session.paused}
-        />
-      )}
-
-      {snapshot?.session.state === 'intermission' && (
-        <LeaderboardPanel leaderboard={snapshot.leaderboard} cats={snapshot.cats} />
-      )}
-
-      {snapshot?.sessionResult && (
-        <SummaryPanel result={snapshot.sessionResult} cats={snapshot.cats} />
-      )}
+      <Content zone={view.contentZone} cats={cats} />
 
       <section className="toasts">
-        {toasts.map((t) => (
+        {view.toasts.visible.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>
             {t.text}
           </div>
@@ -278,10 +279,10 @@ export function App() {
       {showDebug && (
         <aside className="debug">
           <div>
-            socket: {socket} · bridge: {snapshot?.bridge.mode}/{snapshot?.bridge.status} ·
-            viewers: {snapshot?.viewers ?? 0}
+            socket: {socket} · bridge: {view.debug.bridge?.mode}/{view.debug.bridge?.status} ·
+            viewers: {view.debug.viewers}
           </div>
-          {debug.map((e, i) => (
+          {view.debug.events.map((e, i) => (
             <div key={i}>{describe(e)}</div>
           ))}
         </aside>

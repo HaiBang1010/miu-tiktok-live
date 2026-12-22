@@ -4,3 +4,4 @@ export * from './client-messages.js';
 
 export const WS_PATH = '/ws';
 export * from './snapshot.js';
+export * from './stage-config.js';

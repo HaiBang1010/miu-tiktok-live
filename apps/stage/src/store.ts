@@ -1,81 +1,37 @@
-import { applyStageEvent, type GameSnapshot, type LiveEvent, type StageEvent, type ToastKind } from '@miu/shared';
+import type { StageEvent } from '@miu/shared';
 import type { SocketStatus } from '@miu/shared/ws-client';
-import { vi } from '@miu/shared/i18n/vi';
 import { create } from 'zustand';
-import { catName } from './cats';
+import { stageConfig } from './config';
+import { createStagePresenter, type PresenterState } from './presenter';
 
-const TOAST_MS = 4000;
-const MAX_TOASTS = 4;
-const MAX_DEBUG = 30;
+export const presenter = createStagePresenter(stageConfig.toasts);
 
-export interface Toast {
-  id: number;
-  kind: ToastKind;
-  text: string;
-}
+/** How often the overlay redraws for countdowns and toast expiry. */
+const TICK_MS = 250;
 
 interface StageState {
   socket: SocketStatus;
-  snapshot: GameSnapshot | undefined;
-  toasts: Toast[];
-  debug: LiveEvent[];
+  presenter: PresenterState;
+  /** The time the overlay is drawn at; the presenter owns no clock of its own. */
+  now: number;
   setSocket: (status: SocketStatus) => void;
   apply: (event: StageEvent) => void;
+  tick: () => void;
 }
 
-let nextToastId = 1;
+export const useStage = create<StageState>((set) => ({
+  socket: 'connecting',
+  presenter: presenter.initial,
+  now: Date.now(),
+  setSocket: (socket) => set({ socket }),
+  apply: (event) => {
+    const now = Date.now();
+    set((s) => ({ presenter: presenter.receive(s.presenter, event, now), now }));
+  },
+  tick: () => set({ now: Date.now() }),
+}));
 
-export const useStage = create<StageState>((set, get) => {
-  const pushToast = (kind: ToastKind, text: string) => {
-    const toast = { id: nextToastId++, kind, text };
-    set((s) => ({ toasts: [...s.toasts, toast].slice(-MAX_TOASTS) }));
-    setTimeout(
-      () => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== toast.id) })),
-      TOAST_MS,
-    );
-  };
-
-
-  return {
-    socket: 'connecting',
-    snapshot: undefined,
-    toasts: [],
-    debug: [],
-    setSocket: (socket) => set({ socket }),
-    apply: (event) => {
-      const { snapshot } = get();
-      if (event.type === 'state.snapshot') set({ snapshot: event.snapshot });
-      else if (snapshot) set({ snapshot: applyStageEvent(snapshot, event) });
-
-      switch (event.type) {
-        case 'team.joined': {
-          const name = catName(get().snapshot?.cats ?? [], event.catId);
-          const text = event.switched
-            ? vi.toast.switched(event.nickname, name)
-            : vi.toast.joined(event.nickname, name);
-          pushToast('info', text);
-          break;
-        }
-        case 'toast':
-          pushToast(event.kind, event.text);
-          break;
-        case 'cat.levelup': {
-          const name = catName(get().snapshot?.cats ?? [], event.catId);
-          pushToast('info', vi.toast.levelUp(name, event.level));
-          break;
-        }
-        case 'team.reminder':
-          pushToast('info', vi.teamReminder(event.nicknames, event.others));
-          break;
-        case 'player.score': {
-          const name = catName(get().snapshot?.cats ?? [], event.catId);
-          pushToast('info', vi.scoreCard(event.nickname, name, event.points, event.rank));
-          break;
-        }
-        case 'debug.event':
-          set((s) => ({ debug: [event.event, ...s.debug].slice(0, MAX_DEBUG) }));
-          break;
-      }
-    },
-  };
-});
+/** Starts the overlay's redraw clock. */
+export function startClock(): void {
+  setInterval(useStage.getState().tick, TICK_MS);
+}
