@@ -21,6 +21,7 @@ import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
 import { parseChoiceAnswer } from './answers.js';
+import { TeamReminders } from './reminders.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
 
@@ -74,6 +75,7 @@ export class GameEngine {
   private sessionState: SessionState = 'idle';
   private roundNumber = 0;
   private round: OpenRound | null = null;
+  private readonly reminders = new TeamReminders();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
@@ -166,14 +168,20 @@ export class GameEngine {
     this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
   }
 
-  /** Records a team member's first answer while the answer window is open. */
+  /**
+   * Records a team member's first answer while the answer window is open.
+   * An answer from a viewer without a team earns nothing and only queues a reminder.
+   */
   private answer(userId: string, nickname: string, text: string): void {
     const round = this.round;
     if (this.session.getSnapshot().value !== 'answering' || !round || round.revealed) return;
     const letter = parseChoiceAnswer(text);
     if (!letter) return;
     const membership = this.memberships.get(userId);
-    if (!membership) return;
+    if (!membership) {
+      this.reminders.queue(userId, nickname);
+      return;
+    }
     if (round.answers.has(userId)) return;
 
     const correct = letter === round.question.answer;
@@ -196,6 +204,8 @@ export class GameEngine {
     if (!round) return;
     round.revealed = true;
     this.deps.emit({ type: 'round.closed', roundId: round.id, result: this.roundResult(round) });
+    const reminder = this.reminders.flush((userId) => this.memberships.has(userId));
+    if (reminder) this.deps.emit({ type: 'team.reminder', ...reminder });
   }
 
   private finishRound(): void {

@@ -97,6 +97,11 @@ export type StageEvent =
   | { type: 'round.tick'; roundId: string; answeredByTeam: Record<CatId, number> }
   /** The answer window closed: correct answer and who got it right. */
   | { type: 'round.closed'; roundId: string; result: RoundResultView }
+  /**
+   * One grouped line per round asking viewers without a team to comment 1–4.
+   * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.
+   */
+  | { type: 'team.reminder'; nicknames: string[]; others: number }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

@@ -59,6 +59,9 @@ export const useStage = create<StageState>((set, get) => {
         case 'toast':
           pushToast(event.kind, event.text);
           break;
+        case 'team.reminder':
+          pushToast('info', vi.teamReminder(event.nicknames, event.others));
+          break;
         case 'debug.event':
           set((s) => ({ debug: [event.event, ...s.debug].slice(0, MAX_DEBUG) }));
           break;
