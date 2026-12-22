@@ -6,6 +6,7 @@ import { clientMessageSchema, WS_PATH } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
+import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
 import { createSanitizer } from './moderation.js';
@@ -27,6 +28,7 @@ const engine = new GameEngine({
   bridgeMode: config.env.BRIDGE_MODE,
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
+  clock: systemClock,
 });
 const bridge = createBridge(config.env);
 
