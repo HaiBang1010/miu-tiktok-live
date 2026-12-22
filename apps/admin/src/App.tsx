@@ -1,6 +1,6 @@
 import type { ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAdmin } from './store';
 
 type Send = (message: ClientMessage) => void;
@@ -226,11 +226,15 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   const roundId = useAdmin((s) => s.snapshot?.round?.roundId);
 
   // With auto-answer on, the fake viewers answer each new round once it opens.
+  // Core sends `round.opened` before `session.state`, so wait for both the new round
+  // and the answering state; remember the round so a resume doesn't answer it twice.
+  const answeredRound = useRef<string | null>(null);
   useEffect(() => {
-    if (enabled && autoAnswer && answering && roundId) send({ type: 'admin.simulateAnswers' });
-    // Keyed on the round only: a resume re-opens the same round and must not answer twice.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roundId, autoAnswer]);
+    if (!enabled || !autoAnswer || !answering || !roundId) return;
+    if (answeredRound.current === roundId) return;
+    answeredRound.current = roundId;
+    send({ type: 'admin.simulateAnswers' });
+  }, [enabled, autoAnswer, answering, roundId, send]);
 
   const simulate = (event: LiveEvent) => send({ type: 'admin.simulate', event });
   const user = () => ({ userId, nickname, ts: Date.now() });
