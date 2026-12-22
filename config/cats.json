@@ -1,8 +1,36 @@
 {
   "cats": [
-    { "id": 1, "name": "Miu Cam", "color": "#F59E0B" },
-    { "id": 2, "name": "Miu Xám", "color": "#64748B" },
-    { "id": 3, "name": "Miu Mun", "color": "#1F2937" },
-    { "id": 4, "name": "Miu Tam", "color": "#EC4899" }
+    {
+      "id": 1,
+      "name": "Miu Cam",
+      "color": "#F59E0B",
+      "outfits": [{ "id": "default", "tier": 0 }],
+      "states": ["idle", "dance", "sad"],
+      "levelup": "assets/cats/1/levelup.webm"
+    },
+    {
+      "id": 2,
+      "name": "Miu Xám",
+      "color": "#64748B",
+      "outfits": [{ "id": "default", "tier": 0 }],
+      "states": ["idle", "dance", "sad"],
+      "levelup": "assets/cats/2/levelup.webm"
+    },
+    {
+      "id": 3,
+      "name": "Miu Mun",
+      "color": "#1F2937",
+      "outfits": [{ "id": "default", "tier": 0 }],
+      "states": ["idle", "dance", "sad"],
+      "levelup": "assets/cats/3/levelup.webm"
+    },
+    {
+      "id": 4,
+      "name": "Miu Tam",
+      "color": "#EC4899",
+      "outfits": [{ "id": "default", "tier": 0 }],
+      "states": ["idle", "dance", "sad"],
+      "levelup": "assets/cats/4/levelup.webm"
+    }
   ]
 }

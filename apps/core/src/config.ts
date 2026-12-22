@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { catManifestSchema, type CatManifestEntry } from '@miu/shared';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
@@ -14,8 +15,6 @@ const envSchema = z.object({
   DB_PATH: z.string().default('./data/miu.db'),
 });
 export type Env = z.infer<typeof envSchema>;
-
-const catIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 
 const gameConfigSchema = z.object({
   teams: z.object({
@@ -72,26 +71,15 @@ const gameConfigSchema = z.object({
 });
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 
-const catsConfigSchema = z.object({
-  cats: z
-    .array(
-      z.object({
-        id: catIdSchema,
-        name: z.string().min(1),
-        color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-      }),
-    )
-    .length(4)
-    .refine((cats) => new Set(cats.map((c) => c.id)).size === 4, 'cat ids must be unique'),
-});
-export type CatConfig = z.infer<typeof catsConfigSchema>['cats'][number];
+/** The fields the game engine needs from a cat manifest entry. */
+export type CatConfig = Pick<CatManifestEntry, 'id' | 'name' | 'color'>;
 
 const bannedWordsSchema = z.object({ words: z.array(z.string().min(1)) });
 
 export interface AppConfig {
   env: Env;
   game: GameConfig;
-  cats: CatConfig[];
+  cats: CatManifestEntry[];
   bannedWords: string[];
 }
 
@@ -123,6 +111,15 @@ export function readGameConfig(): GameConfig {
   return readJson('game.json', gameConfigSchema);
 }
 
+/** Validates the cat manifest; throws a readable error naming every invalid key. */
+export function parseCatsConfig(input: unknown, source = 'cats.json'): CatManifestEntry[] {
+  return parseOrThrow(catManifestSchema, input, source).cats;
+}
+
+export function readCatsConfig(): CatManifestEntry[] {
+  return readJson('cats.json', catManifestSchema).cats;
+}
+
 export function loadConfig(): AppConfig {
   try {
     process.loadEnvFile(join(ROOT_DIR, '.env'));
@@ -133,7 +130,7 @@ export function loadConfig(): AppConfig {
   return {
     env,
     game: readGameConfig(),
-    cats: readJson('cats.json', catsConfigSchema).cats,
+    cats: readCatsConfig(),
     bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
   };
 }
