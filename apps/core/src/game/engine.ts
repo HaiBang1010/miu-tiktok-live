@@ -351,6 +351,18 @@ export class GameEngine {
     };
   }
 
+  /**
+   * The question players can answer right now, with its answer, and when the
+   * answer window closes; null while answers are not accepted (including while
+   * paused). Only for the mock bridge's viewer simulation: never sent to a
+   * client, since the answer stays secret until reveal.
+   */
+  openQuestion(): { question: Question; endsAt: number } | null {
+    const round = this.round;
+    if (!isAcceptingAnswers(this.session.getSnapshot()) || !round || round.result) return null;
+    return { question: round.question, endsAt: round.endsAt };
+  }
+
   private unfinishedView(): UnfinishedSessionView | null {
     if (!this.unfinished) return null;
     const { sessionId, startedAt, rounds } = this.unfinished;

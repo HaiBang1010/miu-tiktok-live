@@ -5,6 +5,7 @@ import { applyStageEvent, type LiveEvent, type StageEvent } from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
+import { MockBridge } from '../src/bridge/mock.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
 import {
@@ -1950,6 +1951,85 @@ describe('GameEngine crash safety', () => {
     expect(ctx.ofType('admin.warningCleared')).toEqual([{ type: 'admin.warningCleared', kind: 'streamEnded' }]);
     expect(ctx.engine.snapshot().warnings).toEqual([]);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+});
+
+describe("GameEngine with the mock bridge's simulated viewers", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Ten fake viewers wired into the engine, each in a team. */
+  async function withSimulatedViewers(roundQuestions: readonly Question[]) {
+    const ctx = setup(roundQuestions);
+    let seed = 3;
+    const bridge = new MockBridge(() => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+      return seed / 2 ** 31;
+    });
+    await bridge.start((e) => ctx.engine.handle(e));
+    bridge.simulateViewers(10);
+    vi.advanceTimersByTime(3_000);
+    return { ...ctx, bridge };
+  }
+
+  function simulateAnswers(ctx: Awaited<ReturnType<typeof withSimulatedViewers>>) {
+    const open = ctx.engine.openQuestion();
+    if (!open) throw new Error('no question is open');
+    ctx.bridge.simulateAnswers(open.question, open.endsAt - Date.now());
+  }
+
+  it('offers the open question for simulation only while answers are accepted', async () => {
+    const ctx = await withSimulatedViewers(questions);
+    expect(ctx.engine.openQuestion()).toBeNull();
+    ctx.engine.command({ type: 'startSession' });
+    expect(ctx.engine.openQuestion()).toBeNull();
+
+    ctx.engine.command({ type: 'nextRound' });
+    const endsAt = ctx.engine.snapshot().round?.endsAt;
+    expect(ctx.engine.openQuestion()).toEqual({ question: questions[0], endsAt });
+
+    ctx.engine.command({ type: 'pause' });
+    expect(ctx.engine.openQuestion()).toBeNull();
+    ctx.engine.command({ type: 'resume' });
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.engine.snapshot().session.state).toBe('reveal');
+    expect(ctx.engine.openQuestion()).toBeNull();
+  });
+
+  it('lets simulated viewers answer a multiple-choice round, some right, some wrong', async () => {
+    const ctx = await withSimulatedViewers(questions);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    simulateAnswers(ctx);
+    vi.advanceTimersByTime(20_000);
+
+    const result = ctx.ofType('round.closed')[0]?.result;
+    expect(result?.correctPlayers).toHaveLength(6);
+    expect(result?.winnerCatId).not.toBeNull();
+    expect(Object.values(ctx.ofType('round.tick').at(-1)?.answeredByTeam ?? {}).reduce((a, b) => a + b)).toBe(10);
+  });
+
+  it('lets simulated viewers answer a fill-in round, some right, some wrong', async () => {
+    const fillIn: FillInQuestion = {
+      id: 'f1',
+      topic: 'animals',
+      kind: 'fillIn',
+      prompt: 'Fill in one?',
+      answer: 'Con mèo',
+      aliases: [],
+    };
+    const ctx = await withSimulatedViewers([fillIn]);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    simulateAnswers(ctx);
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('round.closed')[0]?.result.correctPlayers).toHaveLength(6);
   });
 });
 

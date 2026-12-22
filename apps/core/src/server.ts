@@ -48,6 +48,9 @@ const engine = new GameEngine({
 });
 const bridge = createBridge(config.env);
 
+/** Simulated answers all arrive at least this long before the answer window closes. */
+const SIMULATED_ANSWER_MARGIN_MS = 1000;
+
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
 }
@@ -86,7 +89,8 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       return;
     }
     case 'admin.simulate':
-    case 'admin.simulateViewers': {
+    case 'admin.simulateViewers':
+    case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
         return;
@@ -96,8 +100,25 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
         sendError(socket, 'simulation is only available with BRIDGE_MODE=mock');
         return;
       }
-      if (message.type === 'admin.simulate') bridge.inject(message.event);
-      else bridge.simulateViewers(message.count);
+      switch (message.type) {
+        case 'admin.simulate':
+          bridge.inject(message.event);
+          return;
+        case 'admin.simulateViewers':
+          bridge.simulateViewers(message.count);
+          return;
+        case 'admin.simulateAnswers': {
+          const open = engine.openQuestion();
+          if (!open) {
+            sendError(socket, 'no question is open for answers');
+            return;
+          }
+          // Leave a margin so the last answer still lands inside the answer window.
+          const withinMs = Math.max(0, open.endsAt - systemClock.now() - SIMULATED_ANSWER_MARGIN_MS);
+          bridge.simulateAnswers(open.question, withinMs);
+          return;
+        }
+      }
       return;
     }
   }
