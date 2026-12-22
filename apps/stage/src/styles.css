@@ -1,4 +1,4 @@
-/* Transparent background: LIVE Studio / OBS composite the overlay on top of the scene. */
+/* The page stays transparent; the stage draws its own background unless `?transparent=1`. */
 html,
 body,
 #root {
@@ -20,121 +20,102 @@ body {
   box-sizing: border-box;
 }
 
-/* Keep important content out of the bottom ~25% and the right edge: TikTok UI covers them. */
-.stage-header {
-  position: absolute;
-  top: 120px;
-  left: 48px;
-  right: 160px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
+.stage *,
+.stage *::before,
+.stage *::after {
+  box-sizing: border-box;
 }
 
-.join-hint {
+/* Zone positions and sizes come from config/stage.json; nothing spills out of a zone. */
+.zone {
+  position: absolute;
+  overflow: hidden;
+}
+
+/* Header: game name, round counter, AI label. */
+.zone-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+  border-radius: 28px;
+  background: rgb(15 23 42 / 70%);
+}
+
+.game-name {
+  font-size: 44px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.round-counter {
   font-size: 40px;
   font-weight: 800;
-  text-shadow: 0 4px 12px rgb(0 0 0 / 60%);
+  color: #fde047;
+  white-space: nowrap;
 }
 
 .ai-label {
-  font-size: 24px;
-  padding: 8px 16px;
+  margin-left: auto;
+  font-size: 28px;
+  padding: 6px 16px;
   border-radius: 999px;
   background: rgb(0 0 0 / 45%);
   white-space: nowrap;
 }
 
-.cat-grid {
-  position: absolute;
-  top: 260px;
-  left: 48px;
-  right: 160px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
+/* Content zone: each panel fills the zone on a dark, semi-transparent background. */
+.joining,
+.round-panel,
+.leaderboard {
+  position: relative;
+  height: 100%;
+  padding: 24px 32px;
+  border-radius: 32px;
+  background: rgb(15 23 42 / 88%);
 }
 
-.cat-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 24px;
-  border: 6px solid;
-  border-radius: 40px;
-  background: rgb(15 23 42 / 70%);
-}
-
-.cat-placeholder {
-  width: 300px;
-  height: 300px;
-  border-radius: 50%;
+.joining {
   display: grid;
   place-items: center;
-  font-size: 140px;
-  font-weight: 900;
-  box-shadow: inset 0 -16px 0 rgb(0 0 0 / 20%);
-}
-
-.cat-name {
-  margin-top: 20px;
-  font-size: 48px;
+  text-align: center;
+  font-size: 52px;
   font-weight: 800;
+  line-height: 1.25;
 }
 
-.cat-level {
-  font-size: 32px;
-  font-weight: 700;
-}
-
-.cat-members {
-  font-size: 32px;
-  opacity: 0.85;
-}
-
-/* Placeholder round layout; final styling comes in week 3. */
 .round-panel {
-  position: absolute;
-  top: 240px;
-  left: 48px;
-  right: 160px;
-  z-index: 1;
-  padding: 32px;
-  border-radius: 40px;
-  background: rgb(15 23 42 / 92%);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 12px;
 }
 
-.round-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 40px;
-  font-weight: 800;
-}
-
+/* Top-right corner of the content zone; the round title is in the header. */
 .round-countdown {
+  position: absolute;
+  top: 20px;
+  right: 24px;
   min-width: 96px;
-  padding: 4px 24px;
+  padding: 4px 20px;
   border-radius: 999px;
   background: #f59e0b;
   color: #111;
+  font-size: 40px;
+  font-weight: 800;
   text-align: center;
 }
 
 .round-prompt {
-  font-size: 56px;
+  padding-right: 140px;
+  font-size: 44px;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 /* A fill-in question has no choices, so its prompt gets the extra room. */
 .round-prompt.fill-in {
-  font-size: 64px;
-  padding: 24px 0;
+  font-size: 56px;
+  padding-top: 16px;
 }
 
 .round-choices {
@@ -143,14 +124,17 @@ body {
   list-style: none;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 10px;
 }
 
 .round-choice {
-  font-size: 40px;
-  padding: 16px 24px;
-  border-radius: 24px;
+  font-size: 36px;
+  padding: 6px 20px;
+  border-radius: 20px;
   background: rgb(255 255 255 / 12%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .round-choice.correct {
@@ -170,32 +154,9 @@ body {
 
 .round-answered span {
   flex: 1;
-  padding: 8px 12px;
+  padding: 4px 12px;
   border-radius: 16px;
   text-align: center;
-}
-
-.round-footer {
-  font-size: 34px;
-  font-weight: 700;
-}
-
-/* Placeholder cat states until the clips exist (week 3). */
-.cat-play-dance .cat-placeholder {
-  animation: cat-dance 0.5s ease-in-out infinite alternate;
-}
-
-.cat-play-sad .cat-placeholder {
-  filter: grayscale(0.8) brightness(0.7);
-}
-
-@keyframes cat-dance {
-  from {
-    transform: rotate(-8deg) translateY(0);
-  }
-  to {
-    transform: rotate(8deg) translateY(-24px);
-  }
 }
 
 .round-answered span.round-winner {
@@ -208,35 +169,39 @@ body {
 }
 
 .round-result-winner {
-  font-size: 44px;
+  font-size: 40px;
   font-weight: 900;
   color: #fde047;
 }
 
-/* Placeholder leaderboard layout; final styling comes in week 3. */
+.round-footer {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+/* Leaderboard and summary: team scores left, top players right. */
 .leaderboard {
-  position: absolute;
-  top: 240px;
-  left: 48px;
-  right: 160px;
-  z-index: 1;
-  padding: 32px;
-  border-radius: 40px;
-  background: rgb(15 23 42 / 92%);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  font-size: 36px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 24px;
+  row-gap: 8px;
+  padding-block: 16px;
+  font-size: 30px;
+}
+
+.leaderboard-title,
+.leaderboard .round-result-winner {
+  grid-column: 1 / -1;
 }
 
 .leaderboard-title {
-  font-size: 52px;
+  font-size: 44px;
   font-weight: 900;
 }
 
 .leaderboard-subtitle {
-  font-size: 40px;
-  font-weight: 800;
+  display: none;
 }
 
 .leaderboard-teams,
@@ -246,17 +211,23 @@ body {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .leaderboard-teams li,
 .leaderboard-players li {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 12px 24px;
-  border-radius: 20px;
+  gap: 12px;
+  padding: 2px 16px;
+  border-radius: 16px;
   background: rgb(255 255 255 / 10%);
+  white-space: nowrap;
+}
+
+.leaderboard-players li span:not(.leaderboard-dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaderboard-teams li {
@@ -269,27 +240,31 @@ body {
 }
 
 .leaderboard-dot {
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
 }
 
-.toasts {
-  position: absolute;
-  top: 1100px;
-  left: 48px;
-  right: 160px;
+/* Toast strip: newest at the bottom. */
+.zone-toast-strip {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .toast {
+  flex: none;
   font-size: 34px;
   font-weight: 700;
-  padding: 14px 24px;
-  border-radius: 20px;
+  line-height: 1.25;
+  padding: 2px 20px;
+  border-radius: 16px;
   background: rgb(0 0 0 / 60%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   animation: toast-in 250ms ease-out;
 }
 
@@ -308,6 +283,120 @@ body {
   }
 }
 
+/* Cat tiles: a 2×2 grid; clip square on the left, team details on the right. */
+.cat-grid {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.cat-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 4px solid;
+  border-radius: 32px;
+  background: rgb(15 23 42 / 70%);
+  overflow: hidden;
+}
+
+.cat-clip {
+  flex: none;
+  height: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.cat-placeholder {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 120px;
+  font-weight: 900;
+  box-shadow: inset 0 -16px 0 rgb(0 0 0 / 20%);
+}
+
+.cat-details {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cat-details > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-name {
+  font-size: 36px;
+  font-weight: 800;
+  white-space: normal !important;
+  line-height: 1.1;
+}
+
+.cat-level {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.cat-members {
+  font-size: 26px;
+  opacity: 0.85;
+}
+
+/* Placeholder cat states until the cat clips arrive. */
+.cat-play-dance .cat-placeholder {
+  animation: cat-dance 0.5s ease-in-out infinite alternate;
+}
+
+.cat-play-sad .cat-placeholder {
+  filter: grayscale(0.8) brightness(0.7);
+}
+
+@keyframes cat-dance {
+  from {
+    transform: rotate(-8deg) translateY(0);
+  }
+  to {
+    transform: rotate(8deg) translateY(-16px);
+  }
+}
+
+/* `?guides=1`: TikTok-covered zones in red, zone outlines in cyan. */
+.guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.guide-covered {
+  position: absolute;
+  background: rgb(239 68 68 / 30%);
+}
+
+.guide-zone {
+  position: absolute;
+  outline: 3px dashed #22d3ee;
+}
+
+.guide-zone span {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font: 20px ui-monospace, monospace;
+  color: #22d3ee;
+}
+
+/* `?debug=1`: the live event panel, over the comment area. */
 .debug {
   position: absolute;
   left: 0;

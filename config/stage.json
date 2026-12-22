@@ -2,5 +2,17 @@
   "toasts": {
     "maxVisible": 3,
     "seconds": 3
+  },
+  "layout": {
+    "stage": { "width": 1080, "height": 1920 },
+    "safeArea": { "top": 160, "right": 160, "bottom": 480, "left": 48 },
+    "zones": {
+      "header": { "x": 48, "y": 160, "width": 872, "height": 90 },
+      "content": { "x": 48, "y": 266, "width": 872, "height": 390 },
+      "toastStrip": { "x": 48, "y": 656, "width": 872, "height": 150 },
+      "catGrid": { "x": 48, "y": 822, "width": 872, "height": 616 }
+    },
+    "catTileGap": 16,
+    "background": { "from": "#312e81", "to": "#0f172a", "angle": 180 }
   }
 }

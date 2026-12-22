@@ -5,6 +5,7 @@ const formatScore = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDi
  * Vietnamese text directly in logic.
  */
 export const vi = {
+  gameName: 'Miu Arena',
   aiLabel: 'Mèo do AI tạo',
   joinHint: 'Comment 1, 2, 3 hoặc 4 để vào đội',
   /** Chat commands viewers type; matched without regard to case or surrounding spaces. */
