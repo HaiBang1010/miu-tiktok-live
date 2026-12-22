@@ -81,10 +81,8 @@ const contentConfig = {
 };
 
 const presenter = createStagePresenter(
-  toastConfig,
+  { toasts: toastConfig, content: contentConfig, catClips: { levelUpClipSeconds: 4 } },
   { countdownTickSeconds: 5 },
-  { levelUpClipSeconds: 4 },
-  contentConfig,
 );
 
 /** Feeds `events` to a fresh presenter, all at `now`. */

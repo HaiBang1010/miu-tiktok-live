@@ -5,7 +5,7 @@ import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
 import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
-import { presenter, useStage } from './store';
+import { useStage } from './store';
 
 const { layout } = stageConfig;
 /** Each toast fades in and out within its configured time on screen. */
@@ -289,8 +289,8 @@ function Content({ zone }: { zone: ContentZone }) {
 
 export function App() {
   const scale = useStageScale();
-  const { presenter: state, now, socket } = useStage();
-  const view = presenter.present(state, now);
+  const view = useStage((s) => s.view);
+  const socket = useStage((s) => s.socket);
   const { stage, zones, catTileGap, background } = layout;
 
   return (

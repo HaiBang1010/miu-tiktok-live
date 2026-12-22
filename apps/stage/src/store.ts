@@ -3,14 +3,9 @@ import type { SocketStatus } from '@miu/shared/ws-client';
 import { create } from 'zustand';
 import { audioConfig } from './audio-config';
 import { stageConfig } from './config';
-import { createStagePresenter, type PresenterState } from './presenter';
+import { createStagePresenter, type PresenterState, type StageView } from './presenter';
 
-export const presenter = createStagePresenter(
-  stageConfig.toasts,
-  audioConfig,
-  stageConfig.catClips,
-  stageConfig.content,
-);
+const presenter = createStagePresenter(stageConfig, audioConfig);
 
 /** How often the overlay redraws for countdowns and toast expiry. */
 const TICK_MS = 250;
@@ -33,26 +28,32 @@ function fireCues(state: PresenterState, now: number): PresenterState {
 interface StageState {
   socket: SocketStatus;
   presenter: PresenterState;
-  /** The time the overlay is drawn at; the presenter owns no clock of its own. */
-  now: number;
+  /**
+   * What the overlay draws: the presenter's output at the time of the last event
+   * or tick (the presenter owns no clock of its own), computed once per change.
+   */
+  view: StageView;
   setSocket: (status: SocketStatus) => void;
   apply: (event: StageEvent) => void;
   tick: () => void;
 }
 
+/** Fires the cues due at `now`, then stores the presenter state with the view it presents. */
+function presentAt(state: PresenterState, now: number): Pick<StageState, 'presenter' | 'view'> {
+  const next = fireCues(state, now);
+  return { presenter: next, view: presenter.present(next, now) };
+}
+
 export const useStage = create<StageState>((set, get) => ({
   socket: 'connecting',
   presenter: presenter.initial,
-  now: Date.now(),
+  view: presenter.present(presenter.initial, Date.now()),
   setSocket: (socket) => set({ socket }),
   apply: (event) => {
     const now = Date.now();
-    set({ presenter: fireCues(presenter.receive(get().presenter, event, now), now), now });
+    set(presentAt(presenter.receive(get().presenter, event, now), now));
   },
-  tick: () => {
-    const now = Date.now();
-    set({ presenter: fireCues(get().presenter, now), now });
-  },
+  tick: () => set(presentAt(get().presenter, Date.now())),
 }));
 
 /** Starts the overlay's redraw clock. */

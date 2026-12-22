@@ -5,6 +5,7 @@ import {
   displayLength,
   levelUpClipPath,
   type AudioConfig,
+  type AudioSettings,
   type BridgeView,
   type CatId,
   type CatPlayState,
@@ -117,7 +118,8 @@ export interface StageView {
     /** Waiting for a free slot, in the order they will be shown. */
     queued: ToastView[];
   };
-  audio: AudioView;
+  /** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
+  audio: AudioSettings;
   /** For the debug panel. */
   debug: {
     /** Newest first. */
@@ -127,13 +129,8 @@ export interface StageView {
   };
 }
 
-/** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
-export interface AudioView {
-  /** The background music loop plays. */
-  music: boolean;
-  /** 0–1; multiplies the music's and every cue's own volume. */
-  masterVolume: number;
-}
+/** Until the stage has heard from core, no music. */
+const NOT_CONNECTED_AUDIO: AudioSettings = { musicOn: false, masterVolume: 1 };
 
 /** What a toast is about (a join, a follow, a core toast's own kind…); drives its look. */
 export type ToastSource = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
@@ -193,13 +190,12 @@ export interface PresenterState {
  * overlay draws. It owns no timers; the caller passes the time in.
  */
 export function createStagePresenter(
-  toastConfig: StageConfig['toasts'],
+  stageConfig: Pick<StageConfig, 'toasts' | 'content' | 'catClips'>,
   audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
-  catClipConfig: StageConfig['catClips'],
-  contentConfig: StageConfig['content'],
 ) {
+  const { toasts: toastConfig, content: contentConfig } = stageConfig;
   const toastMs = toastConfig.seconds * 1000;
-  const levelUpMs = catClipConfig.levelUpClipSeconds * 1000;
+  const levelUpMs = stageConfig.catClips.levelUpClipSeconds * 1000;
   /** Cuts a nickname so one long name cannot break the layout. */
   const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
@@ -223,7 +219,8 @@ export function createStagePresenter(
       event.type === 'debug.event'
         ? [event.event, ...state.debugEvents].slice(0, MAX_DEBUG_EVENTS)
         : state.debugEvents;
-    const pendingCues = [...state.pendingCues, ...cuesFor(event, state)];
+    const joinsBatch = event.type === 'cat.levelup' && joinsLevelUpBatch(state, now);
+    const pendingCues = [...state.pendingCues, ...cuesFor(event, state, joinsBatch)];
     const next = {
       ...state,
       snapshot,
@@ -231,7 +228,7 @@ export function createStagePresenter(
       pendingCues,
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
-      levelUps: levelUpsAfter(state, event, now, levelUpMs),
+      levelUps: levelUpsAfter(state, event, joinsBatch, now),
     };
     const toast = toastFor(event, snapshot, cut);
     if (!toast) return next;
@@ -259,7 +256,8 @@ export function createStagePresenter(
         visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
         queued: state.toasts.filter((t) => t.shownAt > now).map(toView),
       },
-      audio: audioView(snapshot),
+      // Music plays once the stage is connected to core and while the host has it on.
+      audio: snapshot?.audio ?? NOT_CONNECTED_AUDIO,
       debug: {
         events: state.debugEvents,
         bridge: snapshot?.bridge,
@@ -372,6 +370,17 @@ export function createStagePresenter(
     };
   }
 
+  /**
+   * Core sends every level-up of an ended session back to back: they form one
+   * batch whose clips all start with the first, so the cats play together, with
+   * one SFX cue. A level-up right after another while that batch's clips still
+   * play joins it; any other level-up starts a new batch.
+   */
+  function joinsLevelUpBatch(state: PresenterState, now: number): boolean {
+    const batch = state.levelUps;
+    return state.lastEventType === 'cat.levelup' && batch !== null && now < batch.startedAt + levelUpMs;
+  }
+
   /** The cats whose level-up clip plays at `now`. */
   function levelUpPlaying({ levelUps }: PresenterState, now: number): ReadonlySet<CatId> {
     const playing = levelUps && levelUps.startedAt <= now && now < levelUps.startedAt + levelUpMs;
@@ -409,27 +418,24 @@ export function createStagePresenter(
   return { initial, receive, present, takeCues };
 }
 
-/**
- * Core sends every level-up of an ended session back to back: they form one
- * batch whose clips all start with the first, so the cats play together. A
- * level-up after the batch's clips have ended starts a new batch.
- */
+/** The level-up batch after an event; `joinsBatch` says whether a level-up joins the current batch. */
 function levelUpsAfter(
   state: PresenterState,
   event: StageEvent,
+  joinsBatch: boolean,
   now: number,
-  levelUpMs: number,
 ): PresenterState['levelUps'] {
   if (event.type !== 'cat.levelup') return state.levelUps;
   const batch = state.levelUps;
-  if (state.lastEventType === 'cat.levelup' && batch && now < batch.startedAt + levelUpMs) {
-    return { ...batch, catIds: [...batch.catIds, event.catId] };
-  }
+  if (joinsBatch && batch) return { ...batch, catIds: [...batch.catIds, event.catId] };
   return { catIds: [event.catId], startedAt: now };
 }
 
-/** The SFX cues an event sets off, judged against the state before it. */
-function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
+/**
+ * The SFX cues an event sets off, judged against the state before it;
+ * `joinsBatch` says whether a level-up joins the current level-up batch.
+ */
+function cuesFor(event: StageEvent, state: PresenterState, joinsBatch: boolean): SfxCue[] {
   const before = state.snapshot;
   switch (event.type) {
     case 'round.opened':
@@ -445,20 +451,11 @@ function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
       return entersCelebrate && winner !== null ? ['roundWinner'] : [];
     }
     case 'cat.levelup':
-      // Core sends every level-up of an ended session back to back: one cue per batch.
-      return state.lastEventType === 'cat.levelup' ? [] : ['levelUp'];
+      // One cue per level-up batch.
+      return joinsBatch ? [] : ['levelUp'];
     default:
       return [];
   }
-}
-
-/**
- * Music plays once the stage is connected to core and while the host has it on.
- * This is the one place the host's music switch and master volume are read.
- */
-function audioView(snapshot: GameSnapshot | undefined): AudioView {
-  if (!snapshot) return { music: false, masterVolume: 1 };
-  return { music: snapshot.audio.musicOn, masterVolume: snapshot.audio.masterVolume };
 }
 
 /** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */

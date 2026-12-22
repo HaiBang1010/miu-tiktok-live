@@ -1,5 +1,4 @@
-import type { AudioConfig, SfxCue, SoundConfig } from '@miu/shared';
-import type { AudioView } from './presenter';
+import type { AudioConfig, AudioSettings, SfxCue, SoundConfig } from '@miu/shared';
 
 /** Reports from the player; the stage never shows viewers anything about audio. */
 export interface AudioPlayerHooks {
@@ -11,7 +10,7 @@ export interface AudioPlayerHooks {
 
 export interface AudioPlayer {
   /** Starts or stops the music loop and applies the master volume. */
-  update(view: AudioView): void;
+  update(view: AudioSettings): void;
   /** Plays each cue once, over whatever is already playing. */
   play(cues: readonly SfxCue[]): void;
 }
@@ -86,8 +85,8 @@ export function createAudioPlayer(config: AudioConfig, hooks: AudioPlayerHooks =
     update(view) {
       masterVolume = view.masterVolume;
       setVolume(music, config.music);
-      if (view.music === musicWanted) return;
-      musicWanted = view.music;
+      if (view.musicOn === musicWanted) return;
+      musicWanted = view.musicOn;
       if (musicWanted) start(music);
       else music.pause();
     },
