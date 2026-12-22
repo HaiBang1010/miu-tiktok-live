@@ -19,7 +19,7 @@ const config = loadConfig();
 const store = openStore(resolveDbPath(config.env.DB_PATH, ROOT_DIR));
 // Approved question files are validated at startup (an invalid file stops core
 // with a readable error) and become the playable set in the question bank.
-const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
+const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'), config.game.questions);
 store.syncQuestions(questions);
 const isDev = config.env.NODE_ENV !== 'production';
 
