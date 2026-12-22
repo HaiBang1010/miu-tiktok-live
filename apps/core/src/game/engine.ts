@@ -1,5 +1,7 @@
 import {
   CAT_IDS,
+  type AdminWarning,
+  type AdminWarningKind,
   type BridgeMode,
   type BridgeView,
   type CatId,
@@ -16,6 +18,7 @@ import {
   type SessionView,
   type StageEvent,
   type TeamView,
+  type UnfinishedSessionView,
 } from '@miu/shared';
 import { createActor, type Actor } from 'xstate';
 import { vi } from '@miu/shared/i18n/vi';
@@ -29,6 +32,7 @@ import type {
   CatProgress,
   CompletedRound,
   GameStore,
+  SessionCheckpoint,
   SessionProgress,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
@@ -115,7 +119,9 @@ const zeroByTeam = (): Record<CatId, number> => ({ 1: 0, 2: 0, 3: 0, 4: 0 });
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
-function toMachineEvent(command: HostCommand): SessionMachineEvent {
+type SessionCommand = Exclude<HostCommand, { type: 'resolveUnfinishedSession' }>;
+
+function toMachineEvent(command: SessionCommand): SessionMachineEvent {
   switch (command.type) {
     case 'startSession':
       return { type: 'START' };
@@ -187,6 +193,12 @@ export class GameEngine {
   private sessionResult: SessionResultView | null = null;
   /** When each player last got a `!diem` card, for the per-player cooldown. */
   private readonly lastScoreCardAt = new Map<string, number>();
+  /** Open host warnings by kind, in the order they were raised. */
+  private readonly warnings = new Map<AdminWarningKind, AdminWarning>();
+  /** A session found unfinished on startup, waiting for the host to resume or end it. */
+  private unfinished: SessionCheckpoint | null;
+  /** Rounds lost in a crash of the session being ended after a restart; End marks them discarded. */
+  private lostRounds: number[] = [];
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
@@ -231,10 +243,18 @@ export class GameEngine {
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
     });
     this.session.start();
+    this.unfinished = deps.store.unfinishedSession() ?? null;
+    if (this.unfinished) {
+      this.deps.emit({ type: 'session.unfinished', unfinished: this.unfinishedView() });
+    }
   }
 
   /** Applies a host command from the admin panel. */
   command(command: HostCommand): HostCommandResult {
+    if (command.type === 'resolveUnfinishedSession') return this.resolveUnfinished(command.choice);
+    if (command.type === 'startSession' && this.unfinished) {
+      return { ok: false, error: 'resume or end the unfinished session first' };
+    }
     const event = toMachineEvent(command);
     if (!this.session.getSnapshot().can(event)) {
       const state = this.paused ? `${this.sessionState} (paused)` : this.sessionState;
@@ -278,8 +298,15 @@ export class GameEngine {
         this.deps.emit({ type: 'viewers.updated', count: event.count });
         break;
       case 'connection':
+        // Never ends a session: only the host does that.
         this.bridge = { ...this.bridge, status: event.status, detail: event.detail };
         this.deps.emit({ type: 'bridge.status', bridge: this.bridge });
+        break;
+      case 'streamEnd':
+        // The session keeps running; the host must press End to save EXP.
+        if (this.sessionState !== 'idle' && this.sessionState !== 'summary') {
+          this.raiseWarning({ kind: 'streamEnded', text: vi.adminWarning.streamEnded });
+        }
         break;
       case 'gift':
       case 'like':
@@ -319,7 +346,79 @@ export class GameEngine {
       leaderboard: this.leaderboard,
       catPlay: { ...this.catPlay },
       sessionResult: this.sessionResult,
+      unfinishedSession: this.unfinishedView(),
+      warnings: [...this.warnings.values()],
     };
+  }
+
+  private unfinishedView(): UnfinishedSessionView | null {
+    if (!this.unfinished) return null;
+    const { sessionId, startedAt, rounds } = this.unfinished;
+    return { sessionId, startedAt, rounds: rounds.length };
+  }
+
+  private raiseWarning(warning: AdminWarning): void {
+    // Re-raising moves the warning to the end, like a fresh one.
+    this.warnings.delete(warning.kind);
+    this.warnings.set(warning.kind, warning);
+    this.deps.emit({ type: 'admin.warning', warning });
+  }
+
+  private clearWarning(kind: AdminWarningKind): void {
+    if (!this.warnings.delete(kind)) return;
+    this.deps.emit({ type: 'admin.warningCleared', kind });
+  }
+
+  /**
+   * The host's answer to the startup prompt. Both choices first restore the
+   * session from its last checkpoint. Resume forgets the rounds lost since
+   * then and carries on in the lobby or intermission; End ends the session
+   * at once, saving EXP from the checkpoint.
+   */
+  private resolveUnfinished(choice: 'resume' | 'end'): HostCommandResult {
+    const checkpoint = this.unfinished;
+    if (!checkpoint) return { ok: false, error: 'there is no unfinished session to resolve' };
+    this.unfinished = null;
+    this.deps.emit({ type: 'session.unfinished', unfinished: null });
+    if (choice === 'resume') {
+      this.deps.store.dropRounds(checkpoint.sessionId, checkpoint.lostRounds);
+    } else {
+      this.lostRounds = [...checkpoint.lostRounds];
+    }
+    this.restore(checkpoint);
+    const into = choice === 'end' ? 'summary' : checkpoint.rounds.length > 0 ? 'intermission' : 'lobby';
+    this.session.send({ type: 'RECOVER', into });
+    return { ok: true };
+  }
+
+  /** Brings back a session's teams, session scores, player points and round count from its checkpoint. */
+  private restore(checkpoint: SessionCheckpoint): void {
+    this.sessionId = checkpoint.sessionId;
+    this.sessionStartedAt = checkpoint.startedAt;
+    this.memberships.clear();
+    this.joinedAt.clear();
+    for (const m of checkpoint.memberships) {
+      this.memberships.set(m.userId, { catId: m.catId, switches: m.switches });
+      this.joinedAt.set(m.userId, m.joinedAt);
+    }
+    this.completedRounds = [...checkpoint.rounds];
+    this.roundNumber = Math.max(0, ...checkpoint.rounds.map((r) => r.number));
+    this.sessionScores = zeroByTeam();
+    this.roundsWon = zeroByTeam();
+    this.playerPoints = new Map();
+    for (const round of checkpoint.rounds) {
+      const correctPlayers = round.answers
+        .filter((a) => a.correct)
+        .map(({ userId, catId, points }) => ({
+          userId,
+          nickname: this.deps.sanitize(checkpoint.nicknames.get(userId) ?? userId),
+          catId,
+          points,
+        }));
+      this.commitRound({ teamScores: round.teamScores, winnerCatId: round.winnerCatId, correctPlayers });
+    }
+    this.deps.emit({ type: 'teams.updated', teams: this.teams() });
+    this.publishLeaderboard();
   }
 
   private sessionView(): SessionView {
@@ -337,9 +436,9 @@ export class GameEngine {
     const pick = this.deps.questions.next();
     if (pick.reused) {
       const days = this.deps.game.questions.repeatWindowDays;
-      this.deps.emit({
-        type: 'admin.warning',
-        warning: { kind: 'questionBankExhausted', text: vi.adminWarning.questionBankExhausted(days) },
+      this.raiseWarning({
+        kind: 'questionBankExhausted',
+        text: vi.adminWarning.questionBankExhausted(days),
       });
     }
     this.roundNumber += 1;
@@ -513,7 +612,9 @@ export class GameEngine {
   }
 
   /** Adds a played round's scores, round winner and player points to the session. */
-  private commitRound(result: RoundResultView): void {
+  private commitRound(
+    result: Pick<RoundResultView, 'teamScores' | 'winnerCatId' | 'correctPlayers'>,
+  ): void {
     for (const catId of CAT_IDS) {
       this.sessionScores[catId] = roundToHundredths(
         this.sessionScores[catId] + result.teamScores[catId],
@@ -533,8 +634,13 @@ export class GameEngine {
         number: round.number,
         closedAt: round.closedAt,
         winnerCatId: round.result.winnerCatId,
+        teamScores: round.result.teamScores,
         answers: round.attempts,
       });
+      // A crash loses at most the rounds since the last checkpoint.
+      if (this.completedRounds.length % this.deps.game.session.checkpointIntervalRounds === 0) {
+        this.deps.store.saveSession(this.sessionProgress());
+      }
     }
     this.round = null;
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
@@ -560,7 +666,9 @@ export class GameEngine {
    * with its cat and player EXP.
    */
   private endSession(): void {
-    const discardedRounds: number[] = [];
+    // The host pressed End, which is what the stream-stopped warning asked for.
+    this.clearWarning('streamEnded');
+    const discardedRounds = [...this.lostRounds];
     if (this.round) {
       discardedRounds.push(this.round.number);
       // No points, no round winner, session scores as they were before the round.
@@ -648,6 +756,7 @@ export class GameEngine {
     this.sessionId = null;
     this.sessionResult = null;
     this.completedRounds = [];
+    this.lostRounds = [];
     this.joinedAt.clear();
     this.sightings.clear();
     this.roundNumber = 0;

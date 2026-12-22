@@ -128,6 +128,18 @@ export interface RoundView {
   result: RoundResultView | null;
 }
 
+/**
+ * A session core found on startup that the host never ended (core crashed or
+ * was stopped). The host chooses to resume it or end it.
+ */
+export interface UnfinishedSessionView {
+  sessionId: number;
+  /** Epoch ms. */
+  startedAt: number;
+  /** Rounds stored by the last checkpoint; later rounds were lost. */
+  rounds: number;
+}
+
 /** Full state sent to a client when it connects or detects a `seq` gap. */
 export interface GameSnapshot {
   cats: CatView[];
@@ -143,12 +155,16 @@ export interface GameSnapshot {
   catPlay: Record<CatId, CatPlayState>;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
+  /** Waiting for the host to resume or end a session left unfinished; null otherwise. */
+  unfinishedSession: UnfinishedSessionView | null;
+  /** Open host warnings, one per kind, oldest first. */
+  warnings: AdminWarning[];
 }
 
 export type ToastKind = 'follow' | 'gift' | 'info';
 
 /** Problems the host should act on, shown in the admin panel. */
-export type AdminWarningKind = 'questionBankExhausted';
+export type AdminWarningKind = 'questionBankExhausted' | 'streamEnded';
 
 export interface AdminWarning {
   kind: AdminWarningKind;
@@ -176,6 +192,10 @@ export type StageEvent =
   | { type: 'round.closed'; roundId: string; result: RoundResultView }
   /** Something the host should act on; rendered by admin, ignored by stage. */
   | { type: 'admin.warning'; warning: AdminWarning }
+  /** The problem behind a warning is gone (e.g. the host ended the session after the stream stopped). */
+  | { type: 'admin.warningCleared'; kind: AdminWarningKind }
+  /** The unfinished-session prompt appeared (on startup) or was resolved (null). */
+  | { type: 'session.unfinished'; unfinished: UnfinishedSessionView | null }
   /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState }
   /** Published at intermission, and reset to zero when the session returns to idle. */

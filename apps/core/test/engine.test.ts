@@ -14,6 +14,7 @@ import {
   type Question,
 } from '../src/questions/index.js';
 import { openStore, type Store } from '../src/store/index.js';
+import { vi as locale } from '@miu/shared/i18n/vi';
 
 const cats: CatConfig[] = [
   { id: 1, name: 'Cat 1', color: '#111111' },
@@ -1256,9 +1257,16 @@ describe('GameEngine question bank', () => {
     return ctx.ofType('round.opened').map((e) => e.round.prompt);
   }
 
+  /** The host ends the session and its summary runs out. */
+  function endSession(ctx: ReturnType<typeof setup>) {
+    ctx.engine.command({ type: 'endSession' });
+    vi.advanceTimersByTime(20_000);
+  }
+
   it('does not repeat a question from an earlier session within the repeat window', () => {
     const first = setup();
     expect(playSession(first, 1)).toEqual(['Question one?']);
+    endSession(first);
 
     vi.advanceTimersByTime(6 * DAY);
     const later = setup(questions, {}, { store: first.store });
@@ -1268,6 +1276,7 @@ describe('GameEngine question bank', () => {
   it('offers a question again once the repeat window has passed', () => {
     const first = setup();
     playSession(first, 2);
+    endSession(first);
 
     vi.advanceTimersByTime(7 * DAY);
     const later = setup(questions, {}, { store: first.store });
@@ -1513,6 +1522,7 @@ describe('GameEngine progression', () => {
           openedAt: START,
           closedAt: START + 20_000,
           winnerCatId: 1,
+          teamScores: { 1: 15, 2: 0, 3: 0, 4: 0 },
           discarded: false,
           answers: [
             { userId: 'u1', catId: 1, text: 'B', correct: true, points: 15, latencyMs: 3_000 },
@@ -1525,6 +1535,7 @@ describe('GameEngine progression', () => {
           openedAt: START + 30_000,
           closedAt: START + 50_000,
           winnerCatId: null,
+          teamScores: { 1: 0, 2: 0, 3: 0, 4: 0 },
           discarded: false,
           answers: [],
         },
@@ -1657,6 +1668,291 @@ describe('GameEngine progression', () => {
   });
 });
 
+describe('GameEngine crash safety', () => {
+  const START = Date.UTC(2026, 11, 22, 3); // Tuesday 22 December 2026, 10:00 in UTC+7
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Eight questions on eight topics, all answered B: each round asks the next one. */
+  const bank: MultipleChoiceQuestion[] = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+    id: `c${n}`,
+    topic: `topic ${n}`,
+    kind: 'multipleChoice',
+    prompt: `Crash question ${n}?`,
+    choices: ['a', 'b', 'c', 'd'],
+    answer: 'B',
+  }));
+
+  /** u1 (Lan) on team 1, u2 (Minh) on team 2, u3 (Hoa) on team 3 then switched to team 4. */
+  function joinTeams(ctx: ReturnType<typeof setup>) {
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.handle(ctx.chat('u3', '3', 'Hoa'));
+    ctx.engine.handle(ctx.chat('u3', '4', 'Hoa'));
+  }
+
+  /**
+   * One round played to intermission: u1 answers right at once (15 points),
+   * u2 two seconds later (13 points). Team 1 wins with 15, team 2 scores 13.
+   */
+  function playRound(ctx: ReturnType<typeof setup>) {
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(2_000);
+    ctx.engine.handle(ctx.chat('u2', 'B', 'Minh'));
+    vi.advanceTimersByTime(28_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+  }
+
+  /** Core dies: none of its timers ever fire again. Time goes on. */
+  function crash() {
+    const now = Date.now();
+    vi.clearAllTimers();
+    // Clearing the fake timers also resets the fake clock.
+    vi.setSystemTime(now);
+  }
+
+  /** Four rounds, the last one after the checkpoint, then a crash with round 5 open. */
+  function playFourRoundsAndCrash() {
+    const before = setup(bank);
+    joinTeams(before);
+    before.engine.command({ type: 'startSession' });
+    for (let i = 0; i < 4; i++) playRound(before);
+    before.engine.command({ type: 'nextRound' });
+    before.engine.handle(before.chat('u1', 'B', 'Lan'));
+    crash();
+    return before.store;
+  }
+
+  const roundScores = { 1: 15, 2: 13, 3: 0, 4: 0 };
+
+  it('checkpoints rounds, answers, memberships and round scores after rounds 3 and 6', () => {
+    const ctx = setup(bank);
+    joinTeams(ctx);
+    ctx.engine.command({ type: 'startSession' });
+    playRound(ctx);
+    playRound(ctx);
+    expect(ctx.store.sessionHistory(1)).toMatchObject({ endedAt: null, memberships: [] });
+    expect(ctx.store.sessionHistory(1)?.rounds.map((r) => r.closedAt)).toEqual([null, null]);
+
+    playRound(ctx);
+    const afterThree = ctx.store.sessionHistory(1);
+    expect(afterThree?.endedAt).toBeNull();
+    expect(afterThree?.rounds.map((r) => [r.number, r.closedAt, r.winnerCatId, r.teamScores])).toEqual([
+      [1, START + 20_000, 1, roundScores],
+      [2, START + 50_000, 1, roundScores],
+      [3, START + 80_000, 1, roundScores],
+    ]);
+    expect(afterThree?.rounds[2]?.answers).toEqual([
+      { userId: 'u1', catId: 1, text: 'B', correct: true, points: 15, latencyMs: 0 },
+      { userId: 'u2', catId: 2, text: 'B', correct: true, points: 13, latencyMs: 2_000 },
+    ]);
+    expect(afterThree?.memberships).toEqual([
+      { userId: 'u1', catId: 1, switches: 0, joinedAt: START },
+      { userId: 'u2', catId: 2, switches: 0, joinedAt: START },
+      { userId: 'u3', catId: 4, switches: 1, joinedAt: START },
+    ]);
+
+    playRound(ctx);
+    playRound(ctx);
+    expect(ctx.store.sessionHistory(1)?.rounds.map((r) => r.closedAt !== null)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+
+    playRound(ctx);
+    expect(ctx.store.sessionHistory(1)?.rounds.map((r) => r.closedAt !== null)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(ctx.store.sessionHistory(1)?.rounds[5]?.answers).toHaveLength(2);
+    expect(ctx.store.sessionHistory(1)?.endedAt).toBeNull();
+  });
+
+  it('asks the host to resume or end a session that was never ended', () => {
+    const store = playFourRoundsAndCrash();
+
+    const after = setup(bank, {}, { store });
+    const snapshot = after.engine.snapshot();
+    expect(snapshot.unfinishedSession).toEqual({ sessionId: 1, startedAt: START, rounds: 3 });
+    expect(snapshot.session).toMatchObject({ state: 'idle', roundNumber: 0 });
+    expect(after.engine.command({ type: 'startSession' })).toMatchObject({ ok: false });
+    expect(after.engine.snapshot().session.state).toBe('idle');
+  });
+
+  it('rejects resolving when there is no unfinished session', () => {
+    const ctx = setup(bank);
+    expect(ctx.engine.snapshot().unfinishedSession).toBeNull();
+    expect(ctx.engine.command({ type: 'resolveUnfinishedSession', choice: 'resume' })).toMatchObject({
+      ok: false,
+    });
+    expect(ctx.engine.snapshot().session.state).toBe('idle');
+  });
+
+  it('resumes from the last checkpoint: teams, switches, session scores, round count and asked questions', () => {
+    const store = playFourRoundsAndCrash();
+    const after = setup(bank, {}, { store });
+    const initial = after.engine.snapshot();
+
+    expect(after.engine.command({ type: 'resolveUnfinishedSession', choice: 'resume' })).toEqual({ ok: true });
+
+    const snapshot = after.engine.snapshot();
+    expect(snapshot.unfinishedSession).toBeNull();
+    expect(snapshot.session).toMatchObject({ state: 'intermission', roundNumber: 3, paused: false });
+    expect(snapshot.teams).toEqual([
+      { catId: 1, members: 1 },
+      { catId: 2, members: 1 },
+      { catId: 3, members: 0 },
+      { catId: 4, members: 1 },
+    ]);
+    expect(snapshot.leaderboard).toEqual({
+      teams: [
+        { catId: 1, sessionScore: 45, roundsWon: 3 },
+        { catId: 2, sessionScore: 39, roundsWon: 0 },
+        { catId: 3, sessionScore: 0, roundsWon: 0 },
+        { catId: 4, sessionScore: 0, roundsWon: 0 },
+      ],
+      players: [
+        { userId: 'u1', nickname: 'Lan', catId: 1, points: 45 },
+        { userId: 'u2', nickname: 'Minh', catId: 2, points: 39 },
+      ],
+    });
+
+    // u3 already used their one switch this session.
+    after.engine.handle(after.chat('u3', '1', 'Hoa'));
+    expect(after.ofType('team.joined')).toHaveLength(0);
+
+    // Round 4 again, with a question nobody has seen yet (rounds 4 and 5 asked 4 and 5).
+    after.engine.command({ type: 'nextRound' });
+    expect(after.ofType('round.opened')[0]?.round).toMatchObject({ number: 4, prompt: 'Crash question 6?' });
+    expect(after.events.reduce(applyStageEvent, initial)).toEqual(after.engine.snapshot());
+
+    after.engine.handle(after.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(30_000);
+    after.engine.command({ type: 'endSession' });
+
+    const session = after.store.sessionHistory(1);
+    expect(session?.rounds.map((r) => [r.number, r.questionId, r.discarded])).toEqual([
+      [1, 'c1', false],
+      [2, 'c2', false],
+      [3, 'c3', false],
+      [4, 'c6', false],
+    ]);
+    expect(session?.endedAt).not.toBeNull();
+    // Team 1: 45 + 15 = 60, × 1.2 as session winner. Team 2: 39.
+    expect(after.store.cats().map((c) => c.xp)).toEqual([72, 39, 0, 0]);
+    expect(after.store.player('u1')).toMatchObject({ xpTotal: 60 });
+    expect(after.store.player('u2')).toMatchObject({ xpTotal: 39 });
+  });
+
+  it('End after a restart saves EXP from the last checkpoint and discards the rounds after it', () => {
+    const store = playFourRoundsAndCrash();
+    vi.advanceTimersByTime(60_000);
+    const after = setup(bank, {}, { store });
+    const initial = after.engine.snapshot();
+
+    expect(after.engine.command({ type: 'resolveUnfinishedSession', choice: 'end' })).toEqual({ ok: true });
+
+    const snapshot = after.engine.snapshot();
+    expect(snapshot.unfinishedSession).toBeNull();
+    expect(snapshot.session).toMatchObject({ state: 'summary', roundNumber: 3 });
+    expect(snapshot.sessionResult).toMatchObject({
+      winnerCatIds: [1],
+      rounds: 3,
+      teams: [
+        { catId: 1, sessionScore: 45, roundsWon: 3 },
+        { catId: 2, sessionScore: 39, roundsWon: 0 },
+        { catId: 3, sessionScore: 0, roundsWon: 0 },
+        { catId: 4, sessionScore: 0, roundsWon: 0 },
+      ],
+    });
+    expect(after.events.reduce(applyStageEvent, initial)).toEqual(after.engine.snapshot());
+
+    // 45 × 1.2 = 54 for the session winner; 39 for team 2.
+    expect(store.cats().map((c) => c.xp)).toEqual([54, 39, 0, 0]);
+    expect(store.player('u1')).toMatchObject({ xpTotal: 45, xpWeek: 45, xpWeekKey: '2026-12-21' });
+    expect(store.player('u2')).toMatchObject({ xpTotal: 39 });
+    const session = store.sessionHistory(1);
+    expect(session?.endedAt).toBe(START + 4 * 30_000 + 60_000);
+    expect(session?.winnerCatIds).toEqual([1]);
+    expect(session?.rounds.map((r) => [r.number, r.discarded])).toEqual([
+      [1, false],
+      [2, false],
+      [3, false],
+      [4, true],
+      [5, true],
+    ]);
+
+    vi.advanceTimersByTime(20_000);
+    expect(after.engine.snapshot().session.state).toBe('idle');
+    expect(after.engine.command({ type: 'startSession' })).toEqual({ ok: true });
+    // A later restart finds nothing left to resolve from the first session.
+    crash();
+    expect(setup(bank, {}, { store }).engine.snapshot().unfinishedSession).toMatchObject({ sessionId: 2 });
+  });
+
+  it('resumes into the lobby when core crashed before the first checkpoint', () => {
+    const before = setup(bank);
+    joinTeams(before);
+    before.engine.command({ type: 'startSession' });
+    playRound(before);
+    crash();
+
+    const after = setup(bank, {}, { store: before.store });
+    expect(after.engine.snapshot().unfinishedSession).toEqual({ sessionId: 1, startedAt: START, rounds: 0 });
+    after.engine.command({ type: 'resolveUnfinishedSession', choice: 'resume' });
+    expect(after.engine.snapshot().session).toMatchObject({ state: 'lobby', roundNumber: 0 });
+
+    joinTeams(after);
+    after.engine.command({ type: 'nextRound' });
+    expect(after.ofType('round.opened')[0]?.round.number).toBe(1);
+  });
+
+  it('warns the host when the live stream ends, and keeps the session running until End', () => {
+    const ctx = setup(bank);
+    ctx.engine.handle({ type: 'streamEnd', ts: 0 });
+    expect(ctx.ofType('admin.warning')).toHaveLength(0);
+
+    joinTeams(ctx);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    const initial = ctx.engine.snapshot();
+    ctx.engine.handle({ type: 'streamEnd', ts: 0 });
+    ctx.engine.handle({ type: 'connection', status: 'disconnected', detail: 'stream ended' });
+
+    const warning = { kind: 'streamEnded', text: locale.adminWarning.streamEnded };
+    expect(ctx.ofType('admin.warning')).toEqual([{ type: 'admin.warning', warning }]);
+    expect(ctx.engine.snapshot().warnings).toEqual([warning]);
+
+    // The round and the session play on.
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(30_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+    expect(ctx.ofType('round.closed')[0]?.result.winnerCatId).toBe(1);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+
+    ctx.engine.command({ type: 'endSession' });
+    expect(ctx.ofType('admin.warningCleared')).toEqual([{ type: 'admin.warningCleared', kind: 'streamEnded' }]);
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+});
+
 describe('SQLite store on disk', () => {
   it('keeps question use across a restart', () => {
     vi.useFakeTimers();
@@ -1666,6 +1962,7 @@ describe('SQLite store on disk', () => {
       const before = setup(questions, {}, { store: syncedStore(path) });
       before.engine.command({ type: 'startSession' });
       before.engine.command({ type: 'nextRound' });
+      before.engine.command({ type: 'endSession' });
       before.store.close();
 
       const after = setup(questions, {}, { store: syncedStore(path) });

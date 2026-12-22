@@ -46,6 +46,18 @@ _Avoid_: Member event, join (alone)
 One play-through of the game, started and ended by the host in the admin panel; a dropped TikTok connection or a restarted stream does not end it.
 _Avoid_: Stream, live, broadcast
 
+**Checkpoint**:
+A write of a running session's progress (rounds, answers, team memberships, round scores) to the database every few rounds and at End; a crash loses only the rounds since the last one.
+_Avoid_: Autosave, snapshot (that is the `state.snapshot` sent to clients)
+
+**Unfinished session**:
+A session core finds on startup that the host never ended; the host resumes it from its last checkpoint or ends it there.
+_Avoid_: Crashed session, orphan session
+
+**Stream end**:
+TikTok reporting that the live stream itself has stopped; it never ends a session, it only warns the host to press End.
+_Avoid_: Disconnect (a dropped bridge connection is not a stream end)
+
 **Question**:
 An approved item in the question bank, reusable across sessions.
 _Avoid_: Quiz, round (when meaning the item)

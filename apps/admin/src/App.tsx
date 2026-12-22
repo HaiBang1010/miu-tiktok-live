@@ -1,4 +1,5 @@
 import type { ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAdmin } from './store';
 
@@ -62,27 +63,82 @@ function Teams() {
   );
 }
 
-/** Warnings core raised for the host, e.g. an exhausted question bank. */
-function Warnings() {
+/**
+ * Shown on startup when core found a session that was never ended: the host
+ * resumes it from its last checkpoint or ends it and saves EXP.
+ */
+function UnfinishedSession({ send }: { send: Send }) {
+  const unfinished = useAdmin((s) => s.snapshot?.unfinishedSession);
+  if (!unfinished) return null;
+  const resolve = (choice: 'resume' | 'end') =>
+    send({ type: 'host.command', command: { type: 'resolveUnfinishedSession', choice } });
+  return (
+    <div role="alertdialog" className="rounded-xl bg-sky-500/15 p-4 ring-2 ring-sky-400">
+      <h2 className="text-lg font-bold text-sky-100">{vi.unfinishedSession.title}</h2>
+      <p className="mt-1 text-sm text-sky-200">
+        {vi.unfinishedSession.detail(unfinished.startedAt, unfinished.rounds)}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <button className={buttonClass} onClick={() => resolve('resume')}>
+          {vi.unfinishedSession.resume}
+        </button>
+        <button
+          className="rounded-md bg-rose-600 px-3 py-2 text-sm font-semibold hover:bg-rose-500"
+          onClick={() => resolve('end')}
+        >
+          {vi.unfinishedSession.end}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The live stream stopped while the session runs: a large banner with End
+ * right in it, until the host ends the session (core then clears it).
+ */
+function StreamEndedBanner({ text, send }: { text: string; send: Send }) {
+  return (
+    <div
+      role="alert"
+      className="rounded-xl bg-rose-600/25 p-5 text-rose-50 ring-4 ring-rose-500 animate-pulse"
+    >
+      <p className="text-2xl font-extrabold leading-tight">{text}</p>
+      <button
+        className="mt-4 w-full rounded-lg bg-rose-600 px-4 py-3 text-lg font-bold hover:bg-rose-500"
+        onClick={() => send({ type: 'host.command', command: { type: 'endSession' } })}
+      >
+        End
+      </button>
+    </div>
+  );
+}
+
+/** Warnings core raised for the host, e.g. an exhausted question bank or a stopped stream. */
+function Warnings({ send }: { send: Send }) {
   const { warnings, dismissWarning } = useAdmin();
   if (warnings.length === 0) return null;
   return (
     <div className="space-y-2">
-      {warnings.map((warning) => (
-        <div
-          key={warning.kind}
-          role="alert"
-          className="flex items-start gap-3 rounded-xl bg-amber-500/15 p-3 text-sm text-amber-200 ring-1 ring-amber-500/50"
-        >
-          <span className="flex-1">{warning.text}</span>
-          <button
-            className="text-xs text-amber-300 hover:text-amber-100"
-            onClick={() => dismissWarning(warning.kind)}
+      {warnings.map((warning) =>
+        warning.kind === 'streamEnded' ? (
+          <StreamEndedBanner key={warning.kind} text={warning.text} send={send} />
+        ) : (
+          <div
+            key={warning.kind}
+            role="alert"
+            className="flex items-start gap-3 rounded-xl bg-amber-500/15 p-3 text-sm text-amber-200 ring-1 ring-amber-500/50"
           >
-            Dismiss
-          </button>
-        </div>
-      ))}
+            <span className="flex-1">{warning.text}</span>
+            <button
+              className="text-xs text-amber-300 hover:text-amber-100"
+              onClick={() => dismissWarning(warning.kind)}
+            >
+              Dismiss
+            </button>
+          </div>
+        ),
+      )}
     </div>
   );
 }
@@ -120,7 +176,7 @@ function Session({ send }: { send: Send }) {
       <div className="flex flex-wrap gap-2">
         <button
           className={buttonClass}
-          disabled={session.state !== 'idle'}
+          disabled={session.state !== 'idle' || snapshot.unfinishedSession !== null}
           onClick={() => host({ type: 'startSession' })}
         >
           Start
@@ -230,6 +286,12 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
           <button className={buttonClass} onClick={() => simulate({ type: 'follow', ...user() })}>
             Follow
           </button>
+          <button
+            className={buttonClass}
+            onClick={() => simulate({ type: 'streamEnd', ts: Date.now() })}
+          >
+            Stream end
+          </button>
         </div>
       </fieldset>
     </Panel>
@@ -277,7 +339,8 @@ export function App({ send }: { send: Send }) {
     <main className="mx-auto grid max-w-6xl gap-4 p-6 md:grid-cols-[380px_1fr]">
       <div className="space-y-4">
         <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
-        <Warnings />
+        <UnfinishedSession send={send} />
+        <Warnings send={send} />
         <Status />
         <Session send={send} />
         <Teams />

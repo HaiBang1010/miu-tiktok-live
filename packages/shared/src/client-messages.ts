@@ -12,6 +12,11 @@ export const hostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pause') }),
   z.object({ type: z.literal('resume') }),
   z.object({ type: z.literal('endSession') }),
+  /**
+   * Answers the prompt core raises on startup for a session that was never
+   * ended: resume it from its last checkpoint, or end it and save its EXP.
+   */
+  z.object({ type: z.literal('resolveUnfinishedSession'), choice: z.enum(['resume', 'end']) }),
 ]);
 export type HostCommand = z.infer<typeof hostCommandSchema>;
 

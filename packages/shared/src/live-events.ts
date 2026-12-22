@@ -55,6 +55,15 @@ export const connectionEventSchema = z.object({
   detail: z.string().optional(),
 });
 
+/**
+ * The live stream itself has stopped (the host ended it on TikTok). It never
+ * ends a session: core only warns the host to press End.
+ */
+export const streamEndEventSchema = z.object({
+  type: z.literal('streamEnd'),
+  ts: z.number().int().nonnegative(),
+});
+
 export const liveEventSchema = z.discriminatedUnion('type', [
   chatEventSchema,
   giftEventSchema,
@@ -63,6 +72,7 @@ export const liveEventSchema = z.discriminatedUnion('type', [
   roomJoinEventSchema,
   viewersEventSchema,
   connectionEventSchema,
+  streamEndEventSchema,
 ]);
 
 export type LiveEvent = z.infer<typeof liveEventSchema>;
