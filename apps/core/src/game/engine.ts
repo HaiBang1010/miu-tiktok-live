@@ -58,7 +58,7 @@ export class GameEngine {
         break;
       case 'gift':
       case 'like':
-      case 'member':
+      case 'roomJoin':
         // Handled in later milestones (gifts → items, likes → petting).
         break;
     }
@@ -99,7 +99,7 @@ export class GameEngine {
         return { ...event, nickname: sanitize(event.nickname), text: sanitize(event.text) };
       case 'gift':
       case 'follow':
-      case 'member':
+      case 'roomJoin':
         return { ...event, nickname: sanitize(event.nickname) };
       default:
         return event;

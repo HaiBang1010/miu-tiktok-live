@@ -44,7 +44,7 @@ export class MockBridge implements LiveBridge {
       const team = String(1 + Math.floor(this.random() * 4));
       const delay = Math.floor(this.random() * MAX_JOIN_DELAY_MS);
 
-      this.emit({ type: 'member', userId, nickname, ts: Date.now() });
+      this.emit({ type: 'roomJoin', userId, nickname, ts: Date.now() });
       this.later(delay, () =>
         this.emit({ type: 'chat', userId, nickname, avatar: '', text: team, ts: Date.now() }),
       );

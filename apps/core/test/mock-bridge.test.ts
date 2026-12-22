@@ -18,14 +18,14 @@ describe('MockBridge', () => {
     ]);
   });
 
-  it('simulates viewers that each comment a team number', async () => {
+  it('simulates viewers that each join the room, then comment a team number', async () => {
     vi.useFakeTimers();
     const events: LiveEvent[] = [];
     const bridge = new MockBridge(() => 0.6); // team 3, delay 1800 ms
     await bridge.start((e) => events.push(e));
 
     bridge.simulateViewers(3);
-    expect(events.filter((e) => e.type === 'member')).toHaveLength(3);
+    expect(events.filter((e) => e.type === 'roomJoin')).toHaveLength(3);
     expect(events.filter((e) => e.type === 'chat')).toHaveLength(0);
 
     vi.advanceTimersByTime(3000);

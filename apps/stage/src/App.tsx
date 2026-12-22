@@ -41,7 +41,7 @@ function describe(event: LiveEvent): string {
     case 'like':
       return `${event.userId} like x${event.count}`;
     case 'follow':
-    case 'member':
+    case 'roomJoin':
       return `${event.nickname} ${event.type}`;
     case 'viewers':
       return `viewers ${event.count}`;
