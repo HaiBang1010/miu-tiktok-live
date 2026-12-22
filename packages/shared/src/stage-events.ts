@@ -46,7 +46,7 @@ export interface PlayerResultView {
 }
 
 export interface RoundResultView {
-  /** For a multiple-choice question, the correct letter. */
+  /** The correct letter of a multiple-choice question, or the answer of a fill-in question. */
   answer: string;
   /** Players who answered correctly, in the order core received their answers. */
   correctPlayers: PlayerResultView[];
@@ -58,6 +58,8 @@ export interface RoundView {
   prompt: string;
   /** Choices A–D in order; null for a fill-in question. */
   choices: string[] | null;
+  /** Guesses each team member gets on a fill-in question; null for multiple choice. */
+  guessLimit: number | null;
   /** Epoch ms when the answer window closes. */
   endsAt: number;
   /** Team members who have answered so far, per team. */

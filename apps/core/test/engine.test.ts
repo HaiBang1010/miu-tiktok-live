@@ -4,7 +4,12 @@ import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
-import { createSampleQuestionSource, type MultipleChoiceQuestion } from '../src/questions/index.js';
+import {
+  createSampleQuestionSource,
+  type FillInQuestion,
+  type MultipleChoiceQuestion,
+  type Question,
+} from '../src/questions/index.js';
 
 const cats: CatConfig[] = [
   { id: 1, name: 'Cat 1', color: '#111111' },
@@ -44,7 +49,7 @@ const questions: MultipleChoiceQuestion[] = [
   },
 ];
 
-function setup() {
+function setup(roundQuestions: readonly Question[] = questions) {
   const events: StageEvent[] = [];
   const engine = new GameEngine({
     game,
@@ -53,7 +58,7 @@ function setup() {
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
     clock: systemClock,
-    questions: createSampleQuestionSource(questions),
+    questions: createSampleQuestionSource(roundQuestions),
   });
   const chat = (userId: string, text: string, nickname = userId): LiveEvent => ({
     type: 'chat',
@@ -429,6 +434,182 @@ describe('GameEngine session', () => {
     vi.advanceTimersByTime(20_000);
     expect(client()).toEqual(engine.snapshot());
     vi.advanceTimersByTime(4_000);
+    expect(client()).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine fill-in rounds', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** "conmeo" after normalisation: 6 characters, so one typo is allowed. */
+  const longAnswer: FillInQuestion = {
+    id: 'f1',
+    topic: 'animals',
+    kind: 'fillIn',
+    prompt: 'Fill in one?',
+    answer: 'Con mèo',
+    aliases: ['Miu'],
+  };
+  /** "sutu" after normalisation: 4 characters, so no typo is allowed. */
+  const shortAnswer: FillInQuestion = {
+    id: 'f2',
+    topic: 'animals',
+    kind: 'fillIn',
+    prompt: 'Fill in two?',
+    answer: 'Sư tử',
+    aliases: [],
+  };
+
+  function openFillInRound(question: FillInQuestion = longAnswer) {
+    const ctx = setup([question]);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    return ctx;
+  }
+
+  function closeRound(ctx: ReturnType<typeof setup>) {
+    vi.advanceTimersByTime(20_000);
+    const closed = ctx.ofType('round.closed').at(-1);
+    if (!closed) throw new Error('round did not close');
+    return closed.result;
+  }
+
+  it('opens without choices and tells the stage how many guesses players get', () => {
+    const { engine, ofType } = openFillInRound();
+    const opened = ofType('round.opened')[0]?.round;
+    expect(opened).toMatchObject({ prompt: 'Fill in one?', choices: null, guessLimit: 3 });
+    expect(engine.snapshot().round).toEqual(opened);
+  });
+
+  it('gives multiple-choice rounds no guess limit', () => {
+    const ctx = setup();
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    expect(ctx.ofType('round.opened')[0]?.round.guessLimit).toBeNull();
+  });
+
+  it('counts a correct third guess, with the answer shown at reveal', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'con chó', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'con gà', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'CON MÈO 😺', 'Lan'));
+
+    expect(closeRound(ctx)).toEqual({
+      answer: 'Con mèo',
+      correctPlayers: [{ userId: 'u1', nickname: 'Lan', catId: 1, points: 10 }],
+    });
+  });
+
+  it('ignores a fourth guess', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'gà'));
+    ctx.engine.handle(ctx.chat('u1', 'vịt'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+
+    expect(closeRound(ctx).correctPlayers).toEqual([]);
+  });
+
+  it('counts each player once and ignores comments after a correct guess', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.handle(ctx.chat('u2', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'miu'));
+    ctx.engine.handle(ctx.chat('u1', 'con meo'));
+    ctx.engine.handle(ctx.chat('u2', 'con mèo'));
+
+    expect(ctx.engine.snapshot().round?.answeredByTeam).toEqual({ 1: 1, 2: 1, 3: 0, 4: 0 });
+    // Ordered by the correct guess, not the first guess.
+    expect(closeRound(ctx).correctPlayers.map((p) => p.userId)).toEqual(['u1', 'u2']);
+  });
+
+  it('accepts one typo on a long answer', () => {
+    const ctx = openFillInRound(longAnswer);
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'con meoo'));
+    expect(closeRound(ctx).correctPlayers.map((p) => p.userId)).toEqual(['u1']);
+  });
+
+  it('rejects one typo on a short answer', () => {
+    const ctx = openFillInRound(shortAnswer);
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'su tuu'));
+    expect(closeRound(ctx)).toEqual({ answer: 'Sư tử', correctPlayers: [] });
+  });
+
+  it('never uses up a guess on team commands or chat commands', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', '3'));
+    ctx.engine.handle(ctx.chat('u1', '!diem'));
+    ctx.engine.handle(ctx.chat('u1', '!thucdon'));
+    ctx.engine.handle(ctx.chat('u1', ' !DIEM '));
+    ctx.engine.handle(ctx.chat('u1', '😂😂'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'gà'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+    expect(closeRound(ctx).correctPlayers).toEqual([
+      { userId: 'u1', nickname: 'u1', catId: 3, points: 10 },
+    ]);
+  });
+
+  it('credits the team the player belonged to when guessing right', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', '2'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+    ctx.engine.handle(ctx.chat('u1', '3'));
+
+    expect(ctx.engine.snapshot().round?.answeredByTeam).toEqual({ 1: 0, 2: 1, 3: 0, 4: 0 });
+    expect(closeRound(ctx).correctPlayers[0]?.catId).toBe(2);
+  });
+
+  it('reminds a viewer without a team who guesses, and gives them nothing', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', 'con mèo', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '!diem', 'Minh'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+
+    expect(closeRound(ctx).correctPlayers).toEqual([]);
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Lan'], others: 0 },
+    ]);
+  });
+
+  it('ignores guesses outside the answer window', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    vi.advanceTimersByTime(20_000);
+    ctx.engine.handle(ctx.chat('u2', 'con mèo'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+    expect(ctx.ofType('round.closed')[0]?.result.correctPlayers).toEqual([]);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot', () => {
+    const { engine, events, chat } = setup([longAnswer]);
+    const initial = engine.snapshot();
+    const client = () => events.reduce(applyStageEvent, initial);
+
+    engine.handle(chat('u1', '1'));
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'chó'));
+    engine.handle(chat('u1', 'con mèo'));
+    expect(client()).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(20_000);
     expect(client()).toEqual(engine.snapshot());
   });
 });

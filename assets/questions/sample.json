@@ -79,6 +79,38 @@
       "prompt": "Cầu vồng có bao nhiêu màu?",
       "choices": ["5", "6", "7", "8"],
       "answer": "C"
+    },
+    {
+      "id": "sample-fill-001",
+      "topic": "vietnam",
+      "kind": "fillIn",
+      "prompt": "Thành phố nào được gọi là \"thành phố ngàn hoa\"?",
+      "answer": "Đà Lạt",
+      "aliases": ["Da Lat", "Dalat"]
+    },
+    {
+      "id": "sample-fill-002",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Con vật nào có cái vòi dài nhất?",
+      "answer": "Con voi",
+      "aliases": ["Voi"]
+    },
+    {
+      "id": "sample-fill-003",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Mặt Trời mọc ở hướng nào?",
+      "answer": "Hướng đông",
+      "aliases": ["Đông"]
+    },
+    {
+      "id": "sample-fill-004",
+      "topic": "riddles",
+      "kind": "fillIn",
+      "prompt": "Con gì càng to càng nhỏ?",
+      "answer": "Con cua",
+      "aliases": ["Cua"]
     }
   ]
 }

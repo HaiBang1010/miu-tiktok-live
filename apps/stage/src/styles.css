@@ -126,6 +126,12 @@ body {
   line-height: 1.2;
 }
 
+/* A fill-in question has no choices, so its prompt gets the extra room. */
+.round-prompt.fill-in {
+  font-size: 64px;
+  padding: 24px 0;
+}
+
 .round-choices {
   margin: 0;
   padding: 0;
