@@ -1,4 +1,4 @@
-import type { CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 
 export interface Membership {
   catId: CatId;
@@ -30,7 +30,7 @@ export function joinTeam(
 }
 
 export function countMembers(memberships: Iterable<Membership>): Record<CatId, number> {
-  const counts: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const counts = byTeam(() => 0);
   for (const m of memberships) counts[m.catId] += 1;
   return counts;
 }

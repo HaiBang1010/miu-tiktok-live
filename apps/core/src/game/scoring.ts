@@ -1,4 +1,4 @@
-import { CAT_IDS, type CatId } from '@miu/shared';
+import { CAT_IDS, byTeam, type CatId } from '@miu/shared';
 import type { GameConfig } from '../config.js';
 
 type ScoringRules = Pick<GameConfig['scoring'], 'correctPoints' | 'speedBonus'>;
@@ -33,15 +33,11 @@ export function roundScores(
   comeback: readonly CatId[],
   comebackMultiplier: number,
 ): Record<CatId, number> {
-  const scores: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  for (const catId of CAT_IDS) {
+  return byTeam((catId) => {
     const { points, activeTeamMembers } = teams[catId];
     const multiplier = comeback.includes(catId) ? comebackMultiplier : 1;
-    scores[catId] = roundToHundredths(
-      (points / Math.sqrt(Math.max(activeTeamMembers, 1))) * multiplier,
-    );
-  }
-  return scores;
+    return roundToHundredths((points / Math.sqrt(Math.max(activeTeamMembers, 1))) * multiplier);
+  });
 }
 
 /**

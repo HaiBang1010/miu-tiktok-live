@@ -1,5 +1,6 @@
 import {
   CAT_IDS,
+  byTeam,
   type AdminWarning,
   type AdminWarningKind,
   type BridgeMode,
@@ -115,7 +116,7 @@ interface SessionTotals {
   playerPoints: Map<string, PlayerResultView>;
 }
 
-const zeroByTeam = (): Record<CatId, number> => ({ 1: 0, 2: 0, 3: 0, 4: 0 });
+const zeroByTeam = (): Record<CatId, number> => byTeam(() => 0);
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
@@ -187,7 +188,7 @@ export class GameEngine {
   private playerPoints = new Map<string, PlayerResultView>();
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
-  private readonly catPlay: Record<CatId, CatPlayState> = { 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' };
+  private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
   private reminders = new TeamReminders();
   /** Set on entering `summary`, cleared when the session returns to idle. */
   private sessionResult: SessionResultView | null = null;
@@ -204,7 +205,7 @@ export class GameEngine {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
     const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, exp: 0, level: 1 };
-    this.catProgress = { 1: progressOf(1), 2: progressOf(2), 3: progressOf(3), 4: progressOf(4) };
+    this.catProgress = byTeam(progressOf);
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
@@ -593,12 +594,7 @@ export class GameEngine {
     });
     const comeback = comebackTeams(this.sessionScores);
     const teamScores = roundScores(
-      {
-        1: { points: points[1], activeTeamMembers: active[1] },
-        2: { points: points[2], activeTeamMembers: active[2] },
-        3: { points: points[3], activeTeamMembers: active[3] },
-        4: { points: points[4], activeTeamMembers: active[4] },
-      },
+      byTeam((catId) => ({ points: points[catId], activeTeamMembers: active[catId] })),
       comeback,
       this.deps.game.scoring.comebackMultiplier,
     );
@@ -810,7 +806,7 @@ export class GameEngine {
   }
 
   private answeredByTeam(round: OpenRound): Record<CatId, number> {
-    const counts: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const counts = zeroByTeam();
     for (const answer of round.answers.values()) counts[answer.catId] += 1;
     return counts;
   }

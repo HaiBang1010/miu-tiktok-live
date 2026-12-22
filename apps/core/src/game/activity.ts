@@ -1,4 +1,4 @@
-import type { CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 
 export interface ActiveTeamMembersInput {
   /** Every team member and the team they belong to now. */
@@ -23,7 +23,7 @@ export interface ActiveTeamMembersInput {
  * correct answerer who switched teams afterwards does not count for the new team.
  */
 export function activeTeamMembers(input: ActiveTeamMembersInput): Record<CatId, number> {
-  const active: Record<CatId, Set<string>> = { 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set() };
+  const active = byTeam(() => new Set<string>());
   const scorers = new Set<string>();
   for (const { userId, catId } of input.scorers) {
     scorers.add(userId);
@@ -34,5 +34,5 @@ export function activeTeamMembers(input: ActiveTeamMembersInput): Record<CatId, 
     const last = input.lastCommentAt.get(userId);
     if (last !== undefined && input.now - last <= input.windowMs) active[catId].add(userId);
   }
-  return { 1: active[1].size, 2: active[2].size, 3: active[3].size, 4: active[4].size };
+  return byTeam((catId) => active[catId].size);
 }

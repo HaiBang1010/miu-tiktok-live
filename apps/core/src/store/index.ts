@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import { CAT_IDS, type CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -189,9 +189,7 @@ type QuestionRow = typeof schema.questions.$inferSelect;
 
 /** Reads a stored `team_scores` value; a team missing from it scored 0. */
 function toTeamScores(stored: Record<string, number>): Record<CatId, number> {
-  const scores: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  for (const catId of CAT_IDS) scores[catId] = stored[String(catId)] ?? 0;
-  return scores;
+  return byTeam((catId) => stored[String(catId)] ?? 0);
 }
 
 function toAnswerRecord(a: typeof schema.answers.$inferSelect): AnswerRecord {

@@ -1,4 +1,4 @@
-import { CAT_IDS, type CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 import type { GameConfig } from '../config.js';
 
 type LevelRules = Pick<GameConfig['progression'], 'levelBase' | 'levelExponent'>;
@@ -15,12 +15,10 @@ export function catExpGains(
   winnerCatIds: readonly CatId[],
   winnerBonus: number,
 ): Record<CatId, number> {
-  const gains: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  for (const catId of CAT_IDS) {
+  return byTeam((catId) => {
     const bonus = winnerCatIds.includes(catId) ? 1 + winnerBonus : 1;
-    gains[catId] = Math.round(sessionScores[catId] * bonus);
-  }
-  return gains;
+    return Math.round(sessionScores[catId] * bonus);
+  });
 }
 
 /** EXP needed to reach `level` (2 and up): `levelBase × level^levelExponent`. */
