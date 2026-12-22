@@ -6,6 +6,7 @@
   "round": {
     "answeringSeconds": 20,
     "revealSeconds": 4,
+    "celebrateSeconds": 6,
     "intermissionSeconds": [10, 15],
     "autoAdvance": true,
     "fillInMaxGuesses": 3

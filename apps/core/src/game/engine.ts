@@ -3,9 +3,12 @@ import {
   type BridgeMode,
   type BridgeView,
   type CatId,
+  type CatPlayState,
   type GameSnapshot,
   type ChoiceLetter,
   type HostCommand,
+  type LeaderboardView,
+  type PlayerResultView,
   type LiveEvent,
   type RoundResultView,
   type RoundView,
@@ -20,9 +23,13 @@ import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
+import { activeTeamMembers } from './activity.js';
 import { parseChoiceAnswer } from './answers.js';
+import { TOP_PLAYERS_LIMIT, rankTeams, topPlayers } from './leaderboard.js';
+import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
+import { roundWinner } from './winners.js';
 
 export interface GameEngineDeps {
   game: GameConfig;
@@ -42,6 +49,8 @@ interface Answer {
   /** Team at the moment of answering; later switches don't move the points. */
   catId: CatId;
   letter: ChoiceLetter;
+  /** 0-based position among the round's correct answers in the room; null when wrong. */
+  correctRank: number | null;
   points: number;
 }
 
@@ -52,8 +61,12 @@ interface OpenRound {
   endsAt: number;
   /** First answer per player, in the order core received them. */
   answers: Map<string, Answer>;
-  revealed: boolean;
+  correctCount: number;
+  /** Set when the answer window closes. */
+  result: RoundResultView | null;
 }
+
+const zeroByTeam = (): Record<CatId, number> => ({ 1: 0, 2: 0, 3: 0, 4: 0 });
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
@@ -74,14 +87,26 @@ export class GameEngine {
   private sessionState: SessionState = 'idle';
   private roundNumber = 0;
   private round: OpenRound | null = null;
+  /** When each player last made a chat comment that was not an answer. */
+  private readonly lastCommentAt = new Map<string, number>();
+  private readonly sessionScores = zeroByTeam();
+  private readonly roundsWon = zeroByTeam();
+  /** Session points per player, in the order players first scored. */
+  private readonly playerPoints = new Map<string, PlayerResultView>();
+  /** The leaderboard as last published at intermission. */
+  private leaderboard: LeaderboardView = this.buildLeaderboard();
+  private readonly catPlay: Record<CatId, CatPlayState> = { 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' };
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     const machine = createSessionMachine({
       answeringMs: deps.game.round.answeringSeconds * 1000,
       revealMs: deps.game.round.revealSeconds * 1000,
+      celebrateMs: deps.game.round.celebrateSeconds * 1000,
       openRound: () => this.openRound(),
       closeRound: () => this.closeRound(),
+      hasRoundWinner: () => this.round?.result?.winnerCatId != null,
+      celebrate: () => this.celebrate(),
       finishRound: () => this.finishRound(),
     });
     this.session = createActor(machine, { clock: deps.clock });
@@ -113,10 +138,12 @@ export class GameEngine {
         const catId = parseTeamCommand(event.text);
         if (catId) {
           this.join(event.userId, event.nickname, catId);
+          this.lastCommentAt.set(event.userId, this.deps.clock.now());
           break;
         }
         // Parse the raw text: masking must never change what counts as an answer.
-        if (raw.type === 'chat') this.answer(event.userId, event.nickname, raw.text);
+        if (raw.type === 'chat' && this.answer(event.userId, event.nickname, raw.text)) break;
+        this.lastCommentAt.set(event.userId, this.deps.clock.now());
         break;
       }
       case 'follow':
@@ -146,6 +173,8 @@ export class GameEngine {
       bridge: this.bridge,
       session: this.sessionView(),
       round: this.round ? this.roundView(this.round) : null,
+      leaderboard: this.leaderboard,
+      catPlay: { ...this.catPlay },
     };
   }
 
@@ -161,55 +190,130 @@ export class GameEngine {
       question: this.deps.questions.next(),
       endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
       answers: new Map(),
-      revealed: false,
+      correctCount: 0,
+      result: null,
     };
     this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
   }
 
-  /** Records a team member's first answer while the answer window is open. */
-  private answer(userId: string, nickname: string, text: string): void {
+  /**
+   * Records a team member's first answer while the answer window is open.
+   * Returns whether the comment was an answer attempt (and so not chat).
+   */
+  private answer(userId: string, nickname: string, text: string): boolean {
     const round = this.round;
-    if (this.session.getSnapshot().value !== 'answering' || !round || round.revealed) return;
+    if (this.session.getSnapshot().value !== 'answering' || !round || round.result) return false;
     const letter = parseChoiceAnswer(text);
-    if (!letter) return;
+    if (!letter) return false;
     const membership = this.memberships.get(userId);
-    if (!membership) return;
-    if (round.answers.has(userId)) return;
+    if (!membership) return true;
+    if (round.answers.has(userId)) return true;
 
-    const correct = letter === round.question.answer;
+    const correctRank = letter === round.question.answer ? round.correctCount++ : null;
     round.answers.set(userId, {
       userId,
       nickname,
       catId: membership.catId,
       letter,
-      points: correct ? this.deps.game.scoring.correctPoints : 0,
+      correctRank,
+      points:
+        correctRank === null ? 0 : pointsForCorrectAnswer(correctRank, this.deps.game.scoring),
     });
     this.deps.emit({
       type: 'round.tick',
       roundId: round.id,
       answeredByTeam: this.answeredByTeam(round),
     });
+    return true;
   }
 
   private closeRound(): void {
     const round = this.round;
     if (!round) return;
-    round.revealed = true;
-    this.deps.emit({ type: 'round.closed', roundId: round.id, result: this.roundResult(round) });
+    round.result = this.scoreRound(round);
+    this.deps.emit({ type: 'round.closed', roundId: round.id, result: round.result });
+  }
+
+  /** Turns the round's answers into round scores and a winner, and adds them to the session. */
+  private scoreRound(round: OpenRound): RoundResultView {
+    const correct = [...round.answers.values()]
+      .filter((a) => a.correctRank !== null)
+      .sort((a, b) => (a.correctRank ?? 0) - (b.correctRank ?? 0));
+    const correctPlayers = correct.map(({ userId, nickname, catId, points }) => ({
+      userId,
+      nickname,
+      catId,
+      points,
+    }));
+
+    const points = zeroByTeam();
+    for (const a of correct) points[a.catId] += a.points;
+    const active = activeTeamMembers({
+      members: [...this.memberships].map(([userId, m]) => [userId, m.catId] as const),
+      lastCommentAt: this.lastCommentAt,
+      scorers: correct,
+      now: this.deps.clock.now(),
+      windowMs: this.deps.game.teams.activeMemberWindowSeconds * 1000,
+    });
+    const comeback = comebackTeams(this.sessionScores);
+    const teamScores = roundScores(
+      {
+        1: { points: points[1], activeMembers: active[1] },
+        2: { points: points[2], activeMembers: active[2] },
+        3: { points: points[3], activeMembers: active[3] },
+        4: { points: points[4], activeMembers: active[4] },
+      },
+      comeback,
+      this.deps.game.scoring.comebackMultiplier,
+    );
+    const winnerCatId = roundWinner(
+      teamScores,
+      correct.map((a) => a.catId),
+    );
+
+    for (const catId of CAT_IDS) {
+      this.sessionScores[catId] = roundToHundredths(this.sessionScores[catId] + teamScores[catId]);
+    }
+    if (winnerCatId !== null) this.roundsWon[winnerCatId] += 1;
+    for (const p of correctPlayers) {
+      const total = (this.playerPoints.get(p.userId)?.points ?? 0) + p.points;
+      this.playerPoints.set(p.userId, { ...p, points: total });
+    }
+
+    return {
+      answer: round.question.answer,
+      correctPlayers,
+      teamScores,
+      comebackCatIds: comeback,
+      winnerCatId,
+      topPlayers: topPlayers(correctPlayers, TOP_PLAYERS_LIMIT),
+    };
+  }
+
+  /** The round winner's cat dances; the other cats look sad. */
+  private celebrate(): void {
+    const winner = this.round?.result?.winnerCatId;
+    for (const catId of CAT_IDS) this.playCat(catId, catId === winner ? 'dance' : 'sad');
   }
 
   private finishRound(): void {
     this.round = null;
+    for (const catId of CAT_IDS) this.playCat(catId, 'idle');
+    this.leaderboard = this.buildLeaderboard();
+    this.deps.emit({ type: 'leaderboard', leaderboard: this.leaderboard });
   }
 
-  private roundResult(round: OpenRound): RoundResultView {
-    const { answer } = round.question;
+  private buildLeaderboard(): LeaderboardView {
     return {
-      answer,
-      correctPlayers: [...round.answers.values()]
-        .filter((a) => a.letter === answer)
-        .map(({ userId, nickname, catId, points }) => ({ userId, nickname, catId, points })),
+      teams: rankTeams(this.sessionScores, this.roundsWon),
+      players: topPlayers(this.playerPoints.values(), TOP_PLAYERS_LIMIT),
     };
+  }
+
+  private playCat(catId: CatId, state: CatPlayState): void {
+    if (this.catPlay[catId] === state) return;
+    this.catPlay[catId] = state;
+    this.deps.emit({ type: 'cat.play', catId, state });
   }
 
   private roundView(round: OpenRound): RoundView {
@@ -221,7 +325,7 @@ export class GameEngine {
       choices: [...question.choices],
       endsAt: round.endsAt,
       answeredByTeam: this.answeredByTeam(round),
-      result: round.revealed ? this.roundResult(round) : null,
+      result: round.result,
     };
   }
 

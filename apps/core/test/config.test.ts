@@ -24,6 +24,15 @@ describe('game config', () => {
     expect(game.round.fillInMaxGuesses).toBe(3);
     expect(game.questions.repeatWindowDays).toBe(7);
     expect(game.progression.weeklyResetUtcOffsetHours).toBe(7);
+    expect(game.round.celebrateSeconds).toBe(6);
+  });
+
+  it('defaults the celebration to the length of a dance clip', () => {
+    expect(parseGameConfig(minimal).round.celebrateSeconds).toBe(6);
+    expect(
+      parseGameConfig({ ...minimal, round: { ...minimal.round, celebrateSeconds: 8 } }).round
+        .celebrateSeconds,
+    ).toBe(8);
   });
 
   it('fills in defaults for the week 2 keys when they are omitted', () => {
@@ -54,6 +63,7 @@ describe('game config', () => {
   it.each([
     ['teams', { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 0 }, 'activeMemberWindowSeconds'],
     ['round', { ...minimal.round, fillInMaxGuesses: 0 }, 'fillInMaxGuesses'],
+    ['round', { ...minimal.round, celebrateSeconds: 0 }, 'celebrateSeconds'],
     ['session', { checkpointIntervalRounds: 1.5 }, 'checkpointIntervalRounds'],
     ['questions', { repeatWindowDays: -1 }, 'repeatWindowDays'],
     ['progression', { ...minimal.progression, weeklyResetUtcOffsetHours: 15 }, 'weeklyResetUtcOffsetHours'],
