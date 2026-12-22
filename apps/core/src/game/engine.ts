@@ -505,7 +505,7 @@ export class GameEngine {
       const used = round.guesses.get(userId) ?? 0;
       if (used >= this.deps.game.round.fillInMaxGuesses) return true;
       round.guesses.set(userId, used + 1);
-      correct = judgeFillIn(text, question);
+      correct = judgeFillIn(text, question, this.deps.game.round.fillInTypoMinLength);
     }
 
     const before = this.answeredByTeam(round);

@@ -59,44 +59,54 @@ describe('levenshtein', () => {
 });
 
 describe('judgeFillIn', () => {
+  /** The shipped `round.fillInTypoMinLength`. */
+  const TYPO_MIN_LENGTH = 6;
   const question = { answer: 'Hà Nội', aliases: ['Thủ đô Hà Nội', 'HN'] };
 
   it.each(['Hà Nội', 'ha noi', 'HANOI', 'hà nội 😍', 'thu do ha noi', 'hn', 'Hn!'])(
     'accepts %j',
     (guess) => {
-      expect(judgeFillIn(guess, question)).toBe(true);
+      expect(judgeFillIn(guess, question, TYPO_MIN_LENGTH)).toBe(true);
     },
   );
 
   it.each(['ha nam', 'hanoii', 'hano', 'saigon', 'h', ''])('rejects %j', (guess) => {
-    expect(judgeFillIn(guess, question)).toBe(false);
+    expect(judgeFillIn(guess, question, TYPO_MIN_LENGTH)).toBe(false);
   });
 
   it('allows one typo when the expected answer has at least 6 characters', () => {
     const long = { answer: 'Con mèo', aliases: [] }; // "conmeo": 6 characters
-    expect(judgeFillIn('con meoo', long)).toBe(true);
-    expect(judgeFillIn('con mo', long)).toBe(true);
-    expect(judgeFillIn('con moe', long)).toBe(false); // two edits
-    expect(judgeFillIn('cn mo', long)).toBe(false);
+    expect(judgeFillIn('con meoo', long, TYPO_MIN_LENGTH)).toBe(true);
+    expect(judgeFillIn('con mo', long, TYPO_MIN_LENGTH)).toBe(true);
+    expect(judgeFillIn('con moe', long, TYPO_MIN_LENGTH)).toBe(false); // two edits
+    expect(judgeFillIn('cn mo', long, TYPO_MIN_LENGTH)).toBe(false);
   });
 
   it('allows no typo when the expected answer is shorter than 6 characters', () => {
     const short = { answer: 'Sư tử', aliases: [] }; // "sutu": 4 characters
-    expect(judgeFillIn('su tu', short)).toBe(true);
-    expect(judgeFillIn('su tuu', short)).toBe(false);
-    expect(judgeFillIn('su t', short)).toBe(false);
+    expect(judgeFillIn('su tu', short, TYPO_MIN_LENGTH)).toBe(true);
+    expect(judgeFillIn('su tuu', short, TYPO_MIN_LENGTH)).toBe(false);
+    expect(judgeFillIn('su t', short, TYPO_MIN_LENGTH)).toBe(false);
     const five = { answer: 'Hà Nội', aliases: [] }; // "hanoi": 5 characters
-    expect(judgeFillIn('hanoj', five)).toBe(false);
+    expect(judgeFillIn('hanoj', five, TYPO_MIN_LENGTH)).toBe(false);
+  });
+
+  it('uses the typo threshold it is given', () => {
+    const five = { answer: 'Hà Nội', aliases: [] }; // "hanoi": 5 characters
+    expect(judgeFillIn('hanoj', five, 5)).toBe(true);
+    expect(judgeFillIn('hanoj', five, 6)).toBe(false);
+    const long = { answer: 'Con mèo', aliases: [] }; // "conmeo": 6 characters
+    expect(judgeFillIn('con meoo', long, 7)).toBe(false);
   });
 
   it('measures the typo threshold per alias', () => {
     const question = { answer: 'Mèo', aliases: ['Mèo mướp'] }; // "meo" short, "meomuop" long
-    expect(judgeFillIn('meo muopp', question)).toBe(true);
-    expect(judgeFillIn('meoo', question)).toBe(false);
+    expect(judgeFillIn('meo muopp', question, TYPO_MIN_LENGTH)).toBe(true);
+    expect(judgeFillIn('meoo', question, TYPO_MIN_LENGTH)).toBe(false);
   });
 
   it('never accepts an empty guess, even when the typo rule would', () => {
-    expect(judgeFillIn('🙂', { answer: 'abcdef', aliases: ['a'] })).toBe(false);
+    expect(judgeFillIn('🙂', { answer: 'abcdef', aliases: ['a'] }, TYPO_MIN_LENGTH)).toBe(false);
   });
 });
 

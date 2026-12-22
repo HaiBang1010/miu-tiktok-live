@@ -25,6 +25,7 @@ describe('game config', () => {
     expect(game.questions.repeatWindowDays).toBe(7);
     expect(game.progression.weeklyResetUtcOffsetHours).toBe(7);
     expect(game.round.celebrateSeconds).toBe(6);
+    expect(game.round.fillInTypoMinLength).toBe(6);
   });
 
   it('defaults the celebration to the length of a dance clip', () => {
@@ -40,6 +41,7 @@ describe('game config', () => {
     expect(game.teams.activeMemberWindowSeconds).toBe(180);
     expect(game.session.checkpointIntervalRounds).toBe(3);
     expect(game.round.fillInMaxGuesses).toBe(3);
+    expect(game.round.fillInTypoMinLength).toBe(6);
     expect(game.questions.repeatWindowDays).toBe(7);
     expect(game.progression.weeklyResetUtcOffsetHours).toBe(7);
   });
@@ -48,13 +50,14 @@ describe('game config', () => {
     const game = parseGameConfig({
       ...minimal,
       teams: { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 120 },
-      round: { ...minimal.round, fillInMaxGuesses: 2 },
+      round: { ...minimal.round, fillInMaxGuesses: 2, fillInTypoMinLength: 8 },
       session: { checkpointIntervalRounds: 5 },
       questions: { repeatWindowDays: 14 },
       progression: { ...minimal.progression, weeklyResetUtcOffsetHours: 0 },
     });
     expect(game.teams.activeMemberWindowSeconds).toBe(120);
     expect(game.round.fillInMaxGuesses).toBe(2);
+    expect(game.round.fillInTypoMinLength).toBe(8);
     expect(game.session.checkpointIntervalRounds).toBe(5);
     expect(game.questions.repeatWindowDays).toBe(14);
     expect(game.progression.weeklyResetUtcOffsetHours).toBe(0);
@@ -63,6 +66,7 @@ describe('game config', () => {
   it.each([
     ['teams', { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 0 }, 'activeMemberWindowSeconds'],
     ['round', { ...minimal.round, fillInMaxGuesses: 0 }, 'fillInMaxGuesses'],
+    ['round', { ...minimal.round, fillInTypoMinLength: 0 }, 'fillInTypoMinLength'],
     ['round', { ...minimal.round, celebrateSeconds: 0 }, 'celebrateSeconds'],
     ['session', { checkpointIntervalRounds: 1.5 }, 'checkpointIntervalRounds'],
     ['questions', { repeatWindowDays: -1 }, 'repeatWindowDays'],

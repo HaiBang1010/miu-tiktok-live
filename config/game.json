@@ -9,7 +9,8 @@
     "celebrateSeconds": 6,
     "intermissionSeconds": [10, 15],
     "autoAdvance": true,
-    "fillInMaxGuesses": 3
+    "fillInMaxGuesses": 3,
+    "fillInTypoMinLength": 6
   },
   "session": {
     "checkpointIntervalRounds": 3,

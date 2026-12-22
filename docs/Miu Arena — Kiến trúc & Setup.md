@@ -268,7 +268,7 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 - Điểm được lưu xuống DB sau mỗi 3 vòng (số vòng đặt trong `config/game.json`). Nếu crash, mất tối đa phần điểm của các vòng chưa lưu.
 - Core khởi động lại mà còn phiên chưa End: admin hỏi **Tiếp tục** hay **End và tính EXP**.
 
-**Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1).
+**Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1; số ký tự đặt ở `round.fillInTypoMinLength` trong `config/game.json`).
 
 ## 6. Pipeline tạo mèo bằng AI
 

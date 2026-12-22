@@ -34,6 +34,7 @@ const game = {
     // Most tests drive rounds by hand; the host-control tests turn this on.
     autoAdvance: false,
     fillInMaxGuesses: 3,
+    fillInTypoMinLength: 6,
   },
   session: { checkpointIntervalRounds: 3, summarySeconds: 20 },
   questions: { repeatWindowDays: 7 },

@@ -36,6 +36,8 @@ const gameConfigSchema = z.object({
     autoAdvance: z.boolean(),
     /** Guesses a team member gets on a fill-in question. */
     fillInMaxGuesses: z.number().int().positive().default(3),
+    /** Fill-in answers at least this long (after normalisation) tolerate one typo. */
+    fillInTypoMinLength: z.number().int().positive().default(6),
   }),
   session: z
     .object({
