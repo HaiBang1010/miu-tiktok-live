@@ -76,7 +76,7 @@ Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simul
 | `pnpm typecheck` | Type-check every package |
 | `pnpm lint` | Lint every package |
 | `pnpm studio:placeholders` | Generate the placeholder cat clips from `config/cats.json` (needs ffmpeg) |
-| `pnpm studio:check` | Check every clip the cat manifest expects exists at 720×720 and 30fps |
+| `pnpm studio:check` | Check every clip the cat manifest expects exists at 720×720 and 30fps, and every level-up clip lasts `catClips.levelUpClipSeconds` |
 
 ## Project layout
 

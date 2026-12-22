@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expectedClips, type CatManifestEntry, type ExpectedClip } from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
 import { CLIP_FPS, CLIP_SIZE, PLACEHOLDER_SECONDS } from './clip-standard.js';
 import { ffmpegPath, runTool, type FfmpegBinaries } from './ffmpeg.js';
 import { lighten, parseHexColor, renderPlaceholderArt } from './placeholder-art.js';
@@ -13,8 +14,10 @@ export interface PlaceholderOptions extends FfmpegBinaries {
   /** Square frame size in pixels; the clip standard by default. */
   size?: number;
   fps?: number;
-  /** Length of every clip; each state's placeholder length by default. */
+  /** Length of every looping-state clip; each state's placeholder length by default. */
   durationSeconds?: number;
+  /** Length of the level-up clips: `catClips.levelUpClipSeconds` from config/stage.json. */
+  levelUpClipSeconds: number;
   /** Called after each clip is written, with its manifest path. */
   onClip?: (path: string) => void;
 }
@@ -64,13 +67,16 @@ async function renderClip(
   workDir: string,
 ): Promise<void> {
   const { size, fps } = options;
-  const seconds = options.durationSeconds ?? PLACEHOLDER_SECONDS[clip.state];
+  const seconds =
+    clip.state === 'levelUp'
+      ? options.levelUpClipSeconds
+      : (options.durationSeconds ?? PLACEHOLDER_SECONDS[clip.state]);
   const teamColor = parseHexColor(cat.color);
   const art = renderPlaceholderArt({
     size: Math.round(size * 0.62),
     color: lighten(teamColor, 0.55),
     name: cat.name,
-    label: clip.state === 'levelUp' ? 'level up' : clip.state,
+    label: vi.placeholderClip[clip.state],
   });
   const artFile = join(workDir, `${cat.id}-${clip.outfitId ?? 'all'}-${clip.state}.rgba`);
   writeFileSync(artFile, art.rgba);

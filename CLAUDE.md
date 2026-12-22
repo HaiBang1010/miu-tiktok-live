@@ -37,7 +37,7 @@ pnpm test       # Vitest
 pnpm typecheck
 pnpm lint
 pnpm studio:placeholders  # generate placeholder cat clips and sounds (gitignored; run once after cloning)
-pnpm studio:check         # confirm every clip in the cat manifest exists at 720×720, 30fps
+pnpm studio:check         # confirm every clip in the cat manifest exists at 720×720, 30fps (level-up clips at catClips.levelUpClipSeconds)
 ```
 
 ## Architecture rules

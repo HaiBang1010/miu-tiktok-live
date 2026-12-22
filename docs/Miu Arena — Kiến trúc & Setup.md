@@ -449,16 +449,16 @@ Manifest là nguồn duy nhất cho trình sinh clip placeholder, trình kiểm 
 
 | Lệnh | Tác dụng |
 | --- | --- |
-| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 16 clip: 4 mèo × `default` × idle, dance, sad, cộng 4 clip lên cấp) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
-| `pnpm studio:check` | Kiểm mọi clip manifest cần: có file, đúng 720×720, đúng 30 fps. Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
+| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 16 clip: 4 mèo × `default` × idle, dance, sad, cộng 4 clip lên cấp, dài đúng `catClips.levelUpClipSeconds` trong `config/stage.json`) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
+| `pnpm studio:check` | Kiểm mọi clip manifest cần: có file, đúng 720×720, đúng 30 fps; clip lên cấp dài đúng `catClips.levelUpClipSeconds` (lệch tối đa 0,1 giây). Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
 
 Clip và âm thanh sinh ra không được commit (nằm trong `.gitignore`), nên máy mới clone về cần chạy `pnpm studio:placeholders` một lần.
 
-**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
+**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps, clip lên cấp đúng độ dài overlay phát (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
 
 **Trước khi dùng thật:** đọc điều khoản của model bạn chọn xem gói đang dùng có cho phép sử dụng thương mại (live có nhận quà) không; gắn nhãn "Mèo do AI tạo" trên overlay.
 
-**Trong lúc chờ clip thật:** dùng clip placeholder do `pnpm studio:placeholders` sinh bằng ffmpeg, để phát triển game không bị chặn. Mỗi clip 720×720, 30 fps, WebM VP9 không âm thanh: nền màu đội (giống cách MVP giữ nền, nên bố cục không đổi khi có clip thật), một hình tròn sáng hơn chuyển động theo trạng thái (idle bồng bềnh, dance nảy, sad rũ xuống, levelup tỏa sáng), kèm tên mèo và tên trạng thái.
+**Trong lúc chờ clip thật:** dùng clip placeholder do `pnpm studio:placeholders` sinh bằng ffmpeg, để phát triển game không bị chặn. Mỗi clip 720×720, 30 fps, WebM VP9 không âm thanh: nền màu đội (giống cách MVP giữ nền, nên bố cục không đổi khi có clip thật), một hình tròn sáng hơn chuyển động theo trạng thái (idle bồng bềnh, dance nảy, sad rũ xuống, levelup tỏa sáng), kèm tên mèo và tên trạng thái bằng tiếng Việt lấy từ file ngôn ngữ (`placeholderClip` trong `packages/shared/src/i18n/vi.ts`: Nghỉ, Nhảy, Buồn, Lên cấp), vì người xem thấy chữ này trên clip. Clip lên cấp dài đúng `catClips.levelUpClipSeconds`.
 
 ## 8. Setup máy Mac từng bước
 
