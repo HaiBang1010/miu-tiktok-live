@@ -34,6 +34,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
+    audio: { musicOn: true, masterVolume: 1 },
     ...overrides,
   };
 }
@@ -209,5 +210,41 @@ describe('stage presenter: background music', () => {
   it('stays silent until core sends the first snapshot, then plays at full master volume', () => {
     expect(presenter.present(presenter.initial, T0).audio).toEqual({ music: false, masterVolume: 1 });
     expect(presenter.present(stageInLobby().state, T0).audio).toEqual({ music: true, masterVolume: 1 });
+  });
+
+  it('plays no music while the host has music off, and the SFX keep playing', () => {
+    const stage = new Stage();
+    stage.receive(
+      { type: 'state.snapshot', snapshot: snapshot({ audio: { musicOn: false, masterVolume: 0.5 } }) },
+      T0,
+    );
+    expect(presenter.present(stage.state, T0).audio).toEqual({ music: false, masterVolume: 0.5 });
+
+    expect(stage.receive({ type: 'round.opened', round: round() }, T0)).toEqual(['questionOpen']);
+  });
+
+  it('stops the music at once when the host switches it off, and follows the master volume', () => {
+    const stage = stageInLobby();
+
+    stage.receive({ type: 'audio.settings', audio: { musicOn: false, masterVolume: 1 } }, T0 + 1000);
+    expect(presenter.present(stage.state, T0 + 1000).audio).toEqual({ music: false, masterVolume: 1 });
+
+    stage.receive({ type: 'audio.settings', audio: { musicOn: true, masterVolume: 0.3 } }, T0 + 2000);
+    expect(presenter.present(stage.state, T0 + 2000).audio).toEqual({ music: true, masterVolume: 0.3 });
+  });
+
+  it('shows viewers nothing when core warns the host that audio is blocked', () => {
+    const stage = stageInLobby();
+    const before = presenter.present(stage.state, T0);
+
+    stage.receive(
+      { type: 'admin.warning', warning: { kind: 'audioBlocked', text: 'host-only text' } },
+      T0 + 100,
+    );
+    const after = presenter.present(stage.state, T0 + 100);
+
+    expect(after.toasts).toEqual(before.toasts);
+    expect(after.contentZone).toEqual(before.contentZone);
+    expect(after.audio).toEqual(before.audio);
   });
 });

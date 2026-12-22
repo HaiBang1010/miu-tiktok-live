@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
@@ -34,6 +35,7 @@ const engine = new GameEngine({
   game: config.game,
   cats: config.cats,
   bridgeMode: config.env.BRIDGE_MODE,
+  audio: config.audio.defaults,
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
   clock: systemClock,
@@ -53,6 +55,17 @@ const SIMULATED_ANSWER_MARGIN_MS = 1000;
 
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
+}
+
+/** One id per connection, so core can tell several overlays' audio reports apart. */
+const stageIds = new WeakMap<WebSocket, string>();
+function stageIdOf(socket: WebSocket): string {
+  let id = stageIds.get(socket);
+  if (!id) {
+    id = randomUUID();
+    stageIds.set(socket, id);
+  }
+  return id;
 }
 
 function handleClientMessage(socket: WebSocket, raw: string): void {
@@ -88,6 +101,15 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       if (!result.ok) sendError(socket, result.error);
       return;
     }
+    case 'stage.audioBlocked':
+    case 'stage.audioResumed':
+      // Only the overlay plays audio, so only it can say whether the browser blocks it.
+      if (hub.roleOf(socket) !== 'stage') {
+        sendError(socket, 'audio reports require role stage');
+        return;
+      }
+      engine.stageAudio(stageIdOf(socket), message.type === 'stage.audioBlocked' ? 'blocked' : 'resumed');
+      return;
     case 'admin.simulate':
     case 'admin.simulateViewers':
     case 'admin.simulateAnswers': {
@@ -131,6 +153,11 @@ app.get('/health', async () => ({ ok: true, bridge: bridge.mode, clients: hub.si
 app.get(WS_PATH, { websocket: true }, (socket) => {
   hub.add(socket);
   socket.on('message', (data) => handleClientMessage(socket, String(data)));
+  // A closed or reloaded overlay no longer holds the audio-blocked warning open.
+  socket.on('close', () => {
+    const stageId = stageIds.get(socket);
+    if (stageId) engine.stageLeft(stageId);
+  });
 });
 
 // Music and SFX, at the same path the audio config names them by (`assets/sfx/…`).

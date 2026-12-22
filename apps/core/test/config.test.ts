@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseCatsConfig, parseGameConfig, readCatsConfig, readGameConfig } from '../src/config.js';
+import {
+  parseCatsConfig,
+  parseGameConfig,
+  readAudioConfig,
+  readCatsConfig,
+  readGameConfig,
+} from '../src/config.js';
 
 /** The week 1 rule keys, with the answer window already named after the `answering` state. */
 const minimal = {
@@ -140,5 +146,11 @@ describe('cat manifest', () => {
   it('rejects a manifest without exactly four distinct cats', () => {
     expect(() => parseCatsConfig({ cats: [cat(1), cat(2), cat(3)] })).toThrow(/Invalid config/);
     expect(() => parseCatsConfig({ cats: [cat(1), cat(2), cat(3), cat(3)] })).toThrow(/unique/);
+  });
+});
+
+describe('audio config in core', () => {
+  it('reads the audio defaults the engine starts with from config/audio.json', () => {
+    expect(readAudioConfig().defaults).toEqual({ musicOn: true, masterVolume: 1 });
   });
 });

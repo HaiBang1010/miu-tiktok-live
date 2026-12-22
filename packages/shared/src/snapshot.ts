@@ -53,6 +53,8 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       };
     case 'admin.warningCleared':
       return { ...snapshot, warnings: snapshot.warnings.filter((w) => w.kind !== event.kind) };
+    case 'audio.settings':
+      return { ...snapshot, audio: event.audio };
     case 'session.unfinished':
       return { ...snapshot, unfinishedSession: event.unfinished };
     case 'team.reminder':

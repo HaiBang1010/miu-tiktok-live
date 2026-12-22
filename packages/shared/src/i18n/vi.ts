@@ -52,8 +52,17 @@ export const vi = {
   },
   adminWarning: {
     streamEnded: 'Live đã dừng, bấm End để lưu EXP',
+    audioBlocked:
+      'Overlay đang bị chặn âm thanh nên người xem không nghe thấy nhạc và hiệu ứng. Hãy click vào browser source (trong LIVE Studio/OBS chọn Interact) để bật âm thanh.',
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
+  /** The host's audio controls (admin panel). */
+  audioControls: {
+    title: 'Âm thanh',
+    music: 'Nhạc nền',
+    masterVolume: 'Âm lượng tổng',
+    percent: (volume: number) => `${Math.round(volume * 100)}%`,
   },
   /** The startup prompt for a session that was never ended (admin panel). */
   unfinishedSession: {
