@@ -13,9 +13,10 @@ const valid = {
 };
 
 describe('question files', () => {
-  it('ships a valid sample file with at least 5 multiple-choice questions', () => {
+  it('ships a valid sample file with at least 5 multiple-choice and 3 fill-in questions', () => {
     const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
     expect(questions.filter((q) => q.kind === 'multipleChoice').length).toBeGreaterThanOrEqual(5);
+    expect(questions.filter((q) => q.kind === 'fillIn').length).toBeGreaterThanOrEqual(3);
   });
 
   it('accepts a well-formed multiple-choice question', () => {
@@ -33,6 +34,37 @@ describe('question files', () => {
 
   it('rejects a file without questions', () => {
     expect(() => parseQuestionFile({ questions: [] }, 'empty.json')).toThrow(/empty\.json/);
+  });
+});
+
+describe('fill-in question files', () => {
+  const fillIn = {
+    id: 'f1',
+    topic: 'vietnam',
+    kind: 'fillIn',
+    prompt: 'Capital?',
+    answer: 'Hà Nội',
+    aliases: ['HN'],
+  };
+
+  it('accepts a fill-in question with an answer and aliases', () => {
+    expect(parseQuestionFile({ questions: [fillIn] }, 'x.json')).toEqual([fillIn]);
+  });
+
+  it('defaults aliases to none', () => {
+    const { aliases: _aliases, ...withoutAliases } = fillIn;
+    expect(parseQuestionFile({ questions: [withoutAliases] }, 'x.json')).toEqual([
+      { ...withoutAliases, aliases: [] },
+    ]);
+  });
+
+  it.each([
+    ['a number answer', { ...fillIn, answer: '1945' }],
+    ['a number answer with spaces', { ...fillIn, answer: ' 3 ' }],
+    ['a number alias', { ...fillIn, aliases: ['HN', '2'] }],
+    ['an answer with nothing left after normalisation', { ...fillIn, answer: '😂!' }],
+  ])('rejects %s, naming the file', (_name, question) => {
+    expect(() => parseQuestionFile({ questions: [question] }, 'bad.json')).toThrow(/bad\.json/);
   });
 });
 

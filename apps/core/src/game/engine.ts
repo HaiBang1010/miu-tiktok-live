@@ -4,7 +4,6 @@ import {
   type BridgeView,
   type CatId,
   type GameSnapshot,
-  type ChoiceLetter,
   type HostCommand,
   type LiveEvent,
   type RoundResultView,
@@ -20,7 +19,7 @@ import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
-import { parseChoiceAnswer } from './answers.js';
+import { isFillInGuess, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TeamReminders } from './reminders.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
@@ -42,7 +41,7 @@ interface Answer {
   nickname: string;
   /** Team at the moment of answering; later switches don't move the points. */
   catId: CatId;
-  letter: ChoiceLetter;
+  correct: boolean;
   points: number;
 }
 
@@ -51,8 +50,14 @@ interface OpenRound {
   number: number;
   question: Question;
   endsAt: number;
-  /** First answer per player, in the order core received them. */
+  /**
+   * The answer that counts per player, in the order core received it: the
+   * first letter on a multiple-choice question, the latest guess on a fill-in
+   * question (so a correct guess sits where it arrived).
+   */
   answers: Map<string, Answer>;
+  /** Fill-in guesses used per player. */
+  guesses: Map<string, number>;
   revealed: boolean;
 }
 
@@ -163,40 +168,55 @@ export class GameEngine {
       question: this.deps.questions.next(),
       endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
       answers: new Map(),
+      guesses: new Map(),
       revealed: false,
     };
     this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
   }
 
   /**
-   * Records a team member's first answer while the answer window is open.
-   * An answer from a viewer without a team earns nothing and only queues a reminder.
+   * Records a team member's answer while the answer window is open: the first
+   * letter on a multiple-choice question; on a fill-in question, guesses up to
+   * the configured limit until one is correct. An answer from a viewer without
+   * a team earns nothing and only queues a reminder.
    */
   private answer(userId: string, nickname: string, text: string): void {
     const round = this.round;
     if (this.session.getSnapshot().value !== 'answering' || !round || round.revealed) return;
-    const letter = parseChoiceAnswer(text);
-    if (!letter) return;
+    const { question } = round;
+    const letter = question.kind === 'multipleChoice' ? parseChoiceAnswer(text) : null;
+    if (question.kind === 'multipleChoice' ? !letter : !isFillInGuess(text)) return;
     const membership = this.memberships.get(userId);
     if (!membership) {
       this.reminders.queue(userId, nickname);
       return;
     }
-    if (round.answers.has(userId)) return;
 
-    const correct = letter === round.question.answer;
+    let correct: boolean;
+    if (question.kind === 'multipleChoice') {
+      if (round.answers.has(userId)) return;
+      correct = letter === question.answer;
+    } else {
+      if (round.answers.get(userId)?.correct) return;
+      const used = round.guesses.get(userId) ?? 0;
+      if (used >= this.deps.game.round.fillInMaxGuesses) return;
+      round.guesses.set(userId, used + 1);
+      correct = judgeFillIn(text, question);
+    }
+
+    const before = this.answeredByTeam(round);
+    // Re-inserting moves the player to the end, so the map follows arrival order.
+    round.answers.delete(userId);
     round.answers.set(userId, {
       userId,
       nickname,
       catId: membership.catId,
-      letter,
+      correct,
       points: correct ? this.deps.game.scoring.correctPoints : 0,
     });
-    this.deps.emit({
-      type: 'round.tick',
-      roundId: round.id,
-      answeredByTeam: this.answeredByTeam(round),
-    });
+    const answeredByTeam = this.answeredByTeam(round);
+    if (CAT_IDS.every((catId) => answeredByTeam[catId] === before[catId])) return;
+    this.deps.emit({ type: 'round.tick', roundId: round.id, answeredByTeam });
   }
 
   private closeRound(): void {
@@ -213,11 +233,10 @@ export class GameEngine {
   }
 
   private roundResult(round: OpenRound): RoundResultView {
-    const { answer } = round.question;
     return {
-      answer,
+      answer: round.question.answer,
       correctPlayers: [...round.answers.values()]
-        .filter((a) => a.letter === answer)
+        .filter((a) => a.correct)
         .map(({ userId, nickname, catId, points }) => ({ userId, nickname, catId, points })),
     };
   }
@@ -228,7 +247,8 @@ export class GameEngine {
       roundId: round.id,
       number: round.number,
       prompt: question.prompt,
-      choices: [...question.choices],
+      choices: question.kind === 'multipleChoice' ? [...question.choices] : null,
+      guessLimit: question.kind === 'fillIn' ? this.deps.game.round.fillInMaxGuesses : null,
       endsAt: round.endsAt,
       answeredByTeam: this.answeredByTeam(round),
       result: round.revealed ? this.roundResult(round) : null,

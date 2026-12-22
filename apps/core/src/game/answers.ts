@@ -39,7 +39,9 @@ export function levenshtein(a: string, b: string): number {
     const current = [i];
     for (let j = 1; j <= right.length; j += 1) {
       const substitution = (previous[j - 1] as number) + (left[i - 1] === right[j - 1] ? 0 : 1);
-      current[j] = Math.min((previous[j] as number) + 1, (current[j - 1] as number) + 1, substitution);
+      const deletion = (previous[j] as number) + 1;
+      const insertion = (current[j - 1] as number) + 1;
+      current[j] = Math.min(deletion, insertion, substitution);
     }
     previous = current;
   }

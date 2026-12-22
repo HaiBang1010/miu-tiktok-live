@@ -114,10 +114,8 @@ describe('isFillInGuess', () => {
     expect(isFillInGuess(text)).toBe(true);
   });
 
-  it.each(['1', '2', ' 3 ', '4', '!diem', ' !DIEM ', '!thucdon', '!ThucDon', '', '   ', '😂😂', '?!'])(
-    '%j is never a guess',
-    (text) => {
-      expect(isFillInGuess(text)).toBe(false);
-    },
-  );
+  const neverGuesses = ['1', '2', ' 3 ', '4', '!diem', ' !DIEM ', '!thucdon', '!ThucDon'];
+  it.each([...neverGuesses, '', '   ', '😂😂', '?!'])('%j is never a guess', (text) => {
+    expect(isFillInGuess(text)).toBe(false);
+  });
 });
