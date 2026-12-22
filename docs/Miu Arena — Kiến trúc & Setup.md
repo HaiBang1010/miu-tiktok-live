@@ -276,6 +276,7 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 - Chế độ tự động sang vòng mới bật mặc định (bạn chỉ trông máy qua admin); có thể tắt để bấm tay.
 - `paused` giữa lúc nhận đáp án: đồng hồ dừng, comment đến trong lúc dừng không tính là câu trả lời; `resume` chạy tiếp thời gian còn lại. Vào đội vẫn hoạt động khi dừng.
 - Bấm End khi vòng đang dở: bỏ vòng đó, không tính điểm, rồi mới sang `summary`.
+- Trong `summary`, mèo của đội thắng phiên nhảy (hòa thì mọi đội đồng vô địch cùng nhảy), các mèo còn lại buồn; phiên không có đội thắng thì cả 4 mèo idle. Hết `summary`, cả 4 mèo về idle. End phiên dở sau khi khởi động lại cũng vậy.
 
 **Kết thúc phiên và an toàn dữ liệu:**
 
@@ -355,7 +356,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 
 - Đường dẫn clip lấy từ manifest và trang phục hiện tại của mèo (`outfitId` trong snapshot và trong `cat.play`): `assets/cats/<catId>/<outfitId>/<state>.webm`. Trạng thái nào manifest không có clip thì phát idle. Nhờ vậy trang phục từ quà (tuần 4) chỉ cần thêm dòng manifest và clip.
 - Đổi trạng thái: chuyển clip ngay, clip mới crossfade đè lên clip cũ trong khoảng 150ms.
-- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát; các mèo lên cấp cùng lúc phát cùng lúc.
+- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc.
 - Khi đang tạm dừng, cả 4 mèo phát idle dù core yêu cầu clip nào.
 - Clip lỗi hoặc thiếu file: ô hiện hình tròn tĩnh màu đội kèm tên mèo, overlay không bị vỡ.
 - Clip và âm thanh do core phục vụ tại `/assets/cats/…` và `/assets/sfx/…` (mục 4).

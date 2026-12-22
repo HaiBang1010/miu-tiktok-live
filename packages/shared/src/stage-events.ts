@@ -233,7 +233,11 @@ export type StageEvent =
   | { type: 'audio.settings'; audio: AudioSettings }
   /** The unfinished-session prompt appeared (on startup) or was resolved (null). */
   | { type: 'session.unfinished'; unfinished: UnfinishedSessionView | null }
-  /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
+  /**
+   * A cat switches clip: at celebrate the round winner dances and the other cats
+   * look sad; through summary the session winners dance and the others look sad
+   * (all idle with no session winner); otherwise every cat is idle.
+   */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
