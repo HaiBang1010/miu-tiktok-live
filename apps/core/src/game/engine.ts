@@ -1,4 +1,5 @@
 import {
+  DEFAULT_OUTFIT_ID,
   CAT_IDS,
   byTeam,
   type AdminWarning,
@@ -180,6 +181,8 @@ export class GameEngine {
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
+  /** The outfit each cat wears. Gift outfits arrive later; until then every cat wears the default. */
+  private readonly outfits: Record<CatId, string> = byTeam(() => DEFAULT_OUTFIT_ID);
   private reminders = new TeamReminders();
   /** Set on entering `summary`, cleared when the session returns to idle. */
   private sessionResult: SessionResultView | null = null;
@@ -324,11 +327,13 @@ export class GameEngine {
 
   snapshot(): GameSnapshot {
     return {
-      cats: this.deps.cats.map(({ id, name, color }) => ({
+      cats: this.deps.cats.map(({ id, name, color, states }) => ({
         id,
         name,
         color,
         level: this.catProgress[id].level,
+        outfitId: this.outfits[id],
+        states: [...states],
       })),
       teams: this.teams(),
       viewers: this.viewers,
@@ -726,7 +731,7 @@ export class GameEngine {
   private playCat(catId: CatId, state: CatPlayState): void {
     if (this.catPlay[catId] === state) return;
     this.catPlay[catId] = state;
-    this.deps.emit({ type: 'cat.play', catId, state });
+    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.outfits[catId] });
   }
 
   private roundView(round: OpenRound): RoundView {

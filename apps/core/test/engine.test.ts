@@ -18,10 +18,11 @@ import { openStore, type Store } from '../src/store/index.js';
 import { vi as locale } from '@miu/shared/i18n/vi';
 
 const cats: CatConfig[] = [
-  { id: 1, name: 'Cat 1', color: '#111111' },
-  { id: 2, name: 'Cat 2', color: '#222222' },
-  { id: 3, name: 'Cat 3', color: '#333333' },
-  { id: 4, name: 'Cat 4', color: '#444444' },
+  { id: 1, name: 'Cat 1', color: '#111111', states: ['idle', 'dance', 'sad'] },
+  { id: 2, name: 'Cat 2', color: '#222222', states: ['idle', 'dance', 'sad'] },
+  { id: 3, name: 'Cat 3', color: '#333333', states: ['idle', 'dance', 'sad'] },
+  // A cat whose manifest has no sad clip yet.
+  { id: 4, name: 'Cat 4', color: '#444444', states: ['idle', 'dance'] },
 ];
 
 const game = {
@@ -932,6 +933,28 @@ describe('GameEngine round result', () => {
     expect(engine.snapshot().session.state).toBe('intermission');
     expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
     expect(ofType('cat.play').slice(4).map((e) => e.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
+  });
+
+  it('shows each cat in its default outfit with the clip states its manifest lists', () => {
+    const { engine } = setup();
+    expect(engine.snapshot().cats.map((c) => [c.id, c.outfitId, c.states])).toEqual([
+      [1, 'default', ['idle', 'dance', 'sad']],
+      [2, 'default', ['idle', 'dance', 'sad']],
+      [3, 'default', ['idle', 'dance', 'sad']],
+      [4, 'default', ['idle', 'dance']],
+    ]);
+  });
+
+  it('tells the overlay which outfit each cat plays its clip in', () => {
+    const { answer, ofType } = startRound({ u1: 1, u2: 2 });
+    answer('u2', 'B');
+    vi.advanceTimersByTime(24_000);
+    expect(ofType('cat.play').map((e) => [e.catId, e.state, e.outfitId])).toEqual([
+      [1, 'sad', 'default'],
+      [2, 'dance', 'default'],
+      [3, 'sad', 'default'],
+      [4, 'sad', 'default'],
+    ]);
   });
 
   it('a round with no correct answer has no winner, skips the celebration and leaves cats idle', () => {

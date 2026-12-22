@@ -2,6 +2,7 @@ import {
   byTeam,
   CAT_IDS,
   type CatView,
+  type CatClipState,
   type GameSnapshot,
   type RoundView,
   type SessionState,
@@ -14,13 +15,16 @@ const T0 = 1_000_000;
 
 const toastConfig = { maxVisible: 3, seconds: 3 };
 
+const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
+
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
   return {
     cats: [
-      { id: 1, name: 'Cam', color: '#111111', level: 1 },
-      { id: 2, name: 'Xam', color: '#222222', level: 1 },
-      { id: 3, name: 'Mun', color: '#333333', level: 1 },
-      { id: 4, name: 'Tam', color: '#444444', level: 1 },
+      { id: 1, name: 'Cam', color: '#111111', level: 1, outfitId: 'default', states: ALL_STATES },
+      { id: 2, name: 'Xam', color: '#222222', level: 1, outfitId: 'default', states: ALL_STATES },
+      { id: 3, name: 'Mun', color: '#333333', level: 1, outfitId: 'default', states: ALL_STATES },
+      // Tam's manifest has no sad clip yet.
+      { id: 4, name: 'Tam', color: '#444444', level: 1, outfitId: 'default', states: ['idle', 'dance'] },
     ],
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
     viewers: 0,
@@ -62,7 +66,7 @@ const contentConfig = {
   summaryPlayers: 3,
 };
 
-const presenter = createStagePresenter(toastConfig, contentConfig);
+const presenter = createStagePresenter(toastConfig, { countdownTickSeconds: 5 }, contentConfig);
 
 /** Feeds `events` to a fresh presenter, all at `now`. */
 function feed(events: StageEvent[], now = T0, state: PresenterState = presenter.initial): PresenterState {
@@ -357,7 +361,7 @@ describe('stage presenter: paused', () => {
 
   it('shows every cat idle while paused, whatever clip core asked for', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance' }, { type: 'cat.play', catId: 3, state: 'sad' }],
+      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' }, { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default' }],
       T0,
       withSession('celebrate', { round: round({ result }) }, true),
     );
@@ -367,7 +371,7 @@ describe('stage presenter: paused', () => {
   it('returns to the session state and the cats to their clips when the host resumes', () => {
     const state = feed(
       [
-        { type: 'cat.play', catId: 2, state: 'dance' },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
         {
           type: 'session.state',
           session: { state: 'intermission', roundNumber: 3, autoAdvance: true, paused: false },
@@ -420,7 +424,7 @@ describe('stage presenter: cat tiles', () => {
     const state = feed(
       [
         { type: 'teams.updated', teams: CAT_IDS.map((catId) => ({ catId, members: catId * 2 })) },
-        { type: 'cat.play', catId: 2, state: 'dance' },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
       ],
       T0,
       withSession('celebrate'),
@@ -432,6 +436,51 @@ describe('stage presenter: cat tiles', () => {
       ['Mun', 6, 'idle'],
       ['Tam', 8, 'idle'],
     ]);
+  });
+  it('plays the idle clip of each cat in its outfit until core asks for another state', () => {
+    const tiles = presenter.present(withSession('idle'), T0).catTiles;
+    expect(tiles.map((t) => t.clip)).toEqual([
+      '/assets/cats/1/default/idle.webm',
+      '/assets/cats/2/default/idle.webm',
+      '/assets/cats/3/default/idle.webm',
+      '/assets/cats/4/default/idle.webm',
+    ]);
+  });
+
+  it('switches each cat to the clip of its round result state', () => {
+    const state = feed(
+      [
+        { type: 'cat.play', catId: 1, state: 'sad', outfitId: 'default' },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
+        { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default' },
+      ],
+      T0,
+      withSession('celebrate'),
+    );
+    expect(presenter.present(state, T0).catTiles.map((t) => t.clip)).toEqual([
+      '/assets/cats/1/default/sad.webm',
+      '/assets/cats/2/default/dance.webm',
+      '/assets/cats/3/default/sad.webm',
+      '/assets/cats/4/default/idle.webm',
+    ]);
+  });
+
+  it('falls back to the idle clip for a state the cat manifest has no clip for', () => {
+    const state = feed(
+      [{ type: 'cat.play', catId: 4, state: 'sad', outfitId: 'default' }],
+      T0,
+      withSession('celebrate'),
+    );
+    expect(presenter.present(state, T0).catTiles[3]?.clip).toBe('/assets/cats/4/default/idle.webm');
+  });
+
+  it('plays the clip of the outfit a cat.play names', () => {
+    const state = feed(
+      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'ao-hoodie' }],
+      T0,
+      withSession('celebrate'),
+    );
+    expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/ao-hoodie/dance.webm');
   });
 });
 
@@ -542,7 +591,7 @@ describe('stage presenter: toasts', () => {
     const state = feed(
       [
         { type: 'viewers.updated', count: 12 },
-        { type: 'cat.play', catId: 1, state: 'dance' },
+        { type: 'cat.play', catId: 1, state: 'dance', outfitId: 'default' },
       ],
       T0,
       withSession('lobby'),

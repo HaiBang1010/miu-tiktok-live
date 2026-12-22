@@ -1,5 +1,8 @@
 import {
   applyStageEvent,
+  catClipPath,
+  clipUrl,
+  type AudioConfig,
   type BridgeView,
   type CatPlayState,
   CHOICE_LETTERS,
@@ -10,8 +13,10 @@ import {
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
+  type SfxCue,
   type StageConfig,
   type StageEvent,
+  type StageEventType,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { catName } from './cats';
@@ -109,6 +114,7 @@ export interface StageView {
     /** Waiting for a free slot, in the order they will be shown. */
     queued: ToastView[];
   };
+  audio: AudioView;
   /** For the debug panel. */
   debug: {
     /** Newest first. */
@@ -116,6 +122,14 @@ export interface StageView {
     bridge: BridgeView | undefined;
     viewers: number;
   };
+}
+
+/** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
+export interface AudioView {
+  /** The background music loop plays. */
+  music: boolean;
+  /** 0–1; multiplies the music's and every cue's own volume. */
+  masterVolume: number;
 }
 
 /** Which notice a toast carries; drives its look. */
@@ -136,6 +150,8 @@ export interface CatTileView {
   cat: CatView;
   members: number;
   play: CatPlayState;
+  /** URL of the clip the tile plays: the cat's outfit and play state, from the cat manifest. */
+  clip: string;
 }
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
@@ -146,6 +162,12 @@ export interface PresenterState {
   debugEvents: LiveEvent[];
   /** The answer window of the round on screen, as first seen; a resume keeps it. */
   countdown: { roundId: string; totalMs: number } | undefined;
+  /** SFX cues set off by events, waiting for `takeCues`. */
+  pendingCues: SfxCue[];
+  /** Type of the last event received; null before the first. */
+  lastEventType: StageEventType | null;
+  /** When `takeCues` last ran; null before its first call. */
+  cuedUntil: number | null;
 }
 
 /**
@@ -155,6 +177,7 @@ export interface PresenterState {
  */
 export function createStagePresenter(
   toastConfig: StageConfig['toasts'],
+  audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
   contentConfig: StageConfig['content'],
 ) {
   const toastMs = toastConfig.seconds * 1000;
@@ -165,6 +188,9 @@ export function createStagePresenter(
     nextNoticeId: 1,
     debugEvents: [],
     countdown: undefined,
+    pendingCues: [],
+    lastEventType: null,
+    cuedUntil: null,
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -176,7 +202,15 @@ export function createStagePresenter(
       event.type === 'debug.event'
         ? [event.event, ...state.debugEvents].slice(0, MAX_DEBUG_EVENTS)
         : state.debugEvents;
-    const next = { ...state, snapshot, debugEvents, countdown: countdownFor(state.countdown, snapshot, now) };
+    const pendingCues = [...state.pendingCues, ...cuesFor(event, state)];
+    const next = {
+      ...state,
+      snapshot,
+      debugEvents,
+      pendingCues,
+      lastEventType: event.type,
+      countdown: countdownFor(state.countdown, snapshot, now),
+    };
     const notice = noticeFor(event, snapshot, cut);
     if (!notice) return next;
     // Toasts are shown in arrival order, each for the same time, so a new one
@@ -203,6 +237,7 @@ export function createStagePresenter(
         visible: state.notices.filter((n) => n.shownAt <= now && now < n.shownAt + toastMs).map(toView),
         queued: state.notices.filter((n) => n.shownAt > now).map(toView),
       },
+      audio: audioView(snapshot),
       debug: {
         events: state.debugEvents,
         bridge: snapshot?.bridge,
@@ -210,7 +245,6 @@ export function createStagePresenter(
       },
     };
   }
-
 
   function contentZone(
     snapshot: GameSnapshot,
@@ -316,7 +350,67 @@ export function createStagePresenter(
     };
   }
 
-  return { initial, receive, present };
+  /**
+   * The SFX cues due at `now`, each returned once: the ones events set off
+   * since the last call. Call it after every `receive` and on every redraw.
+   */
+  function takeCues(state: PresenterState, now: number): { state: PresenterState; cues: SfxCue[] } {
+    const since = state.cuedUntil ?? now;
+    const ticks = countdownTickDue(state.snapshot, since, now) ? (['countdownTick'] as const) : [];
+    return {
+      state: { ...state, pendingCues: [], cuedUntil: now },
+      cues: [...state.pendingCues, ...ticks],
+    };
+  }
+
+  /**
+   * Whether a countdown second starts after `since` and by `now`. Seconds missed
+   * while the tab was throttled collapse into one tick.
+   */
+  function countdownTickDue(snapshot: GameSnapshot | undefined, since: number, now: number): boolean {
+    const round = snapshot?.round;
+    if (snapshot?.session.state !== 'answering' || snapshot.session.paused) return false;
+    if (!round || round.result) return false;
+    for (let second = 1; second <= audioConfig.countdownTickSeconds; second += 1) {
+      const at = round.endsAt - second * 1000;
+      if (since < at && at <= now) return true;
+    }
+    return false;
+  }
+
+  return { initial, receive, present, takeCues };
+}
+
+/** The SFX cues an event sets off, judged against the state before it. */
+function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
+  const before = state.snapshot;
+  switch (event.type) {
+    case 'round.opened':
+      // Core re-sends the open round when the host resumes; that is not a new question.
+      return before?.round?.roundId === event.round.roundId ? [] : ['questionOpen'];
+    case 'round.closed':
+      return ['reveal'];
+    case 'session.state': {
+      // The winner's cat starts dancing as the session enters celebrate; a resume is not a new win.
+      const entersCelebrate =
+        event.session.state === 'celebrate' && before?.session.state !== 'celebrate';
+      const winner = before?.round?.result?.winnerCatId ?? null;
+      return entersCelebrate && winner !== null ? ['roundWinner'] : [];
+    }
+    case 'cat.levelup':
+      // Core sends every level-up of an ended session back to back: one cue per batch.
+      return state.lastEventType === 'cat.levelup' ? [] : ['levelUp'];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Music plays once the stage is connected to core. This is the one place the
+ * host's music switch and master volume will be read from the snapshot.
+ */
+function audioView(snapshot: GameSnapshot | undefined): AudioView {
+  return { music: snapshot !== undefined, masterVolume: 1 };
 }
 
 /** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */
@@ -344,12 +438,22 @@ export function truncateNickname(nickname: string, max: number): string {
 }
 
 function catTiles(snapshot: GameSnapshot): CatTileView[] {
-  return snapshot.cats.map((cat) => ({
-    cat,
-    members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
+  return snapshot.cats.map((cat) => {
     // While the host pauses, every cat shows idle whatever clip core asked for.
-    play: snapshot.session.paused ? 'idle' : snapshot.catPlay[cat.id],
-  }));
+    const play = snapshot.session.paused ? 'idle' : snapshot.catPlay[cat.id];
+    return {
+      cat,
+      members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
+      play,
+      clip: clipFor(cat, play),
+    };
+  });
+}
+
+/** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */
+function clipFor(cat: CatView, play: CatPlayState): string {
+  const state = cat.states.includes(play) ? play : 'idle';
+  return clipUrl(catClipPath(cat.id, cat.outfitId, state));
 }
 
 function toView({ id, kind, text }: Notice): ToastView {

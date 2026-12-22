@@ -1,3 +1,4 @@
+import type { CatClipState } from './cat-manifest.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
@@ -17,6 +18,10 @@ export interface CatView {
   color: string;
   /** The cat's level from its lifetime cat EXP; changes when a session ends. */
   level: number;
+  /** The outfit the cat wears now; picks its clip folder. Always `default` until gift outfits arrive. */
+  outfitId: string;
+  /** Clip states the cat manifest has a clip for; any other play state shows the idle clip. */
+  states: CatClipState[];
 }
 
 export interface TeamView {
@@ -211,7 +216,7 @@ export type StageEvent =
   /** The unfinished-session prompt appeared (on startup) or was resolved (null). */
   | { type: 'session.unfinished'; unfinished: UnfinishedSessionView | null }
   /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
-  | { type: 'cat.play'; catId: CatId; state: CatPlayState }
+  | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */
