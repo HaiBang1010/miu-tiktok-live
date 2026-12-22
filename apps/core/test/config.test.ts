@@ -70,11 +70,21 @@ describe('game config', () => {
     ['round', { ...minimal.round, celebrateSeconds: 0 }, 'celebrateSeconds'],
     ['session', { checkpointIntervalRounds: 1.5 }, 'checkpointIntervalRounds'],
     ['questions', { repeatWindowDays: -1 }, 'repeatWindowDays'],
+    ['questions', { maxPromptLength: 0 }, 'maxPromptLength'],
+    ['questions', { maxPromptLength: 90.5 }, 'maxPromptLength'],
     ['progression', { ...minimal.progression, weeklyResetUtcOffsetHours: 15 }, 'weeklyResetUtcOffsetHours'],
   ])('rejects an invalid %s value with an error naming the key', (group, value, key) => {
     expect(() => parseGameConfig({ ...minimal, [group]: value }, 'game.json')).toThrow(
       new RegExp(`Invalid config game\\.json[\\s\\S]*${key}`),
     );
+  });
+
+  it('caps a question prompt at 90 characters: three 44px lines of about 30 characters in the 830px content zone', () => {
+    expect(readGameConfig().questions.maxPromptLength).toBe(90);
+    expect(parseGameConfig(minimal).questions.maxPromptLength).toBe(90);
+    expect(
+      parseGameConfig({ ...minimal, questions: { maxPromptLength: 120 } }).questions.maxPromptLength,
+    ).toBe(120);
   });
 
   it('rejects the old questionSeconds key, naming the answeringSeconds it replaces', () => {

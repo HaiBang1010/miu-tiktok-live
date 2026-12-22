@@ -1,0 +1,223 @@
+import {
+  applyStageEvent,
+  type BridgeView,
+  type CatPlayState,
+  type CatView,
+  type GameSnapshot,
+  type LeaderboardView,
+  type LiveEvent,
+  type RoundView,
+  type SessionResultView,
+  type StageConfig,
+  type StageEvent,
+} from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
+import { catName } from './cats';
+
+/** Live events kept for the debug panel (a dev aid, not a game rule). */
+const MAX_DEBUG_EVENTS = 30;
+
+/** What the content zone shows for a session state that is not paused. */
+export type SessionZone =
+  | { mode: 'joining'; lobby: boolean }
+  | { mode: 'question'; round: RoundView; secondsLeft: number }
+  | { mode: 'result'; round: RoundView }
+  | { mode: 'leaderboard'; leaderboard: LeaderboardView }
+  | { mode: 'summary'; result: SessionResultView }
+  /** A state whose data has not arrived yet; nothing is drawn. */
+  | { mode: 'blank' };
+
+/** What the content zone shows: the pause message over the session state's own zone. */
+export type ContentZone = SessionZone | { mode: 'paused'; behind: SessionZone };
+
+/** Everything the overlay draws at one moment. */
+export interface StageView {
+  header: {
+    /** The current or last round of the session; null before the first round. */
+    roundNumber: number | null;
+    /** The session is open for joining before its first round. */
+    lobby: boolean;
+  };
+  contentZone: ContentZone;
+  catTiles: CatTileView[];
+  toasts: {
+    /** Oldest first, so the newest is drawn last (at the bottom of the strip). */
+    visible: ToastView[];
+    /** Waiting for a free slot, in the order they will be shown. */
+    queued: ToastView[];
+  };
+  /** For the debug panel. */
+  debug: {
+    /** Newest first. */
+    events: LiveEvent[];
+    bridge: BridgeView | undefined;
+    viewers: number;
+  };
+}
+
+/** Which notice a toast carries; drives its look. */
+export type ToastKind = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
+
+export interface ToastView {
+  id: number;
+  kind: ToastKind;
+  text: string;
+}
+
+interface Notice extends ToastView {
+  /** Epoch ms when the toast appears. */
+  shownAt: number;
+}
+
+export interface CatTileView {
+  cat: CatView;
+  members: number;
+  play: CatPlayState;
+}
+
+/** What the presenter remembers between events. Treat as opaque outside this module. */
+export interface PresenterState {
+  snapshot: GameSnapshot | undefined;
+  notices: Notice[];
+  nextNoticeId: number;
+  debugEvents: LiveEvent[];
+}
+
+/**
+ * The stage's decision logic as pure functions: `receive` folds a StageEvent
+ * into the state, `present` turns the state and the current time into what the
+ * overlay draws. It owns no timers; the caller passes the time in.
+ */
+export function createStagePresenter(toastConfig: StageConfig['toasts']) {
+  const toastMs = toastConfig.seconds * 1000;
+  const initial: PresenterState = {
+    snapshot: undefined,
+    notices: [],
+    nextNoticeId: 1,
+    debugEvents: [],
+  };
+
+  function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
+    const snapshot =
+      event.type === 'state.snapshot'
+        ? event.snapshot
+        : state.snapshot && applyStageEvent(state.snapshot, event);
+    const debugEvents =
+      event.type === 'debug.event'
+        ? [event.event, ...state.debugEvents].slice(0, MAX_DEBUG_EVENTS)
+        : state.debugEvents;
+    const next = { ...state, snapshot, debugEvents };
+    const notice = noticeFor(event, snapshot);
+    if (!notice) return next;
+    // Toasts are shown in arrival order, each for the same time, so a new one
+    // takes the slot of the toast `maxVisible` places before it once that ends.
+    const notices = state.notices.filter((n) => n.shownAt + toastMs > now);
+    const blocking = notices[notices.length - toastConfig.maxVisible];
+    const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
+    return {
+      ...next,
+      notices: [...notices, { ...notice, id: state.nextNoticeId, shownAt }],
+      nextNoticeId: state.nextNoticeId + 1,
+    };
+  }
+
+  function present(state: PresenterState, now: number): StageView {
+    const { snapshot } = state;
+    return {
+      header: {
+        roundNumber: snapshot?.session.roundNumber || null,
+        lobby: snapshot?.session.state === 'lobby',
+      },
+      contentZone: contentZone(snapshot, now),
+      catTiles: snapshot ? catTiles(snapshot) : [],
+      toasts: {
+        visible: state.notices.filter((n) => n.shownAt <= now && now < n.shownAt + toastMs).map(toView),
+        queued: state.notices.filter((n) => n.shownAt > now).map(toView),
+      },
+      debug: {
+        events: state.debugEvents,
+        bridge: snapshot?.bridge,
+        viewers: snapshot?.viewers ?? 0,
+      },
+    };
+  }
+
+  return { initial, receive, present };
+}
+
+function contentZone(snapshot: GameSnapshot | undefined, now: number): ContentZone {
+  if (!snapshot) return { mode: 'blank' };
+  const zone = sessionZone(snapshot, now);
+  return snapshot.session.paused ? { mode: 'paused', behind: zone } : zone;
+}
+
+function sessionZone(snapshot: GameSnapshot, now: number): SessionZone {
+  const { state } = snapshot.session;
+  switch (state) {
+    case 'idle':
+    case 'lobby':
+      return { mode: 'joining', lobby: state === 'lobby' };
+    case 'answering':
+    case 'reveal':
+    case 'celebrate': {
+      const { round } = snapshot;
+      if (!round) return { mode: 'blank' };
+      // Until round.closed arrives the round is still shown as a question.
+      if (!round.result) {
+        return { mode: 'question', round, secondsLeft: secondsLeft(round.endsAt, now) };
+      }
+      return { mode: 'result', round };
+    }
+    case 'intermission':
+      return { mode: 'leaderboard', leaderboard: snapshot.leaderboard };
+    case 'summary':
+      return snapshot.sessionResult
+        ? { mode: 'summary', result: snapshot.sessionResult }
+        : { mode: 'blank' };
+  }
+}
+
+function secondsLeft(endsAt: number, now: number): number {
+  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+}
+
+function catTiles(snapshot: GameSnapshot): CatTileView[] {
+  return snapshot.cats.map((cat) => ({
+    cat,
+    members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
+    play: snapshot.catPlay[cat.id],
+  }));
+}
+
+function toView({ id, kind, text }: Notice): ToastView {
+  return { id, kind, text };
+}
+
+/** The toast an event shows, if any. Cat names come from the snapshot after the event. */
+function noticeFor(
+  event: StageEvent,
+  snapshot: GameSnapshot | undefined,
+): { kind: ToastKind; text: string } | undefined {
+  const name = (catId: CatView['id']) => catName(snapshot?.cats ?? [], catId);
+  switch (event.type) {
+    case 'team.joined':
+      return event.switched
+        ? { kind: 'switch', text: vi.toast.switched(event.nickname, name(event.catId)) }
+        : { kind: 'join', text: vi.toast.joined(event.nickname, name(event.catId)) };
+    case 'toast':
+      return { kind: event.kind, text: event.text };
+    case 'player.score':
+      return {
+        kind: 'score',
+        text: vi.scoreCard(event.nickname, name(event.catId), event.points, event.rank),
+      };
+    case 'team.reminder':
+      return { kind: 'reminder', text: vi.teamReminder(event.nicknames, event.others) };
+    case 'cat.levelup':
+      return { kind: 'levelUp', text: vi.toast.levelUp(name(event.catId), event.level) };
+    default:
+      return undefined;
+  }
+}
+
+export type StagePresenter = ReturnType<typeof createStagePresenter>;

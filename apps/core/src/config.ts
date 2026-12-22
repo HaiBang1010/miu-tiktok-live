@@ -50,6 +50,11 @@ const gameConfigSchema = z.object({
     .object({
       /** A question used within this many days is not picked again while others remain. */
       repeatWindowDays: z.number().int().nonnegative().default(7),
+      /**
+       * Longest prompt (characters) that fits three lines at the smallest question size:
+       * the 830px content zone holds about 30 characters per 44px line.
+       */
+      maxPromptLength: z.number().int().positive().default(90),
     })
     .prefault({}),
   scoring: z.object({

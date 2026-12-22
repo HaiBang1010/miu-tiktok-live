@@ -1,0 +1,6 @@
+{
+  "toasts": {
+    "maxVisible": 3,
+    "seconds": 3
+  }
+}

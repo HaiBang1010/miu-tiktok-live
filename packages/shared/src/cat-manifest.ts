@@ -71,6 +71,15 @@ export const catManifestSchema = z.object({
 });
 export type CatManifest = z.infer<typeof catManifestSchema>;
 
+/** Validates the cat manifest; throws a readable error naming every invalid key. */
+export function parseCatManifest(input: unknown, source = 'cats.json'): CatManifest {
+  const parsed = catManifestSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
 /** One clip the manifest expects to exist. */
 export interface ExpectedClip {
   catId: CatId;
