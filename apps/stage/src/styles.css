@@ -66,10 +66,11 @@ body {
 
 /*
  * Content zone (872×390): every panel fills the zone on a dark, semi-transparent
- * background. Viewer text is never below 36px; the question is 56px, or 44px
- * when long, and at most three lines. That leaves 358px of height inside the
- * padding, so rows stay compact (one 36px line each) and lists that could not
- * fit at 36px show fewer, wider entries rather than smaller text.
+ * background. Viewer text is never below 36px; the question is 56px for up to
+ * two lines, or 44px for up to three lines, in a 688px text box beside the
+ * ring. That leaves 358px of height inside the padding, so rows stay compact
+ * (one 36px line each) and lists that could not fit at 36px show fewer, wider
+ * entries rather than smaller text.
  */
 .panel {
   position: relative;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseStageConfig } from '@miu/shared';
 import shipped from '../../../config/stage.json';
+import game from '../../../config/game.json';
 
 describe('stage config', () => {
   it('loads the shipped config/stage.json: three toasts at once, about three seconds each', () => {
@@ -126,7 +127,7 @@ describe('stage config: content zone', () => {
   it('loads the shipped readability rules and how many players each view lists', () => {
     expect(parseStageConfig(shipped).content).toEqual({
       nicknameMaxChars: 16,
-      largePromptMaxChars: 44,
+      largePromptMaxChars: 38,
       urgentSeconds: 5,
       fastestPlayers: 3,
       leaderboardPlayers: 5,
@@ -140,5 +141,32 @@ describe('stage config: content zone', () => {
     ['a fractional player count', { ...shipped, content: { ...shipped.content, fastestPlayers: 1.5 } }],
   ])('rejects %s', (_name, input) => {
     expect(() => parseStageConfig(input)).toThrow(/Invalid config stage\.json/);
+  });
+});
+
+describe('stage config: question size', () => {
+  // The question's text box while answering: the content zone minus the panel's
+  // 24px side padding and the 136px kept free for the ring countdown (styles.css).
+  const textBoxWidth = shipped.layout.zones.content.width - 2 * 24 - 136;
+  // Budget per character at the heavy (800) question weight, word-wrap slack
+  // included: 0.625em. Heavy system-ui Vietnamese text measures about 0.49em;
+  // Be Vietnam Pro is wider.
+  const charsPerLine = (fontPx: number) => Math.floor(textBoxWidth / (fontPx * 0.625));
+
+  it('leaves a 688px text box beside the ring countdown', () => {
+    expect(textBoxWidth).toBe(688);
+  });
+
+  it('rejects at load any question longer than three lines at the small size (44px)', () => {
+    expect(charsPerLine(44)).toBe(25);
+    expect(game.questions.maxPromptLength).toBe(3 * charsPerLine(44));
+  });
+
+  it('draws a question at the large size (56px) only while it fits two lines, so the choices and hint still fit below', () => {
+    expect(charsPerLine(56)).toBe(19);
+    expect(parseStageConfig(shipped).content.largePromptMaxChars).toBe(2 * charsPerLine(56));
+    expect(parseStageConfig(shipped).content.largePromptMaxChars).toBeLessThan(
+      game.questions.maxPromptLength,
+    );
   });
 });

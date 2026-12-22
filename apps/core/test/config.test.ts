@@ -85,9 +85,9 @@ describe('game config', () => {
     );
   });
 
-  it('caps a question prompt at 90 characters: three 44px lines of about 30 characters in the 830px content zone', () => {
-    expect(readGameConfig().questions.maxPromptLength).toBe(90);
-    expect(parseGameConfig(minimal).questions.maxPromptLength).toBe(90);
+  it('caps a question prompt at 75 characters: three 44px lines of 25 characters in the 688px question text box', () => {
+    expect(readGameConfig().questions.maxPromptLength).toBe(75);
+    expect(parseGameConfig(minimal).questions.maxPromptLength).toBe(75);
     expect(
       parseGameConfig({ ...minimal, questions: { maxPromptLength: 120 } }).questions.maxPromptLength,
     ).toBe(120);

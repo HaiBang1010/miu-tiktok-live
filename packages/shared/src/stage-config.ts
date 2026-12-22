@@ -87,8 +87,11 @@ const stageConfigSchema = z.object({
     /** Longer nicknames are cut to this many characters plus "…". */
     nicknameMaxChars: z.number().int().positive(),
     /**
-     * A question up to this many characters is drawn at the large size (56px);
-     * a longer one at the small size (44px), so it stays within three lines.
+     * A question up to this many characters is drawn at the large size (56px):
+     * two 56px lines of 19 characters in the 688px question text box, so the
+     * choices and hint still fit below. A longer one is drawn at the small size
+     * (44px), within three lines; core rejects anything longer at load
+     * (`questions.maxPromptLength` in game.json).
      */
     largePromptMaxChars: z.number().int().positive(),
     /** The ring countdown pulses during the last this many seconds. */

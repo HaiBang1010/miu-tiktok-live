@@ -73,7 +73,7 @@ function round(overrides: Partial<RoundView> = {}): RoundView {
 
 const contentConfig = {
   nicknameMaxChars: 16,
-  largePromptMaxChars: 44,
+  largePromptMaxChars: 38,
   urgentSeconds: 5,
   fastestPlayers: 3,
   leaderboardPlayers: 5,
@@ -151,12 +151,12 @@ describe('stage presenter: answering', () => {
   });
 
   it('draws a question too long for the large size at the small size', () => {
-    const at44 = 'x'.repeat(44);
-    const at45 = 'x'.repeat(45);
+    const atLimit = 'x'.repeat(contentConfig.largePromptMaxChars);
+    const overLimit = 'x'.repeat(contentConfig.largePromptMaxChars + 1);
     const size = (prompt: string) =>
       presenter.present(withSession('answering', { round: round({ prompt }) }), T0).contentZone;
-    expect(size(at44)).toMatchObject({ promptSize: 'large' });
-    expect(size(at45)).toMatchObject({ promptSize: 'small' });
+    expect(size(atLimit)).toMatchObject({ promptSize: 'large' });
+    expect(size(overLimit)).toMatchObject({ promptSize: 'small' });
   });
 
   it('shows the fill-in hint data instead of choices for a fill-in question', () => {

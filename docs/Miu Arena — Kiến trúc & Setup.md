@@ -105,7 +105,7 @@ Khi có quà, overlay hiện một dòng chữ theo mẫu như đang chăm mèo 
 - Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
 - Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
 
-**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live. Lúc nạp câu hỏi, core từ chối câu có đề dài quá `questions.maxPromptLength` (90 ký tự) trong `config/game.json` và báo id câu đó, vì câu dài hơn không vừa 3 dòng ở cỡ chữ nhỏ nhất trên overlay (xem mục 6). Lỗi hiện ngay khi nạp ngân hàng câu hỏi chứ không phải giữa buổi live.
+**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live. Lúc nạp câu hỏi, core từ chối câu có đề dài quá `questions.maxPromptLength` (75 ký tự) trong `config/game.json` và báo id câu đó, vì câu dài hơn không vừa 3 dòng ở cỡ chữ nhỏ nhất trên overlay (xem mục 6). Lỗi hiện ngay khi nạp ngân hàng câu hỏi chứ không phải giữa buổi live.
 
 **Chọn câu tiếp theo:** chọn ngẫu nhiên trong các câu đã duyệt và chưa dùng trong 7 ngày qua; không lặp chủ đề hai vòng liên tiếp nếu còn chủ đề khác. Nếu hết câu thì lấy câu lâu chưa dùng nhất và admin hiện cảnh báo. Bản đầu chưa xét độ khó.
 
@@ -335,8 +335,8 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 **Dễ đọc trên điện thoại:**
 
 - Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage).
-- Câu hỏi 56px, tối đa 3 dòng; đề dài hơn 44 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px. Câu dài quá 90 ký tự bị từ chối lúc nạp (mục 2).
-- Nickname dài hơn 16 ký tự bị cắt và thêm "…" (`content.nicknameMaxChars`).
+- Câu hỏi 56px khi vừa 2 dòng; đề dài hơn 38 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px, tối đa 3 dòng. Câu dài quá 75 ký tự bị từ chối lúc nạp (mục 2). Hai con số này tính từ khung chữ của câu hỏi rộng 688px (vùng nội dung 872px trừ lề panel 2×24px và 136px chừa cho vòng đếm ngược), mỗi ký tự khoảng 0,625em: dòng 44px chứa 25 ký tự, dòng 56px chứa 19 ký tự. Câu 56px chỉ được 2 dòng để bốn đáp án và dòng gợi ý vẫn vừa bên dưới.
+- Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
 - Chữ nằm trên panel tối bán trong suốt.
 
 **Chuyển động:** chỉ dùng CSS transition và animation, không thư viện: câu hỏi trượt vào khi mở vòng, vòng đếm ngược nhấp nháy 5 giây cuối, đáp án đúng chuyển xanh, banner đội thắng, bảng xếp hạng trượt vào, toast hiện ra và biến mất.
