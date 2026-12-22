@@ -59,6 +59,11 @@ export const useStage = create<StageState>((set, get) => {
         case 'toast':
           pushToast(event.kind, event.text);
           break;
+        case 'cat.levelup': {
+          const cat = get().snapshot?.cats.find((c) => c.id === event.catId);
+          pushToast('info', vi.toast.levelUp(cat?.name ?? String(event.catId), event.level));
+          break;
+        }
         case 'team.reminder':
           pushToast('info', vi.teamReminder(event.nicknames, event.others));
           break;

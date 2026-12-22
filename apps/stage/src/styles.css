@@ -83,6 +83,11 @@ body {
   font-weight: 800;
 }
 
+.cat-level {
+  font-size: 32px;
+  font-weight: 700;
+}
+
 .cat-members {
   font-size: 32px;
   opacity: 0.85;

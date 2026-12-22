@@ -13,6 +13,7 @@ export const vi = {
     menu: '!thucdon',
   },
   members: (n: number) => `${n} thành viên`,
+  catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
   session: {
     lobby: 'Sắp bắt đầu! Comment 1, 2, 3 hoặc 4 để vào đội',
@@ -64,5 +65,6 @@ export const vi = {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
     switched: (nickname: string, catName: string) => `${nickname} chuyển sang đội ${catName}`,
+    levelUp: (catName: string, level: number) => `${catName} lên cấp ${level}!`,
   },
 } as const;

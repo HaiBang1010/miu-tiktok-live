@@ -10,6 +10,8 @@ export interface CatView {
   id: CatId;
   name: string;
   color: string;
+  /** The cat's level from its lifetime cat EXP; changes when a session ends. */
+  level: number;
 }
 
 export interface TeamView {
@@ -180,6 +182,8 @@ export type StageEvent =
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */
   | { type: 'session.result'; result: SessionResultView }
+  /** A cat reached a new level from the EXP of the session that just ended; `level` is the new level. */
+  | { type: 'cat.levelup'; catId: CatId; level: number }
   /**
    * One grouped line per round asking viewers without a team to comment 1–4.
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.

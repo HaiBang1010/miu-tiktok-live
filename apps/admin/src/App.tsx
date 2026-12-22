@@ -50,7 +50,7 @@ function Teams() {
           <div key={cat.id} className="flex items-center gap-2 rounded-md bg-slate-800 p-2">
             <span className="h-4 w-4 rounded-full" style={{ background: cat.color }} />
             <span className="flex-1 text-sm">
-              {cat.id}. {cat.name}
+              {cat.id}. {cat.name} <span className="text-slate-400">· Lv {cat.level}</span>
             </span>
             <span className="font-mono text-sm">
               {snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0}
