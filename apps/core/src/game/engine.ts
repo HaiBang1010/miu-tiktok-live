@@ -11,6 +11,7 @@ import {
   type LiveEvent,
   type RoundResultView,
   type RoundView,
+  type SessionResultView,
   type SessionState,
   type SessionView,
   type StageEvent,
@@ -19,6 +20,7 @@ import {
 import { createActor, type Actor } from 'xstate';
 import { vi } from '@miu/shared/i18n/vi';
 import type { Clock } from '../clock.js';
+import type { Random } from '../random.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
@@ -28,9 +30,14 @@ import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from '.
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
-import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
+import {
+  createSessionMachine,
+  describeSession,
+  isAcceptingAnswers,
+  type SessionMachineEvent,
+} from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
-import { roundWinner } from './winners.js';
+import { roundWinner, sessionWinners } from './winners.js';
 
 export interface GameEngineDeps {
   game: GameConfig;
@@ -44,6 +51,8 @@ export interface GameEngineDeps {
   questions: QuestionSource;
   /** Persistence for sessions and rounds. */
   store: GameStore;
+  /** Random source for the intermission length within its configured range. */
+  random: Random;
 }
 
 interface Answer {
@@ -72,16 +81,53 @@ interface OpenRound {
   correctCount: number;
   /** Set when the answer window closes. */
   result: RoundResultView | null;
+  /** The session totals before this round's result was added; End restores them. */
+  before: SessionTotals | null;
+}
+
+/** What a round adds to: restored when End discards a revealed round. */
+interface SessionTotals {
+  sessionScores: Record<CatId, number>;
+  roundsWon: Record<CatId, number>;
+  playerPoints: Map<string, PlayerResultView>;
 }
 
 const zeroByTeam = (): Record<CatId, number> => ({ 1: 0, 2: 0, 3: 0, 4: 0 });
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
-const HOST_COMMAND_EVENTS: Record<HostCommand['type'], SessionMachineEvent> = {
-  startSession: { type: 'START' },
-  nextRound: { type: 'NEXT_ROUND' },
-};
+function toMachineEvent(command: HostCommand): SessionMachineEvent {
+  switch (command.type) {
+    case 'startSession':
+      return { type: 'START' };
+    case 'nextRound':
+      return { type: 'NEXT_ROUND' };
+    case 'setAutoAdvance':
+      return { type: 'SET_AUTO_ADVANCE', enabled: command.enabled };
+    case 'pause':
+      return { type: 'PAUSE' };
+    case 'resume':
+      return { type: 'RESUME' };
+    case 'endSession':
+      return { type: 'END' };
+  }
+}
+
+/**
+ * What a finished session leaves behind, built on entering `summary` from
+ * completed rounds only (an unfinished round is discarded first).
+ */
+export interface SessionOutcome {
+  /** Database id of the session. */
+  sessionId: number;
+  sessionScores: Record<CatId, number>;
+  roundsWon: Record<CatId, number>;
+  winnerCatIds: CatId[];
+  /** Session points of every player who scored, in the order they first scored. */
+  players: PlayerResultView[];
+  /** Rounds played to the end. */
+  rounds: number;
+}
 
 /**
  * Single source of truth for the game. Receives normalized live events and
@@ -93,40 +139,64 @@ export class GameEngine {
   private bridge: BridgeView;
   private readonly session: Actor<ReturnType<typeof createSessionMachine>>;
   private sessionState: SessionState = 'idle';
+  private paused = false;
+  private autoAdvance: boolean;
   private roundNumber = 0;
   /** Database id of the running session; null before Start. */
   private sessionId: number | null = null;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
-  private readonly sessionScores = zeroByTeam();
-  private readonly roundsWon = zeroByTeam();
+  private sessionScores = zeroByTeam();
+  private roundsWon = zeroByTeam();
   /** Session points per player, in the order players first scored. */
-  private readonly playerPoints = new Map<string, PlayerResultView>();
+  private playerPoints = new Map<string, PlayerResultView>();
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = { 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' };
-  private readonly reminders = new TeamReminders();
+  private reminders = new TeamReminders();
+  /** Set on entering `summary`, cleared when the session returns to idle. */
+  private sessionResult: SessionResultView | null = null;
   /** When each player last got a `!diem` card, for the per-player cooldown. */
   private readonly lastScoreCardAt = new Map<string, number>();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
+    const { round, session } = deps.game;
+    this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
-      answeringMs: deps.game.round.answeringSeconds * 1000,
-      revealMs: deps.game.round.revealSeconds * 1000,
-      celebrateMs: deps.game.round.celebrateSeconds * 1000,
+      answeringMs: round.answeringSeconds * 1000,
+      revealMs: round.revealSeconds * 1000,
+      celebrateMs: round.celebrateSeconds * 1000,
+      intermissionMs: () => {
+        const [min, max] = round.intermissionSeconds;
+        return Math.round((min + deps.random() * Math.max(0, max - min)) * 1000);
+      },
+      summaryMs: session.summarySeconds * 1000,
+      autoAdvance: round.autoAdvance,
+      now: () => deps.clock.now(),
       openRound: () => this.openRound(),
       closeRound: () => this.closeRound(),
       hasRoundWinner: () => this.round?.result?.winnerCatId != null,
       celebrate: () => this.celebrate(),
       finishRound: () => this.finishRound(),
+      resumed: (remainingMs) => this.resumed(remainingMs),
+      endSession: () => this.endSession(),
+      resetSession: () => this.resetSession(),
     });
     this.session = createActor(machine, { clock: deps.clock });
     this.session.subscribe((snapshot) => {
-      const state = snapshot.value as SessionState;
-      if (state === this.sessionState) return;
+      const { state, paused, autoAdvance } = describeSession(snapshot);
+      if (
+        state === this.sessionState &&
+        paused === this.paused &&
+        autoAdvance === this.autoAdvance
+      ) {
+        return;
+      }
       this.sessionState = state;
+      this.paused = paused;
+      this.autoAdvance = autoAdvance;
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
     });
     this.session.start();
@@ -134,9 +204,10 @@ export class GameEngine {
 
   /** Applies a host command from the admin panel. */
   command(command: HostCommand): HostCommandResult {
-    const event = HOST_COMMAND_EVENTS[command.type];
+    const event = toMachineEvent(command);
     if (!this.session.getSnapshot().can(event)) {
-      return { ok: false, error: `${command.type} is not allowed in state ${this.sessionState}` };
+      const state = this.paused ? `${this.sessionState} (paused)` : this.sessionState;
+      return { ok: false, error: `${command.type} is not allowed in state ${state}` };
     }
     this.session.send(event);
     if (command.type === 'startSession') {
@@ -196,11 +267,17 @@ export class GameEngine {
       round: this.round ? this.roundView(this.round) : null,
       leaderboard: this.leaderboard,
       catPlay: { ...this.catPlay },
+      sessionResult: this.sessionResult,
     };
   }
 
   private sessionView(): SessionView {
-    return { state: this.sessionState, roundNumber: this.roundNumber };
+    return {
+      state: this.sessionState,
+      roundNumber: this.roundNumber,
+      autoAdvance: this.autoAdvance,
+      paused: this.paused,
+    };
   }
 
   private openRound(): void {
@@ -230,6 +307,7 @@ export class GameEngine {
       guesses: new Map(),
       correctCount: 0,
       result: null,
+      before: null,
     };
     this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
   }
@@ -243,7 +321,7 @@ export class GameEngine {
    */
   private answer(userId: string, nickname: string, text: string): boolean {
     const round = this.round;
-    if (this.session.getSnapshot().value !== 'answering' || !round || round.result) return false;
+    if (!isAcceptingAnswers(this.session.getSnapshot()) || !round || round.result) return false;
     const { question } = round;
     const letter = question.kind === 'multipleChoice' ? parseChoiceAnswer(text) : null;
     if (question.kind === 'multipleChoice' ? !letter : !isFillInGuess(text)) return false;
@@ -313,12 +391,18 @@ export class GameEngine {
     const round = this.round;
     if (!round) return;
     round.result = this.scoreRound(round);
+    round.before = {
+      sessionScores: { ...this.sessionScores },
+      roundsWon: { ...this.roundsWon },
+      playerPoints: new Map(this.playerPoints),
+    };
+    this.commitRound(round.result);
     this.deps.emit({ type: 'round.closed', roundId: round.id, result: round.result });
     const reminder = this.reminders.flush((userId) => this.memberships.has(userId));
     if (reminder) this.deps.emit({ type: 'team.reminder', ...reminder });
   }
 
-  /** Turns the round's answers into round scores and a winner, and adds them to the session. */
+  /** Turns the round's answers into round scores and a winner. */
   private scoreRound(round: OpenRound): RoundResultView {
     // The answers map follows arrival order, so correct answers come out fastest first.
     const correct = [...round.answers.values()].filter((a) => a.correct);
@@ -354,15 +438,6 @@ export class GameEngine {
       correct.map((a) => a.catId),
     );
 
-    for (const catId of CAT_IDS) {
-      this.sessionScores[catId] = roundToHundredths(this.sessionScores[catId] + teamScores[catId]);
-    }
-    if (winnerCatId !== null) this.roundsWon[winnerCatId] += 1;
-    for (const p of correctPlayers) {
-      const total = (this.playerPoints.get(p.userId)?.points ?? 0) + p.points;
-      this.playerPoints.set(p.userId, { ...p, points: total });
-    }
-
     return {
       answer: round.question.answer,
       correctPlayers,
@@ -379,11 +454,92 @@ export class GameEngine {
     for (const catId of CAT_IDS) this.playCat(catId, catId === winner ? 'dance' : 'sad');
   }
 
+  /** Adds a played round's scores, round winner and player points to the session. */
+  private commitRound(result: RoundResultView): void {
+    for (const catId of CAT_IDS) {
+      this.sessionScores[catId] = roundToHundredths(
+        this.sessionScores[catId] + result.teamScores[catId],
+      );
+    }
+    if (result.winnerCatId !== null) this.roundsWon[result.winnerCatId] += 1;
+    for (const p of result.correctPlayers) {
+      const total = (this.playerPoints.get(p.userId)?.points ?? 0) + p.points;
+      this.playerPoints.set(p.userId, { ...p, points: total });
+    }
+  }
+
   private finishRound(): void {
     this.round = null;
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
+    this.publishLeaderboard();
+  }
+
+  private publishLeaderboard(): void {
     this.leaderboard = this.buildLeaderboard();
     this.deps.emit({ type: 'leaderboard', leaderboard: this.leaderboard });
+  }
+
+  /** The host resumed: a paused answer window reopens with the time it had left. */
+  private resumed(remainingMs: number): void {
+    const round = this.round;
+    if (this.sessionState !== 'answering' || !round || round.result) return;
+    round.endsAt = this.deps.clock.now() + remainingMs;
+    this.deps.emit({ type: 'round.opened', round: this.roundView(round) });
+  }
+
+  /**
+   * The host pressed End: an unfinished round is discarded without scoring,
+   * then the session result is published for `summary`.
+   */
+  private endSession(): void {
+    if (this.round) {
+      // No points, no round winner, session scores as they were before the round.
+      const { before } = this.round;
+      if (before) {
+        this.sessionScores = before.sessionScores;
+        this.roundsWon = before.roundsWon;
+        this.playerPoints = before.playerPoints;
+      }
+      this.round = null;
+      this.roundNumber -= 1;
+    }
+    for (const catId of CAT_IDS) this.playCat(catId, 'idle');
+    const outcome = this.sessionOutcome();
+    this.sessionResult = {
+      teams: rankTeams(outcome.sessionScores, outcome.roundsWon),
+      winnerCatIds: outcome.winnerCatIds,
+      players: topPlayers(outcome.players, TOP_PLAYERS_LIMIT),
+      rounds: outcome.rounds,
+    };
+    this.deps.emit({ type: 'session.result', result: this.sessionResult });
+  }
+
+  /** The finished session's result from completed rounds; progression builds on it. */
+  private sessionOutcome(): SessionOutcome {
+    if (this.sessionId === null) throw new Error('a session ended without starting');
+    return {
+      sessionId: this.sessionId,
+      sessionScores: { ...this.sessionScores },
+      roundsWon: { ...this.roundsWon },
+      winnerCatIds: sessionWinners(this.sessionScores, this.roundsWon),
+      players: [...this.playerPoints.values()],
+      rounds: this.roundNumber,
+    };
+  }
+
+  /** Leaving `summary`: teams, scores and per-session limits start over for the next session. */
+  private resetSession(): void {
+    this.sessionId = null;
+    this.sessionResult = null;
+    this.roundNumber = 0;
+    this.memberships.clear();
+    this.sessionScores = zeroByTeam();
+    this.roundsWon = zeroByTeam();
+    this.playerPoints = new Map();
+    this.reminders = new TeamReminders();
+    this.lastScoreCardAt.clear();
+    this.deps.emit({ type: 'teams.updated', teams: this.teams() });
+    this.publishLeaderboard();
   }
 
   private buildLeaderboard(): LeaderboardView {
@@ -420,6 +576,8 @@ export class GameEngine {
   }
 
   private join(userId: string, nickname: string, catId: CatId): void {
+    // The session's teams are final once the host has ended it.
+    if (this.sessionState === 'summary') return;
     const result = joinTeam(
       this.memberships.get(userId),
       catId,

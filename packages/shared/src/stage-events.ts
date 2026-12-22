@@ -23,13 +23,30 @@ export interface BridgeView {
   detail?: string;
 }
 
-/** States of the session machine (paused and summary come later). */
-export type SessionState = 'idle' | 'lobby' | 'answering' | 'reveal' | 'celebrate' | 'intermission';
+/**
+ * Phases of the session machine. A paused session keeps the phase it was paused
+ * in and sets `SessionView.paused`.
+ */
+export type SessionState =
+  | 'idle'
+  | 'lobby'
+  | 'answering'
+  | 'reveal'
+  | 'celebrate'
+  | 'intermission'
+  | 'summary';
 
 export interface SessionView {
   state: SessionState;
-  /** Number of the current or last round in this session; 0 before the first round. */
+  /**
+   * Number of the current or last round in this session; 0 before the first
+   * round. A round discarded by End is not counted.
+   */
   roundNumber: number;
+  /** Whether intermission moves on to the next round by itself. */
+  autoAdvance: boolean;
+  /** The host paused the game; `state` is the phase it was paused in, frozen. */
+  paused: boolean;
 }
 
 /** Letters of a multiple-choice question, in choice order. */
@@ -78,6 +95,21 @@ export interface LeaderboardView {
   players: PlayerResultView[];
 }
 
+/** The outcome of a session, shown during `summary`. */
+export interface SessionResultView {
+  /** All four teams, best first, with their session score and rounds won. */
+  teams: TeamStandingView[];
+  /**
+   * The session winners: highest session score, ties broken by rounds won,
+   * remaining ties shared. Empty when no team scored.
+   */
+  winnerCatIds: CatId[];
+  /** At most 5 players by session points. */
+  players: PlayerResultView[];
+  /** Rounds played to the end (a round discarded by End is not counted). */
+  rounds: number;
+}
+
 export interface RoundView {
   roundId: string;
   number: number;
@@ -107,6 +139,8 @@ export interface GameSnapshot {
   leaderboard: LeaderboardView;
   /** The clip each cat is playing. */
   catPlay: Record<CatId, CatPlayState>;
+  /** The session's outcome during `summary`; null otherwise. */
+  sessionResult: SessionResultView | null;
 }
 
 export type ToastKind = 'follow' | 'gift' | 'info';
@@ -142,8 +176,10 @@ export type StageEvent =
   | { type: 'admin.warning'; warning: AdminWarning }
   /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState }
-  /** Published at intermission. */
+  /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
+  /** The host ended the session: emitted on entering `summary`. */
+  | { type: 'session.result'; result: SessionResultView }
   /**
    * One grouped line per round asking viewers without a team to comment 1–4.
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.

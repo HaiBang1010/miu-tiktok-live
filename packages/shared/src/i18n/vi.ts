@@ -16,6 +16,14 @@ export const vi = {
   viewers: (n: number) => `${n} người xem`,
   session: {
     lobby: 'Sắp bắt đầu! Comment 1, 2, 3 hoặc 4 để vào đội',
+    paused: 'Tạm dừng',
+    summaryTitle: 'Tổng kết buổi live',
+    /** One or more session winners (a tie is shared). */
+    winners: (catNames: string[]) =>
+      catNames.length > 1
+        ? `Đồng vô địch: ${catNames.join(', ')}!`
+        : `${catNames.join('')} vô địch buổi live!`,
+    noWinner: 'Buổi live này chưa có đội vô địch',
   },
   round: {
     title: (n: number) => `Câu ${n}`,
