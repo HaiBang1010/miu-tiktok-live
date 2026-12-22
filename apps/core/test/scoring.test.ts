@@ -19,17 +19,17 @@ describe('pointsForCorrectAnswer', () => {
   });
 });
 
-const noTeam = { points: 0, activeMembers: 0 };
+const noTeam = { points: 0, activeTeamMembers: 0 };
 
 describe('roundScores', () => {
   it.each([
-    { label: '30 points over 9 active members', team: { points: 30, activeMembers: 9 }, score: 10 },
-    { label: '10 points over 1 active member', team: { points: 10, activeMembers: 1 }, score: 10 },
-    { label: '35 points over 9 active members', team: { points: 35, activeMembers: 9 }, score: 11.67 },
-    { label: '10 points over 3 active members', team: { points: 10, activeMembers: 3 }, score: 5.77 },
-    { label: 'no points', team: { points: 0, activeMembers: 4 }, score: 0 },
-    { label: 'points but no active members', team: { points: 15, activeMembers: 0 }, score: 15 },
-  ])('divides by the square root of active members: $label → $score', ({ team, score }) => {
+    { label: '30 points over 9 active team members', team: { points: 30, activeTeamMembers: 9 }, score: 10 },
+    { label: '10 points over 1 active team member', team: { points: 10, activeTeamMembers: 1 }, score: 10 },
+    { label: '35 points over 9 active team members', team: { points: 35, activeTeamMembers: 9 }, score: 11.67 },
+    { label: '10 points over 3 active team members', team: { points: 10, activeTeamMembers: 3 }, score: 5.77 },
+    { label: 'no points', team: { points: 0, activeTeamMembers: 4 }, score: 0 },
+    { label: 'points but no active team members', team: { points: 15, activeTeamMembers: 0 }, score: 15 },
+  ])('divides by the square root of active team members: $label → $score', ({ team, score }) => {
     const scores = roundScores({ 1: team, 2: noTeam, 3: noTeam, 4: noTeam }, [], 1.2);
     expect(scores[1]).toBe(score);
   });
@@ -46,10 +46,10 @@ describe('roundScores', () => {
   it('multiplies the round score of every comeback team', () => {
     const scores = roundScores(
       {
-        1: { points: 15, activeMembers: 1 },
-        2: { points: 10, activeMembers: 4 },
-        3: { points: 13, activeMembers: 1 },
-        4: { points: 0, activeMembers: 2 },
+        1: { points: 15, activeTeamMembers: 1 },
+        2: { points: 10, activeTeamMembers: 4 },
+        3: { points: 13, activeTeamMembers: 1 },
+        4: { points: 0, activeTeamMembers: 2 },
       },
       [2, 4],
       1.2,

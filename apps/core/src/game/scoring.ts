@@ -16,7 +16,7 @@ export interface TeamRoundInput {
   /** Sum of the points the team's players earned in this round. */
   points: number;
   /** Active team members at the end of the answer window. */
-  activeMembers: number;
+  activeTeamMembers: number;
 }
 
 /** Scores are kept to two decimals so ties and sums stay exact enough to compare. */
@@ -35,10 +35,10 @@ export function roundScores(
 ): Record<CatId, number> {
   const scores: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   for (const catId of CAT_IDS) {
-    const { points, activeMembers } = teams[catId];
+    const { points, activeTeamMembers } = teams[catId];
     const multiplier = comeback.includes(catId) ? comebackMultiplier : 1;
     scores[catId] = roundToHundredths(
-      (points / Math.sqrt(Math.max(activeMembers, 1))) * multiplier,
+      (points / Math.sqrt(Math.max(activeTeamMembers, 1))) * multiplier,
     );
   }
   return scores;

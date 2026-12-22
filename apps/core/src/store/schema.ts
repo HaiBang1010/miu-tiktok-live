@@ -8,10 +8,10 @@ export const players = sqliteTable('players', {
   userId: text('user_id').primaryKey(),
   nickname: text('nickname').notNull(),
   avatarUrl: text('avatar_url'),
-  xpTotal: integer('xp_total').notNull().default(0),
-  xpWeek: integer('xp_week').notNull().default(0),
-  /** The week `xpWeek` belongs to: the date (YYYY-MM-DD) of its Monday in UTC+7; null until the first session. */
-  xpWeekKey: text('xp_week_key'),
+  expTotal: integer('xp_total').notNull().default(0),
+  expWeek: integer('xp_week').notNull().default(0),
+  /** The week `expWeek` belongs to: the date (YYYY-MM-DD) of its Monday in UTC+7; null until the first session. */
+  expWeekKey: text('xp_week_key'),
   firstSeen: integer('first_seen').notNull(),
   lastSeen: integer('last_seen').notNull(),
 });
@@ -21,7 +21,7 @@ export const cats = sqliteTable('cats', {
   id: integer('id').primaryKey(),
   name: text('name').notNull(),
   level: integer('level').notNull().default(1),
-  xp: integer('xp').notNull().default(0),
+  exp: integer('xp').notNull().default(0),
   outfitId: text('outfit_id'),
   outfitByUser: text('outfit_by_user'),
   full: integer('full').notNull().default(100),

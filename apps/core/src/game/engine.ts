@@ -203,7 +203,7 @@ export class GameEngine {
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
-    const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, xp: 0, level: 1 };
+    const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, exp: 0, level: 1 };
     this.catProgress = { 1: progressOf(1), 2: progressOf(2), 3: progressOf(3), 4: progressOf(4) };
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
@@ -589,15 +589,15 @@ export class GameEngine {
       lastCommentAt: this.lastCommentAt,
       scorers: correct,
       now: this.deps.clock.now(),
-      windowMs: this.deps.game.teams.activeMemberWindowSeconds * 1000,
+      windowMs: this.deps.game.teams.activeTeamMemberWindowSeconds * 1000,
     });
     const comeback = comebackTeams(this.sessionScores);
     const teamScores = roundScores(
       {
-        1: { points: points[1], activeMembers: active[1] },
-        2: { points: points[2], activeMembers: active[2] },
-        3: { points: points[3], activeMembers: active[3] },
-        4: { points: points[4], activeMembers: active[4] },
+        1: { points: points[1], activeTeamMembers: active[1] },
+        2: { points: points[2], activeTeamMembers: active[2] },
+        3: { points: points[3], activeTeamMembers: active[3] },
+        4: { points: points[4], activeTeamMembers: active[4] },
       },
       comeback,
       this.deps.game.scoring.comebackMultiplier,
@@ -731,8 +731,8 @@ export class GameEngine {
     const rules = this.deps.game.progression;
     const gains = catExpGains(outcome.sessionScores, outcome.winnerCatIds, rules.sessionWinnerBonus);
     const cats = CAT_IDS.map((id): CatProgress => {
-      const xp = this.catProgress[id].xp + gains[id];
-      return { id, xp, level: levelForExp(xp, rules) };
+      const exp = this.catProgress[id].exp + gains[id];
+      return { id, exp, level: levelForExp(exp, rules) };
     });
 
     this.deps.store.saveSession(this.sessionProgress(discardedRounds), {

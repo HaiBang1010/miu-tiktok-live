@@ -19,7 +19,7 @@ describe('game config', () => {
   it('loads the shipped config/game.json with the week 2 rules from the design doc', () => {
     const game = readGameConfig();
     expect(game.round.answeringSeconds).toBe(20);
-    expect(game.teams.activeMemberWindowSeconds).toBe(180);
+    expect(game.teams.activeTeamMemberWindowSeconds).toBe(180);
     expect(game.session.checkpointIntervalRounds).toBe(3);
     expect(game.round.fillInMaxGuesses).toBe(3);
     expect(game.questions.repeatWindowDays).toBe(7);
@@ -38,7 +38,7 @@ describe('game config', () => {
 
   it('fills in defaults for the week 2 keys when they are omitted', () => {
     const game = parseGameConfig(minimal);
-    expect(game.teams.activeMemberWindowSeconds).toBe(180);
+    expect(game.teams.activeTeamMemberWindowSeconds).toBe(180);
     expect(game.session.checkpointIntervalRounds).toBe(3);
     expect(game.round.fillInMaxGuesses).toBe(3);
     expect(game.round.fillInTypoMinLength).toBe(6);
@@ -49,13 +49,13 @@ describe('game config', () => {
   it('accepts explicit values for the week 2 keys', () => {
     const game = parseGameConfig({
       ...minimal,
-      teams: { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 120 },
+      teams: { maxSwitchesPerSession: 1, activeTeamMemberWindowSeconds: 120 },
       round: { ...minimal.round, fillInMaxGuesses: 2, fillInTypoMinLength: 8 },
       session: { checkpointIntervalRounds: 5 },
       questions: { repeatWindowDays: 14 },
       progression: { ...minimal.progression, weeklyResetUtcOffsetHours: 0 },
     });
-    expect(game.teams.activeMemberWindowSeconds).toBe(120);
+    expect(game.teams.activeTeamMemberWindowSeconds).toBe(120);
     expect(game.round.fillInMaxGuesses).toBe(2);
     expect(game.round.fillInTypoMinLength).toBe(8);
     expect(game.session.checkpointIntervalRounds).toBe(5);
@@ -64,7 +64,7 @@ describe('game config', () => {
   });
 
   it.each([
-    ['teams', { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 0 }, 'activeMemberWindowSeconds'],
+    ['teams', { maxSwitchesPerSession: 1, activeTeamMemberWindowSeconds: 0 }, 'activeTeamMemberWindowSeconds'],
     ['round', { ...minimal.round, fillInMaxGuesses: 0 }, 'fillInMaxGuesses'],
     ['round', { ...minimal.round, fillInTypoMinLength: 0 }, 'fillInTypoMinLength'],
     ['round', { ...minimal.round, celebrateSeconds: 0 }, 'celebrateSeconds'],

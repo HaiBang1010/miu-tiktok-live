@@ -21,7 +21,7 @@ const gameConfigSchema = z.object({
   teams: z.object({
     maxSwitchesPerSession: z.number().int().nonnegative(),
     /** A team member counts as active if they commented within this window. */
-    activeMemberWindowSeconds: z.number().positive().default(180),
+    activeTeamMemberWindowSeconds: z.number().positive().default(180),
   }),
   round: z.object({
     /** Length of the answer window (the `answering` state). */

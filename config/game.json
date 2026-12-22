@@ -1,7 +1,7 @@
 {
   "teams": {
     "maxSwitchesPerSession": 1,
-    "activeMemberWindowSeconds": 180
+    "activeTeamMemberWindowSeconds": 180
   },
   "round": {
     "answeringSeconds": 20,
