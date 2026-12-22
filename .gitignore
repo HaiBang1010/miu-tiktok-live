@@ -6,6 +6,9 @@ data/*.db-*
 assets/cats/**/raw/
 # Generated placeholder clips (pnpm studio:placeholders) and processed clips stay off the public repo
 assets/cats/**/*.webm
+# Generated placeholder sounds (pnpm studio:placeholders); licensed sounds stay off the public repo too
+assets/sfx/*
+!assets/sfx/.gitkeep
 *.log
 .DS_Store
 .vite/

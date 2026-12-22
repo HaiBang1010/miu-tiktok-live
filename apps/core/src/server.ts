@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { clientMessageSchema, WS_PATH } from '@miu/shared';
+import { clientMessageSchema, SOUNDS_DIR, WS_PATH } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
@@ -131,6 +131,13 @@ app.get('/health', async () => ({ ok: true, bridge: bridge.mode, clients: hub.si
 app.get(WS_PATH, { websocket: true }, (socket) => {
   hub.add(socket);
   socket.on('message', (data) => handleClientMessage(socket, String(data)));
+});
+
+// Music and SFX, at the same path the audio config names them by (`assets/sfx/…`).
+await app.register(fastifyStatic, {
+  root: join(ROOT_DIR, SOUNDS_DIR),
+  prefix: `/${SOUNDS_DIR}/`,
+  decorateReply: false,
 });
 
 // Built overlay, served at a fixed address for TikTok LIVE Studio / OBS.
