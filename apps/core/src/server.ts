@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { clientMessageSchema, WS_PATH } from '@miu/shared';
+import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
@@ -19,7 +20,7 @@ const config = loadConfig();
 const store = openStore(resolveDbPath(config.env.DB_PATH, ROOT_DIR));
 // Approved question files are validated at startup (an invalid file stops core
 // with a readable error) and become the playable set in the question bank.
-const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
+const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'), config.game.questions);
 store.syncQuestions(questions);
 const isDev = config.env.NODE_ENV !== 'production';
 
@@ -34,6 +35,7 @@ const engine = new GameEngine({
   game: config.game,
   cats: config.cats,
   bridgeMode: config.env.BRIDGE_MODE,
+  audio: config.audio.defaults,
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
   clock: systemClock,
@@ -53,6 +55,17 @@ const SIMULATED_ANSWER_MARGIN_MS = 1000;
 
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
+}
+
+/** One id per connection, so core can tell several overlays' audio reports apart. */
+const stageIds = new WeakMap<WebSocket, string>();
+function stageIdOf(socket: WebSocket): string {
+  let id = stageIds.get(socket);
+  if (!id) {
+    id = randomUUID();
+    stageIds.set(socket, id);
+  }
+  return id;
 }
 
 function handleClientMessage(socket: WebSocket, raw: string): void {
@@ -88,6 +101,15 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       if (!result.ok) sendError(socket, result.error);
       return;
     }
+    case 'stage.audioBlocked':
+    case 'stage.audioResumed':
+      // Only the overlay plays audio, so only it can say whether the browser blocks it.
+      if (hub.roleOf(socket) !== 'stage') {
+        sendError(socket, 'audio reports require role stage');
+        return;
+      }
+      engine.stageAudio(stageIdOf(socket), message.type === 'stage.audioBlocked' ? 'blocked' : 'resumed');
+      return;
     case 'admin.simulate':
     case 'admin.simulateViewers':
     case 'admin.simulateAnswers': {
@@ -131,12 +153,29 @@ app.get('/health', async () => ({ ok: true, bridge: bridge.mode, clients: hub.si
 app.get(WS_PATH, { websocket: true }, (socket) => {
   hub.add(socket);
   socket.on('message', (data) => handleClientMessage(socket, String(data)));
+  // A closed or reloaded overlay no longer holds the audio-blocked warning open.
+  socket.on('close', () => {
+    const stageId = stageIds.get(socket);
+    if (stageId) engine.stageLeft(stageId);
+  });
+});
+
+// Cat clips at their manifest paths from the root, so the built overlay (/stage)
+// and the dev stage (which proxies /assets here) load them from the same URLs.
+await app.register(fastifyStatic, { root: join(ROOT_DIR, CAT_CLIPS_DIR), prefix: `/${CAT_CLIPS_DIR}/` });
+
+// Music and SFX, at the same path the audio config names them by (`assets/sfx/…`).
+await app.register(fastifyStatic, {
+  root: join(ROOT_DIR, SOUNDS_DIR),
+  prefix: `/${SOUNDS_DIR}/`,
+  decorateReply: false,
 });
 
 // Built overlay, served at a fixed address for TikTok LIVE Studio / OBS.
 const stageDist = join(ROOT_DIR, 'apps/stage/dist');
 if (existsSync(stageDist)) {
-  await app.register(fastifyStatic, { root: stageDist, prefix: '/stage/' });
+  // Only the first static root decorates `reply`.
+  await app.register(fastifyStatic, { root: stageDist, prefix: '/stage/', decorateReply: false });
   app.get('/stage', (_req, reply) => reply.redirect('/stage/'));
 } else {
   app.log.warn('apps/stage/dist not found; run `pnpm build` to serve the overlay at /stage');

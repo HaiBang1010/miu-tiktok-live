@@ -17,7 +17,7 @@ Miu Arena là game livestream TikTok chạy trên máy Mac cá nhân: 4 chú mè
 **Nguyên tắc tuân thủ TikTok (bắt buộc khi thiết kế):**
 
 - Không lên hình, không nói: mọi thông tin (câu hỏi, đáp án, tên người tặng quà) hiện bằng chữ và hiệu ứng trên overlay. Không dùng giọng AI/TTS đọc thay.
-- Bạn vẫn trông máy qua `miu-admin` suốt buổi live (xử lý lỗi, chặn spam, bấm End), không treo máy rồi bỏ đi. Live không người lên hình có rủi ro bị xếp chất lượng thấp, xem bảng rủi ro ở mục 8.
+- Bạn vẫn trông máy qua `miu-admin` suốt buổi live (xử lý lỗi, chặn spam, bấm End), không treo máy rồi bỏ đi. Live không người lên hình có rủi ro bị xếp chất lượng thấp, xem bảng rủi ro ở mục 9.
 - Không xin quà kiểu lặp lại máy móc; không đổi quà lấy tiền, voucher hay hiện vật.
 - Mèo tự tạo (không lấy clip người khác), nhạc có license, gắn nhãn "Mèo do AI tạo" trên overlay.
 - Chỉ đọc dữ liệu live, không tự động gửi comment bằng session đăng nhập.
@@ -105,7 +105,7 @@ Khi có quà, overlay hiện một dòng chữ theo mẫu như đang chăm mèo 
 - Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
 - Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
 
-**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live.
+**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live. Lúc nạp câu hỏi, core từ chối câu có đề dài quá `questions.maxPromptLength` (75 ký tự) trong `config/game.json` và báo id câu đó, vì câu dài hơn không vừa 3 dòng ở cỡ chữ nhỏ nhất trên overlay (xem mục 6). Lỗi hiện ngay khi nạp ngân hàng câu hỏi chứ không phải giữa buổi live.
 
 **Chọn câu tiếp theo:** chọn ngẫu nhiên trong các câu đã duyệt và chưa dùng trong 7 ngày qua; không lặp chủ đề hai vòng liên tiếp nếu còn chủ đề khác. Nếu hết câu thì lấy câu lâu chưa dùng nhất và admin hiện cảnh báo. Bản đầu chưa xét độ khó.
 
@@ -131,9 +131,9 @@ Toàn bộ dùng TypeScript trong một monorepo pnpm, chạy bằng một lện
 | Đọc live (`miu-bridge`) | `tiktok-live-connector` (npm) | Thư viện phổ biến nhất, có sự kiện chat, gift, like, follow, member |
 | Game engine (`miu-core`) | Fastify + `ws` (WebSocket), `xstate` cho state machine, `zod` để kiểm dữ liệu | Logic rõ ràng, dễ test |
 | Lưu trữ | SQLite qua `better-sqlite3` + `drizzle-orm` | Một file `.db`, không cần cài server |
-| Overlay (`miu-stage`) | Vite + React + PixiJS (WebGL) để phát video mèo, `zustand` cho state | Mượt 60 fps, nền trong suốt |
+| Overlay (`miu-stage`) | Vite + React, `zustand` cho state; clip mèo phát bằng thẻ `<video>` DOM. PixiJS (WebGL) chỉ thêm khi làm tính năng ảnh đạo cụ vẽ chồng lên mèo | Đơn giản, mượt, đổi nền hoặc bỏ nền được |
 | Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, giả lập người xem (vào đội, trả lời), comment và quà, xem log |
-| Clip mèo | WebM VP9 có kênh alpha (nền trong suốt), `ffmpeg` để chuyển đổi | Ghép 4 mèo lên một sân khấu |
+| Clip mèo | WebM VP9, bản đầu giữ nền màu đội (alpha khi chuyển sang nền trong suốt), `ffmpeg` để chuyển đổi | Ghép 4 mèo lên một sân khấu |
 | Kiểm thử | Vitest | Test luật chấm điểm, EXP |
 | Phát live | TikTok LIVE Studio (macOS) hoặc OBS + stream key | Nhận overlay qua Browser Source |
 
@@ -163,14 +163,16 @@ miu-arena/
 ├─ packages/
 │  └─ shared/          # kiểu dữ liệu, tên sự kiện dùng chung
 ├─ assets/
-│  ├─ cats/            # thư viện clip (xem mục 6)
+│  ├─ cats/            # thư viện clip (xem mục 7), không commit file .webm
 │  ├─ items/           # ảnh đạo cụ PNG (bát, tôm hùm, cuộn len…)
-│  ├─ sfx/             # hiệu ứng âm thanh có license
+│  ├─ sfx/             # nhạc nền và SFX (xem mục 6), không commit
 │  └─ questions/       # câu hỏi đã duyệt (.json)
 ├─ tools/
-│  └─ studio/          # miu-studio: script ffmpeg, kiểm tra clip, sinh câu hỏi
+│  └─ studio/          # miu-studio: sinh clip/âm thanh placeholder, kiểm tra clip (ffmpeg)
 ├─ config/
-│  ├─ game.json        # thời gian vòng, điểm, ngưỡng level
+│  ├─ game.json        # thời gian vòng, điểm, ngưỡng level, độ dài câu hỏi tối đa
+│  ├─ stage.json       # bố cục overlay, vùng an toàn, toast, nền sân khấu
+│  ├─ audio.json       # nhạc nền, SFX từng cue, âm lượng mặc định
 │  ├─ gifts.json       # quà TikTok → vật phẩm
 │  ├─ items.json       # vật phẩm: nhóm, bậc, tác dụng, ảnh đạo cụ
 │  └─ cats.json        # manifest mèo/trang phục/trạng thái
@@ -179,7 +181,7 @@ miu-arena/
 └─ pnpm-workspace.yaml
 ```
 
-Cổng mặc định: core `localhost:4000` (HTTP + WS), stage `localhost:5173`, admin `localhost:5174`. Bản build của stage được core phục vụ tại `localhost:4000/stage` để LIVE Studio trỏ vào một địa chỉ cố định.
+Cổng mặc định: core `localhost:4000` (HTTP + WS), stage `localhost:5173`, admin `localhost:5174`. Bản build của stage được core phục vụ tại `localhost:4000/stage` để LIVE Studio trỏ vào một địa chỉ cố định. Core cũng phục vụ clip mèo tại `/assets/cats/…` và âm thanh tại `/assets/sfx/…`; stage bản dev (cổng 5173) chuyển tiếp `/assets` sang core, nên bản dev và bản build dùng cùng đường dẫn.
 
 ## 5. Dữ liệu, sự kiện và state machine
 
@@ -223,26 +225,41 @@ type LiveEvent =
 | --- | --- | --- |
 | `state.snapshot` | Toàn bộ trạng thái | Vẽ lại từ đầu (khi overlay vừa mở hoặc kết nối lại) |
 | `session.state` | `state`, `roundNumber`, `autoAdvance`, `paused` | Biết phiên đang ở bước nào |
-| `team.joined` | `userId`, `nickname`, `catId`, `switched` | Hiện avatar bay vào đội |
-| `round.opened` | `roundId`, `number`, `prompt`, `choices` (trống với câu tự điền), `guessLimit`, `endsAt` | Hiện câu hỏi + đồng hồ; phát lại với `endsAt` mới sau khi resume |
-| `round.tick` | `answeredByTeam` | Thanh tiến độ mỗi đội |
-| `round.closed` | `answer`, `teamScores`, `comebackCatIds`, `winnerCatId`, `topPlayers` | Hiện đáp án, bảng điểm vòng |
-| `team.reminder` | `nicknames`, `others` | Dòng nhắc gộp cho người chưa có đội (tối đa 1 dòng mỗi vòng) |
-| `player.score` | `nickname`, `catId`, `points`, `rank` | Thẻ `!diem` |
-| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds` | Màn tổng kết khi bấm End |
-| `admin.warning` | `kind`, `text` | Chỉ admin: live đã dừng, hết câu hỏi chưa dùng trong 7 ngày |
+| `team.joined` | `userId`, `nickname`, `catId`, `switched` | Toast vào đội hoặc đổi đội |
+| `round.opened` | `roundId`, `number`, `prompt`, `choices` (trống với câu tự điền), `guessLimit`, `endsAt` | Câu hỏi trượt vào + vòng đếm ngược tính từ `endsAt`, SFX mở câu; phát lại với `endsAt` mới sau khi resume (không phát lại SFX) |
+| `round.tick` | `answeredByTeam` | Số thành viên đã trả lời trên ô mèo từng đội |
+| `round.closed` | `answer`, `correctPlayers`, `teamScores`, `comebackCatIds`, `winnerCatId`, `topPlayers` | Tô xanh đáp án đúng, banner đội thắng vòng, người đúng nhanh nhất, điểm vòng trên ô mèo; SFX hiện đáp án |
+| `team.reminder` | `nicknames`, `others` | Toast nhắc gộp cho người chưa có đội (tối đa 1 dòng mỗi vòng) |
+| `player.score` | `nickname`, `catId`, `points`, `rank` | Toast trả lời `!diem` |
+| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds`, `catExpGained`, `levelUps` | Màn tổng kết khi bấm End: đội thắng, điểm đội, top 3, EXP mỗi mèo nhận, dòng lên cấp |
+| `cats.updated` | `cats` (cấp, `exp`, `levelStartExp`, `nextLevelExp`, `outfitId`) | Cập nhật cấp và thanh EXP trên ô mèo; gửi khi vào `summary`, trước mọi `cat.levelup` |
+| `admin.warning` | `kind`, `text` | Chỉ admin: live đã dừng, hết câu hỏi chưa dùng trong 7 ngày, overlay bị chặn âm thanh (`audioBlocked`) |
+| `admin.warningCleared` | `kind` | Chỉ admin: gỡ cảnh báo khi vấn đề đã hết (vd âm thanh phát lại được) |
+| `audio.settings` | `musicOn`, `masterVolume` | Bật/tắt nhạc nền, đổi âm lượng tổng |
 | `session.unfinished` | `sessionId`, `startedAt`, `rounds` | Chỉ admin: hỏi Tiếp tục hay End phiên chưa End |
-| `cat.play` | `catId`, `state` (idle, happy, dance, sad, levelup), `outfitId` | Phát clip tương ứng |
+| `cat.play` | `catId`, `state` (idle, dance, sad; happy thêm khi có chăm mèo), `outfitId` | Đổi clip ngay, crossfade khoảng 150ms |
 | `cat.action` | `catId`, `action` (eat, play, groom), `itemId`, `byNickname` | Phát clip chăm + ảnh đạo cụ + dòng chữ người tặng |
 | `cat.needs` | `catId`, `full`, `fun`, `clean`, `happy` | Cập nhật 3 thanh nhu cầu, hào quang |
 | `team.home` | `catId`, `items` | Vẽ lại đồ trang trí trong ô của đội |
 | `room.event` | `kind` (vd fish-rain, buffet, disco), `byNickname` | Hiệu ứng toàn màn hình, cả 4 mèo cùng diễn |
 | `cat.outfit` | `catId`, `outfitId`, `byNickname` | Đổi trang phục + tên người tặng |
-| `cat.levelup` | `catId`, `level`, `unlocked` | Hiệu ứng lên cấp |
-| `leaderboard` | `teams`, `players` (top 5) | Cập nhật bảng |
-| `toast` | `kind`, `text` | Thông báo ngắn (follow, quà lớn) |
+| `cat.levelup` | `catId`, `level`, `unlocked` (thêm khi có phần thưởng cấp) | Phát clip lên cấp một lần rồi về clip cũ, toast lên cấp; SFX một lần cho cả đợt |
+| `leaderboard` | `teams`, `players` (top 5) | Bảng xếp hạng trượt vào lúc `intermission` |
+| `viewer.followed` | `userId`, `nickname` | Toast follow; overlay tự viết dòng chữ và cắt nickname như mọi toast có nickname |
+| `toast` | `kind`, `text` | Thông báo ngắn core viết sẵn chữ, không chứa nickname (quà lớn, thông báo khác) |
 
-Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới.
+Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới. Snapshot có thêm `audio` (`musicOn`, `masterVolume`) và với mỗi mèo: `exp`, `levelStartExp`, `nextLevelExp`, `outfitId` (luôn `default` cho tới khi có trang phục từ quà) và `states` (các trạng thái có clip).
+
+**Tin nhắn gửi lên core (stage/admin → core qua WebSocket), kiểm bằng `zod`:**
+
+| Tin nhắn | Ai gửi | Tác dụng |
+| --- | --- | --- |
+| `hello` | stage, admin | Báo vai trò khi kết nối |
+| `snapshot.request` | stage, admin | Xin `state.snapshot` mới |
+| `host.command` | admin | Lệnh của bạn: `startSession`, `nextRound`, `setAutoAdvance`, `pause`, `resume`, `endSession`, `resolveUnfinishedSession`, `setMusic` (bật/tắt nhạc nền), `setMasterVolume` (0–1) |
+| `admin.simulate`, `admin.simulateViewers`, `admin.simulateAnswers` | admin | Chỉ chế độ mock: sự kiện giả, người xem giả, trả lời giả |
+| `stage.audioBlocked` | stage | Trình duyệt chặn phát âm thanh; core bật cảnh báo `audioBlocked` cho admin |
+| `stage.audioResumed` | stage | Âm thanh phát lại được; core gỡ cảnh báo |
 
 **State machine của phiên (`xstate`):**
 
@@ -260,6 +277,7 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 - Chế độ tự động sang vòng mới bật mặc định (bạn chỉ trông máy qua admin); có thể tắt để bấm tay.
 - `paused` giữa lúc nhận đáp án: đồng hồ dừng, comment đến trong lúc dừng không tính là câu trả lời; `resume` chạy tiếp thời gian còn lại. Vào đội vẫn hoạt động khi dừng.
 - Bấm End khi vòng đang dở: bỏ vòng đó, không tính điểm, rồi mới sang `summary`.
+- Trong `summary`, mèo của đội thắng phiên nhảy (hòa thì mọi đội đồng vô địch cùng nhảy), các mèo còn lại buồn; phiên không có đội thắng thì cả 4 mèo idle. Hết `summary`, cả 4 mèo về idle. End phiên dở sau khi khởi động lại cũng vậy.
 
 **Kết thúc phiên và an toàn dữ liệu:**
 
@@ -270,7 +288,102 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 
 **Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1; số ký tự đặt ở `round.fillInTypoMinLength` trong `config/game.json`).
 
-## 6. Pipeline tạo mèo bằng AI
+## 6. Overlay và âm thanh
+
+Overlay (`miu-stage`) là một sân khấu cố định 1080×1920 (đơn vị px của stage), tự co giãn cho vừa cửa sổ. Overlay chỉ vẽ những gì core gửi: một module thuần (stage presenter) nhận snapshot, chuỗi `StageEvent` và thời gian hiện tại, rồi trả về mọi thứ cần vẽ (header, nội dung vùng giữa, clip từng mèo, toast, SFX cần phát). Component React chỉ hiển thị kết quả đó. Mọi số đo, thời gian và âm thanh nằm trong `config/stage.json` và `config/audio.json`; chữ hiện cho người xem nằm trong `packages/shared/src/i18n/vi.ts`.
+
+**Vùng an toàn:** giao diện TikTok che mất thông tin chủ live ở trên, cột nút ở cạnh phải và khung comment ở dưới. Lề vùng an toàn: trên 160px, phải 160px, dưới 480px, trái 48px, còn lại hộp 872×1280 (x 48–920, y 160–1440). Đây mới là ước lượng đầu; chỉnh `layout.safeArea` trong `config/stage.json` sau khi xem thử trong LIVE Studio.
+
+**Bố cục A:** ba khối xếp từ trên xuống, tất cả nằm trong vùng an toàn. Số đo khai báo ở `layout.zones` của `config/stage.json`; lúc nạp config, `zod` kiểm mọi vùng nằm trong vùng an toàn và không vùng nào chồng lên vùng khác.
+
+| Vùng | Vị trí (x, y) | Kích thước | Nội dung |
+| --- | --- | --- | --- |
+| Header (`header`) | 48, 160 | 872×90 | Tên game, bộ đếm "Câu x", nhãn "Mèo do AI tạo" |
+| Vùng nội dung (`content`) | 48, 266 | 872×390 | Thay đổi theo trạng thái phiên (bảng dưới) |
+| Dải toast (`toastStrip`) | 48, 656 | 872×150 | Sát mép dưới vùng nội dung; vùng nội dung + dải toast cao 540px |
+| Lưới mèo (`catGrid`) | 48, 822 | 872×616 | Lưới 2×2 ô mèo, khe 16px (`catTileGap`), mỗi ô khoảng 428×300 |
+
+- Header, khối nội dung + toast và lưới mèo cách nhau 16px.
+- Ô mèo không bao giờ bị che: không panel, toast hay banner nào vẽ đè lên lưới mèo, ở bất kỳ trạng thái nào.
+- Bộ đếm "Câu x" (vd "Câu 3"): phiên không có số câu cố định, bạn bấm End mới hết, nên không hiện tổng số câu.
+
+**Ô mèo:** bên trái là clip vuông khoảng 212px (nhỏ hơn chiều cao ô để cột thông tin còn đủ chỗ cho chữ 36px), viền ô màu đội. Bên phải, từ trên xuống:
+
+- Tên mèo và cấp ("Cấp 3").
+- Thanh tiến độ tới cấp sau, màu đội, vẽ từ `exp`, `levelStartExp`, `nextLevelExp` của mèo trong snapshot.
+- Số thành viên đội (biểu tượng + số).
+- Trong lúc nhận đáp án: số thành viên đội đã trả lời (biểu tượng + số).
+- Khi hiện đáp án (`reveal`, `celebrate`): điểm vòng của đội (vd "+12,5").
+- Ô phát sáng màu vàng trong lúc mèo phát clip lên cấp.
+
+**Vùng nội dung theo trạng thái phiên:**
+
+| Trạng thái | Vùng nội dung hiện |
+| --- | --- |
+| `idle`, `lobby` | Hướng dẫn vào đội: comment 1, 2, 3 hoặc 4, kèm số và tên từng mèo ("Sắp bắt đầu!" khi đang ở `lobby`) |
+| `answering` | Câu hỏi, 4 lựa chọn A–D hoặc gợi ý câu tự điền, vòng đếm ngược ở góc trên bên phải |
+| `reveal`, `celebrate` | Đáp án đúng tô xanh, banner đội thắng vòng hoặc dòng "Vòng này không có đội thắng", 3 người đúng nhanh nhất |
+| `intermission` | Bảng xếp hạng: điểm phiên từng đội, số vòng thắng, top 5 người chơi |
+| Tạm dừng (mọi trạng thái) | "Tạm dừng, chờ chút nhé"; cả 4 mèo idle |
+| `summary` | Đội thắng phiên, điểm từng đội, top 3 người chơi, EXP mỗi mèo nhận, dòng lên cấp |
+
+Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp nháy trong 5 giây cuối (`content.urgentSeconds`). Số người trong từng danh sách đặt ở `content` của `config/stage.json` (`fastestPlayers`, `leaderboardPlayers`, `summaryPlayers`).
+
+**Toast:** mọi thông báo ngắn đi qua một dải toast duy nhất: vào đội hoặc đổi đội, follow, quà, trả lời `!diem`, dòng nhắc vào đội, lên cấp. Thẻ `!diem` riêng của tuần 2 cũng đã chuyển thành toast.
+
+- Tối đa 3 toast trên màn hình (`toasts.maxVisible`), mới nhất ở dưới cùng, mỗi cái hiện 3 giây (`toasts.seconds`).
+- Toast dư xếp hàng chờ, hiện dần khi toast trước hết giờ.
+
+**Dễ đọc trên điện thoại:**
+
+- Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage).
+- Câu hỏi 56px khi vừa 2 dòng; đề dài hơn 38 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px, tối đa 3 dòng. Câu dài quá 75 ký tự bị từ chối lúc nạp (mục 2). Hai con số này tính từ khung chữ của câu hỏi rộng 688px (vùng nội dung 872px trừ lề panel 2×24px và 136px chừa cho vòng đếm ngược), mỗi ký tự khoảng 0,625em: dòng 44px chứa 25 ký tự, dòng 56px chứa 19 ký tự. Câu 56px chỉ được 2 dòng để bốn đáp án và dòng gợi ý vẫn vừa bên dưới.
+- Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
+- Chữ nằm trên panel tối bán trong suốt.
+
+**Chuyển động:** chỉ dùng CSS transition và animation, không thư viện: câu hỏi trượt vào khi mở vòng, vòng đếm ngược nhấp nháy 5 giây cuối, đáp án đúng chuyển xanh, banner đội thắng, bảng xếp hạng trượt vào, toast hiện ra và biến mất.
+
+**Nền sân khấu:** overlay tự vẽ nền để live không camera không bị chữ trôi trên nền đen. Bản đầu là gradient placeholder đặt ở `layout.background` trong `config/stage.json` (hiện `#312e81` → `#0f172a`, từ trên xuống); sau này thay bằng ảnh.
+
+**Tham số dev trên URL:** chỉ dùng khi kiểm tra, ghép được với nhau (vd `localhost:5173/?guides=1&debug=1`). URL live `localhost:4000/stage` không mang tham số nào, nên người xem không bao giờ thấy chúng.
+
+| Tham số | Tác dụng |
+| --- | --- |
+| `?guides=1` | Tô các vùng giao diện TikTok che và viền từng vùng của bố cục, để kiểm trước khi live |
+| `?debug=1` | Hiện bảng debug sự kiện live (mặc định ẩn) |
+| `?transparent=1` | Bỏ nền sân khấu, khi muốn dùng nền riêng trong LIVE Studio |
+
+**Clip mèo trên overlay:** mỗi ô mèo phát clip bằng một thẻ `<video>` DOM (tắt tiếng; loop, trừ clip lên cấp). Chưa dùng PixiJS: PixiJS chỉ thêm khi làm tính năng ảnh đạo cụ vẽ chồng lên mèo. Toàn bộ phần vẽ ô mèo nằm trong một component (`CatTile`), nên chuyển sang PixiJS sau này chỉ sửa một chỗ.
+
+- Đường dẫn clip lấy từ manifest và trang phục hiện tại của mèo (`outfitId` trong snapshot và trong `cat.play`): `assets/cats/<catId>/<outfitId>/<state>.webm`. Trạng thái nào manifest không có clip thì phát idle. Nhờ vậy trang phục từ quà (tuần 4) chỉ cần thêm dòng manifest và clip.
+- Đổi trạng thái: chuyển clip ngay, clip mới crossfade đè lên clip cũ trong khoảng 150ms.
+- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc.
+- Khi đang tạm dừng, cả 4 mèo phát idle dù core yêu cầu clip nào.
+- Clip lỗi hoặc thiếu file: ô hiện hình tròn tĩnh màu đội kèm tên mèo, overlay không bị vỡ.
+- Clip và âm thanh do core phục vụ tại `/assets/cats/…` và `/assets/sfx/…` (mục 4).
+
+**Âm thanh (`config/audio.json`):** overlay phát nhạc nền loop và SFX cho các khoảnh khắc chính. Stage presenter quyết định cue nào phát từ các sự kiện nhận được; trình phát âm thanh trên stage (thẻ audio DOM) chỉ làm theo.
+
+| Cue | File mặc định | Âm lượng | Khi nào phát |
+| --- | --- | --- | --- |
+| `music` | `assets/sfx/music-loop.wav` | 0,4 | Nhạc nền loop suốt buổi |
+| `questionOpen` | `assets/sfx/question-open.wav` | 1 | Câu hỏi mở (resume không phát lại) |
+| `countdownTick` | `assets/sfx/countdown-tick.wav` | 1 | Mỗi giây trong 5 giây cuối (`countdownTickSeconds`) |
+| `reveal` | `assets/sfx/reveal.wav` | 1 | Hết giờ, hiện đáp án |
+| `roundWinner` | `assets/sfx/round-winner.wav` | 1 | Vào `celebrate` khi vòng có đội thắng |
+| `levelUp` | `assets/sfx/level-up.wav` | 1 | Một lần cho cả đợt lên cấp, không phải mỗi mèo một lần |
+
+Âm lượng từng cue nhân với âm lượng tổng. `defaults` trong `config/audio.json` (nhạc bật, âm lượng tổng 1) là giá trị lúc core khởi động. Bản đầu dùng âm thanh placeholder do `miu-studio` sinh (mục 7); thay bằng nhạc và SFX có license trước khi live thật.
+
+**Điều khiển âm thanh trong admin:** khung "Âm thanh" có công tắc "Nhạc nền" và thanh trượt "Âm lượng tổng" (0–100%).
+
+- Hai điều khiển gửi lệnh host `setMusic` và `setMasterVolume` lên core. Core giữ giá trị trong snapshot (`audio`) và phát `audio.settings`, nên overlay tải lại vẫn theo đúng thiết lập (không bật lại nhạc bạn đã tắt).
+- Thiết lập chỉ nằm trong bộ nhớ của core: khởi động lại core thì về giá trị `defaults` trong config.
+- Tắt nhạc nền: nhạc dừng ngay, SFX vẫn phát. Dùng khi bị cảnh báo bản quyền nhạc giữa buổi live.
+
+**Cảnh báo overlay bị chặn âm thanh:** nếu browser source chặn tự phát âm thanh (autoplay), overlay im lặng và không hiện gì cho người xem (không có nút "bấm để bật tiếng"). Stage chỉ gửi `stage.audioBlocked` lên core, core bật cảnh báo admin loại `audioBlocked`: "Overlay đang bị chặn âm thanh… Hãy click vào browser source (trong LIVE Studio/OBS chọn Interact) để bật âm thanh." Khi âm thanh phát lại được, stage gửi `stage.audioResumed` và core gỡ cảnh báo (`admin.warningCleared`); overlay đóng hoặc tải lại cũng gỡ cảnh báo của nó. Browser source trong OBS thường cho tự phát; LIVE Studio chưa kiểm chứng; Chrome khi dev cần click một lần vào trang.
+
+## 7. Pipeline tạo mèo bằng AI
 
 Mèo là thư viện clip tạo sẵn, không tạo trong lúc live. Bản đầu cần 56 clip:
 
@@ -302,7 +415,7 @@ Mèo là thư viện clip tạo sẵn, không tạo trong lúc live. Bản đầ
 | Độ dài | idle và happy 4–6 giây (loop), dance 6–8 giây, sad 3–4 giây, eat/play/groom 4–6 giây, levelup khoảng 4 giây |
 | Định dạng | WebM VP9 (alpha nếu dùng nền trong suốt), không âm thanh |
 | Dung lượng | Mục tiêu dưới 3 MB/clip |
-| Tên file | `assets/cats/<catId>/<outfitId>/<state>.webm` |
+| Tên file | `assets/cats/<catId>/<outfitId>/<state>.webm`; clip lên cấp mỗi mèo một file, dùng chung cho mọi trang phục: `assets/cats/<catId>/levelup.webm` |
 
 Lệnh chuyển đổi mẫu (ô có nền):
 
@@ -330,13 +443,24 @@ ffmpeg -i raw/dance.mp4 -vf "crop=ih:ih,scale=720:720,fps=30" \
 }
 ```
 
-**Kiểm tra tự động trong `miu-studio`:** đủ file theo manifest, đúng kích thước và fps, frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
+Manifest là nguồn duy nhất cho trình sinh clip placeholder, trình kiểm clip và việc tra đường dẫn clip trên overlay; `zod` kiểm nó lúc nạp (đủ 4 mèo, có trang phục `default` bậc 0, có trạng thái `idle`, đường dẫn `levelup` đúng quy ước). Tuần 3 mỗi mèo mới có trang phục `default` và ba trạng thái idle, dance, sad; trường `care` thêm khi làm chăm mèo.
+
+**Lệnh `miu-studio` (chạy ở thư mục gốc, cần `ffmpeg` và `ffprobe`; đặt `FFMPEG_PATH`, `FFPROBE_PATH` nếu không có trong PATH):**
+
+| Lệnh | Tác dụng |
+| --- | --- |
+| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 16 clip: 4 mèo × `default` × idle, dance, sad, cộng 4 clip lên cấp, dài đúng `catClips.levelUpClipSeconds` trong `config/stage.json`) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
+| `pnpm studio:check` | Kiểm mọi clip manifest cần: có file, đúng 720×720, đúng 30 fps; clip lên cấp dài đúng `catClips.levelUpClipSeconds` (lệch tối đa 0,1 giây). Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
+
+Clip và âm thanh sinh ra không được commit (nằm trong `.gitignore`), nên máy mới clone về cần chạy `pnpm studio:placeholders` một lần.
+
+**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps, clip lên cấp đúng độ dài overlay phát (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
 
 **Trước khi dùng thật:** đọc điều khoản của model bạn chọn xem gói đang dùng có cho phép sử dụng thương mại (live có nhận quà) không; gắn nhãn "Mèo do AI tạo" trên overlay.
 
-**Trong lúc chờ clip thật:** dùng clip placeholder (hình mèo tròn màu + chữ trạng thái) do `miu-studio` sinh bằng ffmpeg, để phát triển game không bị chặn.
+**Trong lúc chờ clip thật:** dùng clip placeholder do `pnpm studio:placeholders` sinh bằng ffmpeg, để phát triển game không bị chặn. Mỗi clip 720×720, 30 fps, WebM VP9 không âm thanh: nền màu đội (giống cách MVP giữ nền, nên bố cục không đổi khi có clip thật), một hình tròn sáng hơn chuyển động theo trạng thái (idle bồng bềnh, dance nảy, sad rũ xuống, levelup tỏa sáng), kèm tên mèo và tên trạng thái bằng tiếng Việt lấy từ file ngôn ngữ (`placeholderClip` trong `packages/shared/src/i18n/vi.ts`: Nghỉ, Nhảy, Buồn, Lên cấp), vì người xem thấy chữ này trên clip. Clip lên cấp dài đúng `catClips.levelUpClipSeconds`.
 
-## 7. Setup máy Mac từng bước
+## 8. Setup máy Mac từng bước
 
 Máy cần Apple Silicon (M1 trở lên) để chạy TikTok LIVE Studio bản Mac; RAM 16 GB trở lên là thoải mái khi vừa live vừa chạy overlay.
 
@@ -380,10 +504,10 @@ DB_PATH=./data/miu.db
 
 **Bước 4 — Chạy thử không cần live:**
 
-1. `pnpm dev` → core, stage, admin cùng chạy.
+1. Lần đầu sau khi clone: `pnpm studio:placeholders` để sinh clip mèo và âm thanh placeholder (cần ffmpeg). Rồi `pnpm dev` → core, stage, admin cùng chạy.
 2. Mở `localhost:5174` (admin), bấm "+20 viewers" (người xem giả vào đội ngẫu nhiên), thử "Comment" và "Gift".
 3. Chạy thử một phiên: bấm Start, rồi Next round; tick "Answer every round" để người xem giả tự trả lời mỗi vòng (khoảng 60% đúng), hoặc bấm "Viewers answer" từng vòng. Các vòng tự chuyển tiếp; bấm End để tính và lưu EXP.
-4. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng.
+4. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng; click một lần vào trang để Chrome cho phát nhạc và SFX. Thêm `?guides=1` để thấy vùng TikTok che, `?debug=1` để xem sự kiện live (mục 6).
 5. Khi ổn, đổi `BRIDGE_MODE=tiktok` và đặt `TIKTOK_USERNAME` là một kênh đang live bất kỳ để thử với dữ liệu thật (chỉ đọc).
 
 **Bước 5 — Cấu hình TikTok LIVE Studio:**
@@ -391,8 +515,8 @@ DB_PATH=./data/miu.db
 1. Đăng nhập acc phụ (đã đủ điều kiện live).
 2. Chọn khung dọc 9:16, độ phân giải 1080×1920.
 3. Thêm nguồn Link/Browser: `http://localhost:4000/stage`, kích thước 1080×1920, đặt làm lớp nền.
-4. Không thêm camera và micro. Âm thanh chỉ gồm nhạc nền và SFX phát từ overlay (bật âm thanh của nguồn Browser).
-5. Tránh đặt chữ quan trọng ở khoảng 25% dưới cùng và cạnh phải: đó là nơi giao diện TikTok (comment, nút quà) che mất.
+4. Không thêm camera và micro. Âm thanh chỉ gồm nhạc nền và SFX phát từ overlay (bật âm thanh của nguồn Browser). Nếu admin báo overlay bị chặn âm thanh, chọn Interact (hoặc click) vào nguồn Browser một lần.
+5. Overlay đã giữ mọi chữ trong vùng an toàn (mục 6), tránh phần giao diện TikTok che (thông tin chủ live, cột nút bên phải, khung comment). Xem thử một lần; nếu chữ vẫn bị che thì chỉnh lề `layout.safeArea` và các vùng trong `config/stage.json`, kiểm lại bằng `localhost:5173/?guides=1`. Không thêm tham số dev nào vào địa chỉ live.
 6. Phát thử với chế độ xem trước rồi mới Go LIVE.
 
 Dự phòng OBS: canvas 1080×1920, Browser Source cùng địa chỉ, dán Server URL + Stream Key mới lấy từ TikTok vào Settings → Stream → Custom (key đổi mỗi lần live).
@@ -403,7 +527,7 @@ Dự phòng OBS: canvas 1080×1920, Browser Source cùng địa chỉ, dán Serv
 - Bật Không làm phiền, tắt thông báo và ứng dụng không cần thiết.
 - Mạng: ưu tiên dây LAN; tốc độ upload ổn định từ 10 Mbps.
 
-## 8. Chi phí, lộ trình, checklist và rủi ro
+## 9. Chi phí, lộ trình, checklist và rủi ro
 
 Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), phần lớn là credit AI tạo mèo; phần mềm đều miễn phí.
 
@@ -418,9 +542,9 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 
 **Lộ trình (khoảng 8–10 tuần, làm buổi tối):**
 
-1. **Tuần 1 — Nền móng:** monorepo, core + WS, bridge mock, admin gửi sự kiện giả. Xong khi: bấm nút admin thấy log trên stage.
-2. **Tuần 2 — Game loop:** state machine, vào đội, quiz, chấm điểm, SQLite, test Vitest cho điểm. Xong khi: chạy trọn 10 vòng bằng mock.
-3. **Tuần 3 — Overlay:** 4 ô mèo placeholder, câu hỏi, đồng hồ, bảng xếp hạng, toast. Xong khi: nhìn ổn ở khung 9:16.
+1. **Tuần 1 — Nền móng (đã xong):** monorepo, core + WS, bridge mock, admin gửi sự kiện giả. Xong khi: bấm nút admin thấy log trên stage.
+2. **Tuần 2 — Game loop (đã xong):** state machine, vào đội, quiz, chấm điểm, SQLite, test Vitest cho điểm. Xong khi: chạy trọn 10 vòng bằng mock.
+3. **Tuần 3 — Overlay (đã xong phần code, còn bước xem thử trong LIVE Studio):** bố cục A trong vùng an toàn, 4 ô mèo phát clip placeholder (`<video>` DOM), câu hỏi, vòng đếm ngược, bảng xếp hạng, tổng kết, dải toast, nền sân khấu, nhạc nền và SFX kèm điều khiển trong admin, `miu-studio` sinh và kiểm clip. Xong khi: mọi trạng thái nằm trong vùng an toàn, không chồng nhau ở 1080×1920 (bật `?guides=1`), và xem một lần trong LIVE Studio hoặc OBS thấy overlay, nghe được nhạc nền và SFX.
 4. **Tuần 4 — Quà + EXP:** quà → vật phẩm, trang phục theo bậc, hàng đợi, lên cấp. Nối bridge thật vào live người khác để thử tải.
 5. **Tuần 5–6 — Chăm mèo:** thanh No/Vui/Sạch, clip chăm + ảnh đạo cụ, like thành vuốt ve, nhà của đội, sổ thực đơn, sự kiện cả phòng, "Sen chính" và "Đại gia của mèo". Xong khi: chạy trọn một phiên mock có quà mọi nhóm.
 6. **Song song tuần 1–8 — Mèo AI + nuôi acc phụ:** thiết kế 4 mèo, làm 56 clip và ảnh đạo cụ; đăng video ngắn mèo nhảy để kéo follow.
@@ -429,7 +553,8 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 **Checklist trước mỗi buổi live:**
 
 - [ ] `pnpm start` chạy, admin báo bridge "connected" sau khi bấm Go LIVE
-- [ ] Overlay hiện đúng trong LIVE Studio, nghe được nhạc nền và SFX
+- [ ] Overlay hiện đúng trong LIVE Studio (địa chỉ `localhost:4000/stage`, không tham số dev), nghe được nhạc nền và SFX; admin không có cảnh báo bị chặn âm thanh
+- [ ] `pnpm studio:check` báo đủ clip
 - [ ] Ngân hàng còn ít nhất 60 câu chưa dùng trong 7 ngày qua
 - [ ] `caffeinate` đang chạy, Không làm phiền đang bật, cắm sạc
 - [ ] Nhãn "Mèo do AI tạo" hiển thị
@@ -442,7 +567,7 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 | Thư viện đọc live hỏng khi TikTok đổi | Game không nhận comment/quà | Bridge là adapter riêng; cập nhật bản mới hoặc đổi sang bản Python; admin hiện cảnh báo khi mất kết nối; tạm chơi bằng tay |
 | Live không người lên hình, không giọng nói bị xếp là nội dung tĩnh hoặc không người trông | Mất tính năng LIVE, giảm đề xuất | Rủi ro cao nhất của dự án. Màn hình luôn thay đổi theo comment và quà; câu hỏi không lặp trong 7 ngày; bạn trông máy qua admin; không xin quà máy móc, không phần thưởng bằng tiền |
 | Clip AI không đồng nhất giữa các lần tạo | Mèo trông khác nhau, chuyển clip giật | Character sheet + ảnh tư thế gốc; tạo dư và lọc; kiểm tra SSIM |
-| Nhạc hoặc hình vi phạm bản quyền | Live bị tắt tiếng hoặc ngắt | Chỉ dùng asset tự tạo và nhạc có license |
+| Nhạc hoặc hình vi phạm bản quyền | Live bị tắt tiếng hoặc ngắt | Chỉ dùng asset tự tạo và nhạc có license; bị cảnh báo giữa live thì tắt nhạc nền ngay bằng công tắc trong admin (SFX vẫn phát) |
 | Spam comment, từ ngữ xấu trên overlay | Hình ảnh kênh | Lọc từ cấm trước khi hiện nickname/nội dung; giới hạn tần suất mỗi người |
 | Mac nóng hoặc giật khi live lâu | Rớt khung hình | Clip 720px, overlay giới hạn 60 fps, tắt ứng dụng khác, kê máy thoáng |
 

@@ -17,6 +17,10 @@ export const hostCommandSchema = z.discriminatedUnion('type', [
    * ended: resume it from its last checkpoint, or end it and save its EXP.
    */
   z.object({ type: z.literal('resolveUnfinishedSession'), choice: z.enum(['resume', 'end']) }),
+  /** Background music on or off; SFX keep playing either way. */
+  z.object({ type: z.literal('setMusic'), enabled: z.boolean() }),
+  /** Master volume, 0–1: multiplies the music's and every SFX cue's own volume. */
+  z.object({ type: z.literal('setMasterVolume'), volume: z.number().min(0).max(1) }),
 ]);
 export type HostCommand = z.infer<typeof hostCommandSchema>;
 
@@ -38,6 +42,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
    * some right and some wrong, before the answer window closes.
    */
   z.object({ type: z.literal('admin.simulateAnswers') }),
+  /** Stage only: the browser refused to play the overlay's audio (autoplay policy). */
+  z.object({ type: z.literal('stage.audioBlocked') }),
+  /** Stage only: the overlay's audio plays again after a block. */
+  z.object({ type: z.literal('stage.audioResumed') }),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

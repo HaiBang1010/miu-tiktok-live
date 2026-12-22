@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseGameConfig, readGameConfig } from '../src/config.js';
+import { loadConfig, parseGameConfig, readGameConfig } from '../src/config.js';
 
 /** The week 1 rule keys, with the answer window already named after the `answering` state. */
 const minimal = {
@@ -70,6 +70,8 @@ describe('game config', () => {
     ['round', { ...minimal.round, celebrateSeconds: 0 }, 'celebrateSeconds'],
     ['session', { checkpointIntervalRounds: 1.5 }, 'checkpointIntervalRounds'],
     ['questions', { repeatWindowDays: -1 }, 'repeatWindowDays'],
+    ['questions', { maxPromptLength: 0 }, 'maxPromptLength'],
+    ['questions', { maxPromptLength: 90.5 }, 'maxPromptLength'],
     ['progression', { ...minimal.progression, weeklyResetUtcOffsetHours: 15 }, 'weeklyResetUtcOffsetHours'],
   ])('rejects an invalid %s value with an error naming the key', (group, value, key) => {
     expect(() => parseGameConfig({ ...minimal, [group]: value }, 'game.json')).toThrow(
@@ -77,10 +79,27 @@ describe('game config', () => {
     );
   });
 
+  it('caps a question prompt at 75 characters: three 44px lines of 25 characters in the 688px question text box', () => {
+    expect(readGameConfig().questions.maxPromptLength).toBe(75);
+    expect(parseGameConfig(minimal).questions.maxPromptLength).toBe(75);
+    expect(
+      parseGameConfig({ ...minimal, questions: { maxPromptLength: 120 } }).questions.maxPromptLength,
+    ).toBe(120);
+  });
+
   it('rejects the old questionSeconds key, naming the answeringSeconds it replaces', () => {
     const { answeringSeconds: _removed, ...round } = minimal.round;
     expect(() =>
       parseGameConfig({ ...minimal, round: { ...round, questionSeconds: 20 } }, 'game.json'),
     ).toThrow(/answeringSeconds/);
+  });
+});
+
+describe('app config', () => {
+  it('loads every config file core needs, the cat manifest and audio defaults included', () => {
+    const config = loadConfig();
+    expect(config.cats.map((c) => c.id)).toEqual([1, 2, 3, 4]);
+    expect(config.audio.defaults).toEqual({ musicOn: true, masterVolume: 1 });
+    expect(config.bannedWords).toBeInstanceOf(Array);
   });
 });

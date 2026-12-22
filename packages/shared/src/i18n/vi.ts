@@ -5,6 +5,7 @@ const formatScore = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDi
  * Vietnamese text directly in logic.
  */
 export const vi = {
+  gameName: 'Miu Arena',
   aiLabel: 'Mèo do AI tạo',
   joinHint: 'Comment 1, 2, 3 hoặc 4 để vào đội',
   /** Chat commands viewers type; matched without regard to case or surrounding spaces. */
@@ -15,10 +16,10 @@ export const vi = {
   members: (n: number) => `${n} thành viên`,
   catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
+  /** Above the joining instructions while the host has opened the lobby. */
+  lobbyTitle: 'Sắp bắt đầu!',
   session: {
-    lobby: 'Sắp bắt đầu! Comment 1, 2, 3 hoặc 4 để vào đội',
-    paused: 'Tạm dừng',
-    summaryTitle: 'Tổng kết buổi live',
+    paused: 'Tạm dừng, chờ chút nhé',
     /** One or more session winners (a tie is shared). */
     winners: (catNames: string[]) =>
       catNames.length > 1
@@ -32,27 +33,39 @@ export const vi = {
     fillInHint: (guesses: number) =>
       `Comment đáp án để trả lời · mỗi người đoán tối đa ${guesses} lần`,
     answered: (n: number) => `${n} đã trả lời`,
-    correctAnswer: (letter: string) => `Đáp án đúng: ${letter}`,
-    correctPlayers: (names: string[], others: number) =>
-      others > 0
-        ? `Trả lời đúng: ${names.join(', ')} và ${others} bạn khác`
-        : `Trả lời đúng: ${names.join(', ')}`,
-    nobodyCorrect: 'Chưa ai trả lời đúng câu này',
+    correctAnswer: (answer: string) => `Đáp án đúng: ${answer}`,
+    /** Before the fastest correct players' nicknames at reveal. */
+    fastest: 'Nhanh nhất:',
+    moreCorrect: (n: number) => `+${n} bạn`,
     teamScore: (score: number) => `+${formatScore(score)}`,
     comeback: 'Lội ngược dòng',
     winner: (catName: string) => `${catName} thắng vòng này!`,
     noWinner: 'Vòng này không có đội thắng',
   },
   leaderboard: {
-    title: 'Bảng xếp hạng',
+    /** Team session score or player points; the panel title says they are points. */
+    points: (score: number) => formatScore(score),
+    roundsWon: (n: number) => `🏆 ${n}`,
+  },
+  summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
-    playersTitle: 'Top người chơi',
-    playerPoints: (points: number) => `${points} điểm`,
+    expGained: (exp: number) => `+${exp} EXP`,
+    levelUp: (level: number) => `Lên cấp ${level}!`,
+    playersTitle: 'Top',
   },
   adminWarning: {
     streamEnded: 'Live đã dừng, bấm End để lưu EXP',
+    audioBlocked:
+      'Overlay đang bị chặn âm thanh nên người xem không nghe thấy nhạc và hiệu ứng. Hãy click vào browser source (trong LIVE Studio/OBS chọn Interact) để bật âm thanh.',
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
+  /** The host's audio controls (admin panel). */
+  audioControls: {
+    title: 'Âm thanh',
+    music: 'Nhạc nền',
+    masterVolume: 'Âm lượng tổng',
+    percent: (volume: number) => `${Math.round(volume * 100)}%`,
   },
   /** The startup prompt for a session that was never ended (admin panel). */
   unfinishedSession: {
@@ -70,6 +83,13 @@ export const vi = {
   /** The `!diem` card: e.g. "Lan · Đội Miu Cam · 45 điểm · hạng 3". */
   scoreCard: (nickname: string, catName: string, points: number, rank: number) =>
     `${nickname} · Đội ${catName} · ${points} điểm · hạng ${rank}`,
+  /** Written on each placeholder clip under the cat's name, per clip state (miu-studio). */
+  placeholderClip: {
+    idle: 'Nghỉ',
+    dance: 'Nhảy',
+    sad: 'Buồn',
+    levelUp: 'Lên cấp',
+  },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,

@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
+import { readAudioConfig, readCatManifest, readConfigFile } from '@miu/shared/config-files';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
-export const CONFIG_DIR = join(ROOT_DIR, 'config');
 
 const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
@@ -14,8 +14,6 @@ const envSchema = z.object({
   DB_PATH: z.string().default('./data/miu.db'),
 });
 export type Env = z.infer<typeof envSchema>;
-
-const catIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 
 const gameConfigSchema = z.object({
   teams: z.object({
@@ -51,6 +49,13 @@ const gameConfigSchema = z.object({
     .object({
       /** A question used within this many days is not picked again while others remain. */
       repeatWindowDays: z.number().int().nonnegative().default(7),
+      /**
+       * Longest prompt (characters) that fits three lines at the smallest question size.
+       * The question's text box is 688px wide (the 872px content zone minus the panel's
+       * 2×24px padding and the 136px kept for the ring countdown); at a budget of 0.625em
+       * per character, a 44px line holds 25 characters.
+       */
+      maxPromptLength: z.number().int().positive().default(75),
     })
     .prefault({}),
   scoring: z.object({
@@ -72,56 +77,29 @@ const gameConfigSchema = z.object({
 });
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 
-const catsConfigSchema = z.object({
-  cats: z
-    .array(
-      z.object({
-        id: catIdSchema,
-        name: z.string().min(1),
-        color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-      }),
-    )
-    .length(4)
-    .refine((cats) => new Set(cats.map((c) => c.id)).size === 4, 'cat ids must be unique'),
-});
-export type CatConfig = z.infer<typeof catsConfigSchema>['cats'][number];
+/** The fields the game engine needs from a cat manifest entry. */
+export type CatConfig = Pick<CatManifestEntry, 'id' | 'name' | 'color' | 'states'>;
 
 const bannedWordsSchema = z.object({ words: z.array(z.string().min(1)) });
 
 export interface AppConfig {
   env: Env;
   game: GameConfig;
-  cats: CatConfig[];
+  cats: CatManifestEntry[];
+  audio: AudioConfig;
   bannedWords: string[];
-}
-
-function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown, source: string): T {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
-}
-
-function readJson<T>(file: string, schema: z.ZodType<T>): T {
-  const path = join(CONFIG_DIR, file);
-  let json: unknown;
-  try {
-    json = JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    throw new Error(`Invalid config ${path}: ${(error as Error).message}`, { cause: error });
-  }
-  return parseOrThrow(schema, json, path);
 }
 
 /** Validates game rules; throws a readable error naming every invalid key. */
 export function parseGameConfig(input: unknown, source = 'game.json'): GameConfig {
-  return parseOrThrow(gameConfigSchema, input, source);
+  return parseConfig(gameConfigSchema, input, source);
 }
 
 export function readGameConfig(): GameConfig {
-  return readJson('game.json', gameConfigSchema);
+  return readConfigFile(ROOT_DIR, 'game.json', parseGameConfig);
 }
+
+const parseBannedWords = (input: unknown, source: string) => parseConfig(bannedWordsSchema, input, source);
 
 export function loadConfig(): AppConfig {
   try {
@@ -133,7 +111,9 @@ export function loadConfig(): AppConfig {
   return {
     env,
     game: readGameConfig(),
-    cats: readJson('cats.json', catsConfigSchema).cats,
-    bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
+    cats: readCatManifest(ROOT_DIR),
+    // Core only uses the audio defaults: the host's music switch and master volume.
+    audio: readAudioConfig(ROOT_DIR),
+    bannedWords: readConfigFile(ROOT_DIR, 'banned-words.json', parseBannedWords).words,
   };
 }

@@ -1,0 +1,19 @@
+{
+  "name": "@miu/studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "miu-studio: placeholder cat clips and clip checks, driven by the cat manifest",
+  "scripts": {
+    "placeholders": "tsx src/cli/placeholders.ts",
+    "check": "tsx src/cli/check.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@miu/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
+  }
+}

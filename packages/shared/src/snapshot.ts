@@ -36,13 +36,21 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       return { ...snapshot, round: { ...snapshot.round, result: event.result } };
     case 'leaderboard':
       return { ...snapshot, leaderboard: event.leaderboard };
+    case 'cats.updated':
+      return { ...snapshot, cats: event.cats };
     case 'cat.levelup':
       return {
         ...snapshot,
         cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, level: event.level } : cat)),
       };
     case 'cat.play':
-      return { ...snapshot, catPlay: { ...snapshot.catPlay, [event.catId]: event.state } };
+      return {
+        ...snapshot,
+        cats: snapshot.cats.map((cat) =>
+          cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat,
+        ),
+        catPlay: { ...snapshot.catPlay, [event.catId]: event.state },
+      };
     case 'admin.warning':
       return {
         ...snapshot,
@@ -53,10 +61,13 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       };
     case 'admin.warningCleared':
       return { ...snapshot, warnings: snapshot.warnings.filter((w) => w.kind !== event.kind) };
+    case 'audio.settings':
+      return { ...snapshot, audio: event.audio };
     case 'session.unfinished':
       return { ...snapshot, unfinishedSession: event.unfinished };
     case 'team.reminder':
     case 'player.score':
+    case 'viewer.followed':
       // Transient overlay lines; a reconnecting client does not need them.
       return snapshot;
     default:

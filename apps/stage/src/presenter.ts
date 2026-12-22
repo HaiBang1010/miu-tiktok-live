@@ -1,0 +1,546 @@
+import {
+  applyStageEvent,
+  catClipPath,
+  clipUrl,
+  displayLength,
+  levelUpClipPath,
+  type AudioConfig,
+  type AudioSettings,
+  type BridgeView,
+  type CatId,
+  type CatPlayState,
+  CHOICE_LETTERS,
+  type CatView,
+  type ChoiceLetter,
+  type GameSnapshot,
+  type LiveEvent,
+  type PlayerResultView,
+  type RoundView,
+  type SfxCue,
+  type StageConfig,
+  type StageEvent,
+  type StageEventType,
+  truncateDisplay,
+} from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
+import { catName } from './cats';
+
+/** Live events kept for the debug panel (a dev aid, not a game rule). */
+const MAX_DEBUG_EVENTS = 30;
+
+/** A multiple-choice option; `correct` is known once the answer window has closed. */
+export interface ChoiceView {
+  letter: ChoiceLetter;
+  text: string;
+}
+
+export interface TeamRowView {
+  cat: CatView;
+  score: number;
+  roundsWon: number;
+}
+
+export interface PlayerRowView {
+  userId: string;
+  /** Cut to the configured length. */
+  nickname: string;
+  /** The team the player scored for. */
+  cat: CatView;
+  points: number;
+}
+
+/** The ring countdown in the top-right corner of the question. */
+export interface CountdownView {
+  secondsLeft: number;
+  /** Share of the answer window still left, 1 when it opens and 0 when it closes. */
+  fraction: number;
+  /** The last seconds: the ring pulses. */
+  urgent: boolean;
+}
+
+/** Large is 56px, small 44px; either way the question stays within three lines. */
+export type PromptSize = 'large' | 'small';
+
+/** What the content zone shows. */
+export type ContentZone =
+  /** Joining instructions; each cat's number is its cat id. */
+  | { mode: 'joining'; lobby: boolean; cats: CatView[] }
+  | {
+      mode: 'question';
+      roundId: string;
+      prompt: string;
+      promptSize: PromptSize;
+      /** Null for a fill-in question. */
+      choices: ChoiceView[] | null;
+      /** Guesses per team member on a fill-in question; null for multiple choice. */
+      guessLimit: number | null;
+      countdown: CountdownView;
+    }
+  | {
+      mode: 'result';
+      roundId: string;
+      prompt: string;
+      promptSize: PromptSize;
+      choices: (ChoiceView & { correct: boolean })[] | null;
+      /** The correct letter, or the answer of a fill-in question. */
+      answer: string;
+      /** The round winner; null when no team won. */
+      winner: CatView | null;
+      /** Nicknames of the first correct answers, fastest first. */
+      fastest: string[];
+      /** Correct players not named in `fastest`. */
+      moreCorrect: number;
+    }
+  | { mode: 'leaderboard'; teams: TeamRowView[]; players: PlayerRowView[] }
+  | {
+      mode: 'summary';
+      /** Empty when no team scored; several when the win is shared. */
+      winners: CatView[];
+      teams: (TeamRowView & { expGained: number; levelUp: number | null })[];
+      players: PlayerRowView[];
+    }
+  /** The host paused: the pause message replaces whatever the session was showing. */
+  | { mode: 'paused' }
+  /** A state whose data has not arrived yet; nothing is drawn. */
+  | { mode: 'blank' };
+
+/** Everything the overlay draws at one moment. */
+export interface StageView {
+  header: {
+    /** The current or last round of the session; null before the first round. */
+    roundNumber: number | null;
+  };
+  contentZone: ContentZone;
+  catTiles: CatTileView[];
+  toasts: {
+    /** Oldest first, so the newest is drawn last (at the bottom of the strip). */
+    visible: ToastView[];
+    /** Waiting for a free slot, in the order they will be shown. */
+    queued: ToastView[];
+  };
+  /** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
+  audio: AudioSettings;
+  /** For the debug panel. */
+  debug: {
+    /** Newest first. */
+    events: LiveEvent[];
+    bridge: BridgeView | undefined;
+    viewers: number;
+  };
+}
+
+/** Until the stage has heard from core, no music. */
+const NOT_CONNECTED_AUDIO: AudioSettings = { musicOn: false, masterVolume: 1 };
+
+/** What a toast is about (a join, a follow, a core toast's own kind…); drives its look. */
+export type ToastSource = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
+
+export interface ToastView {
+  id: number;
+  kind: ToastSource;
+  text: string;
+}
+
+/** A toast with the time it is shown, which may be later than it arrived while the strip is full. */
+interface ScheduledToast extends ToastView {
+  /** Epoch ms when the toast appears. */
+  shownAt: number;
+}
+
+export interface CatTileView {
+  cat: CatView;
+  members: number;
+  play: CatPlayState;
+  /**
+   * URL of the clip the tile plays, from the cat manifest: the level-up clip
+   * while it plays, otherwise the clip for the cat's outfit and play state.
+   */
+  clip: string;
+  /** The cat's level-up clip is playing (once, not looped). */
+  levelUp: boolean;
+  /** How far the cat is from its level's start (0) to its next level (1). */
+  levelProgress: number;
+  /** Team members who have answered, while the round's answer window is open; null otherwise. */
+  answered: number | null;
+  /** The team's round score once the round result is in (reveal, celebrate); null otherwise. */
+  roundScore: number | null;
+}
+
+/** What the presenter remembers between events. Treat as opaque outside this module. */
+export interface PresenterState {
+  snapshot: GameSnapshot | undefined;
+  toasts: ScheduledToast[];
+  nextToastId: number;
+  debugEvents: LiveEvent[];
+  /** The answer window of the round on screen, as first seen; a resume keeps it. */
+  countdown: { roundId: string; totalMs: number } | undefined;
+  /** SFX cues set off by events, waiting for `takeCues`. */
+  pendingCues: SfxCue[];
+  /** Type of the last event received; null before the first. */
+  lastEventType: StageEventType | null;
+  /** When `takeCues` last ran; null before its first call. */
+  cuedUntil: number | null;
+  /** The latest batch of level-ups: these cats play their level-up clip together from `startedAt`. */
+  levelUps: { catIds: CatId[]; startedAt: number } | null;
+}
+
+/**
+ * The stage's decision logic as pure functions: `receive` folds a StageEvent
+ * into the state, `present` turns the state and the current time into what the
+ * overlay draws. It owns no timers; the caller passes the time in.
+ */
+export function createStagePresenter(
+  stageConfig: Pick<StageConfig, 'toasts' | 'content' | 'catClips'>,
+  audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
+) {
+  const { toasts: toastConfig, content: contentConfig } = stageConfig;
+  const toastMs = toastConfig.seconds * 1000;
+  const levelUpMs = stageConfig.catClips.levelUpClipSeconds * 1000;
+  /** Cuts a nickname so one long name cannot break the layout. */
+  const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
+  const initial: PresenterState = {
+    snapshot: undefined,
+    toasts: [],
+    nextToastId: 1,
+    debugEvents: [],
+    countdown: undefined,
+    pendingCues: [],
+    lastEventType: null,
+    cuedUntil: null,
+    levelUps: null,
+  };
+
+  function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
+    const snapshot =
+      event.type === 'state.snapshot'
+        ? event.snapshot
+        : state.snapshot && applyStageEvent(state.snapshot, event);
+    const debugEvents =
+      event.type === 'debug.event'
+        ? [event.event, ...state.debugEvents].slice(0, MAX_DEBUG_EVENTS)
+        : state.debugEvents;
+    const joinsBatch = event.type === 'cat.levelup' && joinsLevelUpBatch(state, now);
+    const pendingCues = [...state.pendingCues, ...cuesFor(event, state, joinsBatch)];
+    const next = {
+      ...state,
+      snapshot,
+      debugEvents,
+      pendingCues,
+      lastEventType: event.type,
+      countdown: countdownFor(state.countdown, snapshot, now),
+      levelUps: levelUpsAfter(state, event, joinsBatch, now),
+    };
+    const toast = toastFor(event, snapshot, cut);
+    if (!toast) return next;
+    // Toasts are shown in arrival order, each for the same time, so a new one
+    // takes the slot of the toast `maxVisible` places before it once that ends.
+    const toasts = state.toasts.filter((t) => t.shownAt + toastMs > now);
+    const blocking = toasts[toasts.length - toastConfig.maxVisible];
+    const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
+    return {
+      ...next,
+      toasts: [...toasts, { ...toast, id: state.nextToastId, shownAt }],
+      nextToastId: state.nextToastId + 1,
+    };
+  }
+
+  function present(state: PresenterState, now: number): StageView {
+    const { snapshot } = state;
+    return {
+      header: {
+        roundNumber: snapshot?.session.roundNumber || null,
+      },
+      contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
+      catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
+      toasts: {
+        visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
+        queued: state.toasts.filter((t) => t.shownAt > now).map(toView),
+      },
+      // Music plays once the stage is connected to core and while the host has it on.
+      audio: snapshot?.audio ?? NOT_CONNECTED_AUDIO,
+      debug: {
+        events: state.debugEvents,
+        bridge: snapshot?.bridge,
+        viewers: snapshot?.viewers ?? 0,
+      },
+    };
+  }
+
+  function contentZone(
+    snapshot: GameSnapshot,
+    countdown: PresenterState['countdown'],
+    now: number,
+  ): ContentZone {
+    const { state, paused } = snapshot.session;
+    if (paused) return { mode: 'paused' };
+    const cat = (catId: CatId) => snapshot.cats.find((c) => c.id === catId);
+    const playerRow = (p: PlayerResultView): PlayerRowView[] => {
+      const c = cat(p.catId);
+      return c ? [{ userId: p.userId, nickname: cut(p.nickname), cat: c, points: p.points }] : [];
+    };
+    switch (state) {
+      case 'idle':
+      case 'lobby':
+        return { mode: 'joining', lobby: state === 'lobby', cats: snapshot.cats };
+      case 'answering':
+      case 'reveal':
+      case 'celebrate': {
+        const { round } = snapshot;
+        if (!round) return { mode: 'blank' };
+        const { result } = round;
+        const question = {
+          roundId: round.roundId,
+          prompt: round.prompt,
+          promptSize: promptSize(round.prompt),
+        };
+        // Until round.closed arrives the round is still shown as a question.
+        if (!result) {
+          return {
+            mode: 'question',
+            ...question,
+            choices: choices(round),
+            guessLimit: round.guessLimit,
+            countdown: countdownView(round, countdown, now),
+          };
+        }
+        const names = result.correctPlayers.map((p) => cut(p.nickname));
+        return {
+          mode: 'result',
+          ...question,
+          choices: choices(round)?.map((c) => ({ ...c, correct: c.letter === result.answer })) ?? null,
+          answer: result.answer,
+          winner: (result.winnerCatId !== null && cat(result.winnerCatId)) || null,
+          fastest: names.slice(0, contentConfig.fastestPlayers),
+          moreCorrect: Math.max(0, names.length - contentConfig.fastestPlayers),
+        };
+      }
+      case 'intermission': {
+        const { teams, players } = snapshot.leaderboard;
+        return {
+          mode: 'leaderboard',
+          teams: teams.flatMap((t) => {
+            const c = cat(t.catId);
+            return c ? [{ cat: c, score: t.sessionScore, roundsWon: t.roundsWon }] : [];
+          }),
+          players: players.slice(0, contentConfig.leaderboardPlayers).flatMap(playerRow),
+        };
+      }
+      case 'summary': {
+        const result = snapshot.sessionResult;
+        if (!result) return { mode: 'blank' };
+        return {
+          mode: 'summary',
+          winners: result.winnerCatIds.flatMap((id) => cat(id) ?? []),
+          teams: result.teams.flatMap((t) => {
+            const c = cat(t.catId);
+            if (!c) return [];
+            const levelUp = result.levelUps.find((l) => l.catId === t.catId)?.level ?? null;
+            return [
+              {
+                cat: c,
+                score: t.sessionScore,
+                roundsWon: t.roundsWon,
+                expGained: result.catExpGained[t.catId],
+                levelUp,
+              },
+            ];
+          }),
+          players: result.players.slice(0, contentConfig.summaryPlayers).flatMap(playerRow),
+        };
+      }
+    }
+  }
+
+  function promptSize(prompt: string): PromptSize {
+    return displayLength(prompt) <= contentConfig.largePromptMaxChars ? 'large' : 'small';
+  }
+
+  function countdownView(
+    round: RoundView,
+    countdown: PresenterState['countdown'],
+    now: number,
+  ): CountdownView {
+    const leftMs = Math.max(0, round.endsAt - now);
+    const totalMs = countdown?.roundId === round.roundId ? countdown.totalMs : leftMs;
+    const secondsLeft = Math.ceil(leftMs / 1000);
+    return {
+      secondsLeft,
+      fraction: totalMs > 0 ? Math.min(1, leftMs / totalMs) : 0,
+      urgent: secondsLeft <= contentConfig.urgentSeconds,
+    };
+  }
+
+  /**
+   * Core sends every level-up of an ended session back to back: they form one
+   * batch whose clips all start with the first, so the cats play together, with
+   * one SFX cue. A level-up right after another while that batch's clips still
+   * play joins it; any other level-up starts a new batch.
+   */
+  function joinsLevelUpBatch(state: PresenterState, now: number): boolean {
+    const batch = state.levelUps;
+    return state.lastEventType === 'cat.levelup' && batch !== null && now < batch.startedAt + levelUpMs;
+  }
+
+  /** The cats whose level-up clip plays at `now`. */
+  function levelUpPlaying({ levelUps }: PresenterState, now: number): ReadonlySet<CatId> {
+    const playing = levelUps && levelUps.startedAt <= now && now < levelUps.startedAt + levelUpMs;
+    return new Set(playing ? levelUps.catIds : []);
+  }
+
+  /**
+   * The SFX cues due at `now`, each returned once: the ones events set off
+   * since the last call. Call it after every `receive` and on every redraw.
+   */
+  function takeCues(state: PresenterState, now: number): { state: PresenterState; cues: SfxCue[] } {
+    const since = state.cuedUntil ?? now;
+    const ticks = countdownTickDue(state.snapshot, since, now) ? (['countdownTick'] as const) : [];
+    return {
+      state: { ...state, pendingCues: [], cuedUntil: now },
+      cues: [...state.pendingCues, ...ticks],
+    };
+  }
+
+  /**
+   * Whether a countdown second starts after `since` and by `now`. Seconds missed
+   * while the tab was throttled collapse into one tick.
+   */
+  function countdownTickDue(snapshot: GameSnapshot | undefined, since: number, now: number): boolean {
+    const round = snapshot?.round;
+    if (snapshot?.session.state !== 'answering' || snapshot.session.paused) return false;
+    if (!round || round.result) return false;
+    for (let second = 1; second <= audioConfig.countdownTickSeconds; second += 1) {
+      const at = round.endsAt - second * 1000;
+      if (since < at && at <= now) return true;
+    }
+    return false;
+  }
+
+  return { initial, receive, present, takeCues };
+}
+
+/** The level-up batch after an event; `joinsBatch` says whether a level-up joins the current batch. */
+function levelUpsAfter(
+  state: PresenterState,
+  event: StageEvent,
+  joinsBatch: boolean,
+  now: number,
+): PresenterState['levelUps'] {
+  if (event.type !== 'cat.levelup') return state.levelUps;
+  const batch = state.levelUps;
+  if (joinsBatch && batch) return { ...batch, catIds: [...batch.catIds, event.catId] };
+  return { catIds: [event.catId], startedAt: now };
+}
+
+/**
+ * The SFX cues an event sets off, judged against the state before it;
+ * `joinsBatch` says whether a level-up joins the current level-up batch.
+ */
+function cuesFor(event: StageEvent, state: PresenterState, joinsBatch: boolean): SfxCue[] {
+  const before = state.snapshot;
+  switch (event.type) {
+    case 'round.opened':
+      // Core re-sends the open round when the host resumes; that is not a new question.
+      return before?.round?.roundId === event.round.roundId ? [] : ['questionOpen'];
+    case 'round.closed':
+      return ['reveal'];
+    case 'session.state': {
+      // The winner's cat starts dancing as the session enters celebrate; a resume is not a new win.
+      const entersCelebrate =
+        event.session.state === 'celebrate' && before?.session.state !== 'celebrate';
+      const winner = before?.round?.result?.winnerCatId ?? null;
+      return entersCelebrate && winner !== null ? ['roundWinner'] : [];
+    }
+    case 'cat.levelup':
+      // One cue per level-up batch.
+      return joinsBatch ? [] : ['levelUp'];
+    default:
+      return [];
+  }
+}
+
+/** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */
+function countdownFor(
+  current: PresenterState['countdown'],
+  snapshot: GameSnapshot | undefined,
+  now: number,
+): PresenterState['countdown'] {
+  const round = snapshot?.round;
+  if (!round || round.result) return current;
+  if (current?.roundId === round.roundId) return current;
+  return { roundId: round.roundId, totalMs: Math.max(0, round.endsAt - now) };
+}
+
+function choices(round: RoundView): ChoiceView[] | null {
+  return (
+    round.choices?.map((text, i) => ({ letter: CHOICE_LETTERS[i] ?? CHOICE_LETTERS[0], text })) ?? null
+  );
+}
+
+function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
+  const { round } = snapshot;
+  return snapshot.cats.map((cat) => {
+    // While the host pauses, every cat shows idle whatever clip core asked for.
+    const { paused } = snapshot.session;
+    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
+    const levelUp = !paused && levelingUp.has(cat.id);
+    return {
+      cat,
+      members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
+      play,
+      clip: levelUp ? clipUrl(levelUpClipPath(cat.id)) : clipFor(cat, play),
+      levelUp,
+      levelProgress: levelProgress(cat),
+      // Until round.closed arrives the round is still in its answer window, as in the content zone.
+      answered: round && !round.result ? round.answeredByTeam[cat.id] : null,
+      roundScore: round?.result ? round.result.teamScores[cat.id] : null,
+    };
+  });
+}
+
+function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {
+  const span = nextLevelExp - levelStartExp;
+  if (span <= 0) return 0;
+  return Math.min(1, Math.max(0, (exp - levelStartExp) / span));
+}
+
+/** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */
+function clipFor(cat: CatView, play: CatPlayState): string {
+  const state = cat.states.includes(play) ? play : 'idle';
+  return clipUrl(catClipPath(cat.id, cat.outfitId, state));
+}
+
+function toView({ id, kind, text }: ScheduledToast): ToastView {
+  return { id, kind, text };
+}
+
+/** The toast an event shows, if any. Cat names come from the snapshot after the event. */
+function toastFor(
+  event: StageEvent,
+  snapshot: GameSnapshot | undefined,
+  cut: (nickname: string) => string,
+): { kind: ToastSource; text: string } | undefined {
+  const name = (catId: CatView['id']) => catName(snapshot?.cats ?? [], catId);
+  switch (event.type) {
+    case 'team.joined':
+      return event.switched
+        ? { kind: 'switch', text: vi.toast.switched(cut(event.nickname), name(event.catId)) }
+        : { kind: 'join', text: vi.toast.joined(cut(event.nickname), name(event.catId)) };
+    case 'viewer.followed':
+      return { kind: 'follow', text: vi.toast.follow(cut(event.nickname)) };
+    case 'toast':
+      return { kind: event.kind, text: event.text };
+    case 'player.score':
+      return {
+        kind: 'score',
+        text: vi.scoreCard(cut(event.nickname), name(event.catId), event.points, event.rank),
+      };
+    case 'team.reminder':
+      return { kind: 'reminder', text: vi.teamReminder(event.nicknames.map(cut), event.others) };
+    case 'cat.levelup':
+      return { kind: 'levelUp', text: vi.toast.levelUp(name(event.catId), event.level) };
+    default:
+      return undefined;
+  }
+}
+
+export type StagePresenter = ReturnType<typeof createStagePresenter>;

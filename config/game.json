@@ -17,7 +17,8 @@
     "summarySeconds": 20
   },
   "questions": {
-    "repeatWindowDays": 7
+    "repeatWindowDays": 7,
+    "maxPromptLength": 75
   },
   "scoring": {
     "correctPoints": 10,

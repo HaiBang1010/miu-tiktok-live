@@ -1,21 +1,41 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { displayLength } from '@miu/shared';
 import { z } from 'zod';
 import { questionSchema, type Question } from './types.js';
 
 const questionFileSchema = z.object({ questions: z.array(questionSchema).min(1) });
 
+/** Limits that keep a question readable on the stage (from `config/game.json`). */
+export interface QuestionLimits {
+  /** Longest prompt, in characters as shown on screen. */
+  maxPromptLength: number;
+}
+
 /** Validates one approved question file; throws a readable error naming the source. */
-export function parseQuestionFile(input: unknown, source: string): Question[] {
+export function parseQuestionFile(
+  input: unknown,
+  source: string,
+  limits: QuestionLimits,
+): Question[] {
   const parsed = questionFileSchema.safeParse(input);
   if (!parsed.success) {
     throw new Error(`Invalid question file ${source}:\n${z.prettifyError(parsed.error)}`);
+  }
+  const tooLong = parsed.data.questions
+    .filter(({ prompt }) => displayLength(prompt) > limits.maxPromptLength)
+    .map(
+      ({ id, prompt }) =>
+        `question "${id}": prompt is ${displayLength(prompt)} characters, longer than the ${limits.maxPromptLength} that fit on the stage`,
+    );
+  if (tooLong.length > 0) {
+    throw new Error(`Invalid question file ${source}:\n${tooLong.join('\n')}`);
   }
   return parsed.data.questions;
 }
 
 /** Loads and validates every `*.json` question file in `dir`. Question ids must be unique. */
-export function loadQuestionFiles(dir: string): Question[] {
+export function loadQuestionFiles(dir: string, limits: QuestionLimits): Question[] {
   const files = readdirSync(dir)
     .filter((name) => name.endsWith('.json'))
     .sort();
@@ -30,7 +50,7 @@ export function loadQuestionFiles(dir: string): Question[] {
         cause: error,
       });
     }
-    questions.push(...parseQuestionFile(json, path));
+    questions.push(...parseQuestionFile(json, path, limits));
   }
 
   const seen = new Set<string>();

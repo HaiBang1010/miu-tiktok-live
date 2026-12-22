@@ -13,7 +13,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/core/**/*.ts'],
+    files: ['apps/core/**/*.ts', 'tools/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
   {

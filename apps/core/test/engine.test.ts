@@ -1,7 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyStageEvent, type LiveEvent, type StageEvent } from '@miu/shared';
+import {
+  applyStageEvent,
+  type AudioSettings,
+  type GameSnapshot,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
@@ -18,10 +24,11 @@ import { openStore, type Store } from '../src/store/index.js';
 import { vi as locale } from '@miu/shared/i18n/vi';
 
 const cats: CatConfig[] = [
-  { id: 1, name: 'Cat 1', color: '#111111' },
-  { id: 2, name: 'Cat 2', color: '#222222' },
-  { id: 3, name: 'Cat 3', color: '#333333' },
-  { id: 4, name: 'Cat 4', color: '#444444' },
+  { id: 1, name: 'Cat 1', color: '#111111', states: ['idle', 'dance', 'sad'] },
+  { id: 2, name: 'Cat 2', color: '#222222', states: ['idle', 'dance', 'sad'] },
+  { id: 3, name: 'Cat 3', color: '#333333', states: ['idle', 'dance', 'sad'] },
+  // A cat whose manifest has no sad clip yet.
+  { id: 4, name: 'Cat 4', color: '#444444', states: ['idle', 'dance'] },
 ];
 
 const game = {
@@ -81,6 +88,7 @@ function setup(
     round?: Partial<GameConfig['round']>;
     teams?: Partial<GameConfig['teams']>;
     progression?: Partial<GameConfig['progression']>;
+    audio?: AudioSettings;
   } = {},
 ) {
   const store = options.store ?? openStore(':memory:');
@@ -96,6 +104,7 @@ function setup(
     },
     cats,
     bridgeMode: 'mock',
+    audio: options.audio ?? { musicOn: true, masterVolume: 1 },
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
     clock: systemClock,
@@ -171,6 +180,15 @@ describe('GameEngine', () => {
     const { engine, chat, ofType } = setup();
     engine.handle(chat('u1', '2', 'badname'));
     expect(ofType('team.joined')[0]?.nickname).toBe('*******');
+  });
+
+  it('tells the overlay about a follow with the sanitized nickname, so the overlay builds the toast', () => {
+    const { engine, ofType } = setup();
+    engine.handle({ type: 'follow', userId: 'u9', nickname: 'badname', ts: 0 });
+    expect(ofType('viewer.followed')).toEqual([
+      { type: 'viewer.followed', userId: 'u9', nickname: '*******' },
+    ]);
+    expect(ofType('toast')).toEqual([]);
   });
 
   it('tracks viewers and bridge status in the snapshot', () => {
@@ -701,6 +719,9 @@ describe('GameEngine end session', () => {
     winnerCatIds: [1],
     players: [{ userId: 'u1', nickname: 'Lan', catId: 1, points: 15 }],
     rounds: 1,
+    // Team 1 scored 15 and won the session: 15 × 1.2 = 18 EXP, short of level 2.
+    catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
+    levelUps: [],
   };
 
   it('End in intermission goes to summary and publishes the session result', () => {
@@ -729,11 +750,60 @@ describe('GameEngine end session', () => {
     expect(engine.snapshot().session).toMatchObject({ state: 'summary', roundNumber: 1 });
     expect(ofType('session.result').at(-1)?.result).toEqual(roundOneResult);
     expect(engine.snapshot().round).toBeNull();
-    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+    // Team 1 won the session on round 1 alone: its cat dances, the others look sad.
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
     // The discarded round never reaches reveal or celebrate afterwards.
     const closedBefore = ofType('round.closed').length;
     vi.advanceTimersByTime(30_000);
     expect(ofType('round.closed')).toHaveLength(closedBefore);
+  });
+
+  it('the session winner dances and the other cats look sad through summary, then all go idle', () => {
+    const { engine, ofType } = afterOneRound();
+    const before = ofType('cat.play').length;
+    engine.command({ type: 'endSession' });
+
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    expect(ofType('cat.play').slice(before).map((e) => [e.catId, e.state])).toEqual([
+      [1, 'dance'],
+      [2, 'sad'],
+      [3, 'sad'],
+      [4, 'sad'],
+    ]);
+
+    vi.advanceTimersByTime(20_000);
+    expect(engine.snapshot().session.state).toBe('idle');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('every cat that shares the session win dances', () => {
+    // No comeback boost, so team 3's round 2 ties team 1's round 1.
+    const ctx = setup(questions, { comebackMultiplier: 1 });
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u3', '3'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u3', 'D'));
+    vi.advanceTimersByTime(30_000);
+    expect(ctx.engine.snapshot().leaderboard.teams.filter((t) => t.sessionScore === 15)).toHaveLength(2);
+
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.engine.snapshot().sessionResult?.winnerCatIds).toEqual([1, 3]);
+    expect(ctx.engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'dance', 4: 'sad' });
+  });
+
+  it('with no session winner every cat stays idle through summary', () => {
+    const ctx = setup();
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.engine.snapshot().session.state).toBe('summary');
+    expect(ctx.engine.snapshot().sessionResult?.winnerCatIds).toEqual([]);
+    expect(ctx.engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
   });
 
   it('End while paused discards the paused round', () => {
@@ -929,6 +999,28 @@ describe('GameEngine round result', () => {
     expect(engine.snapshot().session.state).toBe('intermission');
     expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
     expect(ofType('cat.play').slice(4).map((e) => e.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
+  });
+
+  it('shows each cat in its default outfit with the clip states its manifest lists', () => {
+    const { engine } = setup();
+    expect(engine.snapshot().cats.map((c) => [c.id, c.outfitId, c.states])).toEqual([
+      [1, 'default', ['idle', 'dance', 'sad']],
+      [2, 'default', ['idle', 'dance', 'sad']],
+      [3, 'default', ['idle', 'dance', 'sad']],
+      [4, 'default', ['idle', 'dance']],
+    ]);
+  });
+
+  it('tells the overlay which outfit each cat plays its clip in', () => {
+    const { answer, ofType } = startRound({ u1: 1, u2: 2 });
+    answer('u2', 'B');
+    vi.advanceTimersByTime(24_000);
+    expect(ofType('cat.play').map((e) => [e.catId, e.state, e.outfitId])).toEqual([
+      [1, 'sad', 'default'],
+      [2, 'dance', 'default'],
+      [3, 'sad', 'default'],
+      [4, 'sad', 'default'],
+    ]);
   });
 
   it('a round with no correct answer has no winner, skips the celebration and leaves cats idle', () => {
@@ -1473,6 +1565,37 @@ describe('GameEngine progression', () => {
 
     expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
     expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
+    // The session result names the EXP and the level-ups too, so the summary survives a reconnect.
+    expect(ctx.engine.snapshot().sessionResult).toMatchObject({
+      catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
+      levelUps: [{ catId: 1, level: 2 }],
+    });
+    const order = ctx.events.map((e) => e.type).filter((t) => t === 'session.result' || t === 'cat.levelup');
+    expect(order).toEqual(['session.result', 'cat.levelup']);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('shows each cat EXP and the EXP its level and next level start at, updated at End', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    const initial = ctx.engine.snapshot();
+    const progress = (snap: GameSnapshot) =>
+      snap.cats.map((c) => [c.id, c.exp, c.level, c.levelStartExp, c.nextLevelExp]);
+    // Level 2 starts at 5 × 2^1.5 = 14.1 EXP, so at 15 whole EXP; level 3 at 26.
+    expect(progress(initial)).toEqual([
+      [1, 0, 1, 0, 15],
+      [2, 0, 1, 0, 15],
+      [3, 0, 1, 0, 15],
+      [4, 0, 1, 0, 15],
+    ]);
+
+    playOneRoundAndEnd(ctx);
+
+    expect(progress(ctx.engine.snapshot())).toEqual([
+      [1, 18, 2, 15, 26],
+      [2, 0, 1, 0, 15],
+      [3, 0, 1, 0, 15],
+      [4, 0, 1, 0, 15],
+    ]);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
   });
 
@@ -1885,6 +2008,8 @@ describe('GameEngine crash safety', () => {
       ],
     });
     expect(after.events.reduce(applyStageEvent, initial)).toEqual(after.engine.snapshot());
+    // Ending there shows the same summary as End: the session winner dances, the others look sad.
+    expect(snapshot.catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
 
     // 45 × 1.2 = 54 for the session winner; 39 for team 2.
     expect(store.cats().map((c) => c.exp)).toEqual([54, 39, 0, 0]);
@@ -2186,6 +2311,93 @@ describe('GameEngine full session (week 2 acceptance)', () => {
     expect(history?.memberships.find((m) => m.userId === 'c2')).toMatchObject({ catId: 4, switches: 1 });
 
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine audio settings', () => {
+  it('starts with the music switch and master volume from the audio config', () => {
+    const { engine } = setup(questions, {}, { audio: { musicOn: false, masterVolume: 0.6 } });
+    expect(engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0.6 });
+  });
+
+  it('applies the music and master volume host commands, and a fresh snapshot keeps them', () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+
+    expect(ctx.engine.command({ type: 'setMusic', enabled: false })).toEqual({ ok: true });
+    expect(ctx.engine.command({ type: 'setMasterVolume', volume: 0.25 })).toEqual({ ok: true });
+
+    // A reloaded overlay asks for a fresh snapshot.
+    expect(ctx.engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0.25 });
+    expect(ctx.ofType('audio.settings').map((e) => e.audio)).toEqual([
+      { musicOn: false, masterVolume: 1 },
+      { musicOn: false, masterVolume: 0.25 },
+    ]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('accepts audio commands in every session state, even mid-round and paused', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.command({ type: 'pause' });
+
+    expect(ctx.engine.command({ type: 'setMusic', enabled: false })).toEqual({ ok: true });
+    expect(ctx.engine.command({ type: 'setMasterVolume', volume: 0 })).toEqual({ ok: true });
+    expect(ctx.engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0 });
+    expect(ctx.engine.snapshot().session).toMatchObject({ state: 'answering', paused: true });
+  });
+
+  it('warns the host while the stage reports its audio blocked, and clears it once audio plays', () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+
+    ctx.engine.stageAudio('stage-1', 'blocked');
+    const warning = { kind: 'audioBlocked', text: locale.adminWarning.audioBlocked };
+    expect(ctx.ofType('admin.warning')).toEqual([{ type: 'admin.warning', warning }]);
+    expect(ctx.engine.snapshot().warnings).toEqual([warning]);
+
+    ctx.engine.stageAudio('stage-1', 'resumed');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([
+      { type: 'admin.warningCleared', kind: 'audioBlocked' },
+    ]);
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('ignores a resumed report when no block was reported', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('stage-1', 'resumed');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([]);
+  });
+
+  it('keeps the warning while any connected stage is still blocked', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('obs', 'blocked');
+    ctx.engine.stageAudio('preview', 'blocked');
+    expect(ctx.ofType('admin.warning')).toHaveLength(1);
+
+    ctx.engine.stageAudio('preview', 'resumed');
+    expect(ctx.engine.snapshot().warnings.map((w) => w.kind)).toEqual(['audioBlocked']);
+
+    ctx.engine.stageAudio('obs', 'resumed');
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+  });
+
+  it('clears the warning when the blocked stage disconnects, e.g. the overlay is reloaded', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('stage-1', 'blocked');
+
+    ctx.engine.stageLeft('stage-1');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([
+      { type: 'admin.warningCleared', kind: 'audioBlocked' },
+    ]);
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+
+    // A stage that never reported a block leaving changes nothing.
+    ctx.engine.stageLeft('stage-2');
+    expect(ctx.ofType('admin.warningCleared')).toHaveLength(1);
   });
 });
 
