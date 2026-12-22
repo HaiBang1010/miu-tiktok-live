@@ -160,6 +160,8 @@ describe('stage presenter: after the answer window', () => {
       winnerCatIds: [1 as const],
       players: result.topPlayers,
       rounds: 3,
+      catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
+      levelUps: [],
     };
     expect(presenter.present(withSession('summary', { sessionResult }), T0).contentZone).toEqual({
       mode: 'summary',

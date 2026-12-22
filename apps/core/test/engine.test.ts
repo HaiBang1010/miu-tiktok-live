@@ -701,6 +701,9 @@ describe('GameEngine end session', () => {
     winnerCatIds: [1],
     players: [{ userId: 'u1', nickname: 'Lan', catId: 1, points: 15 }],
     rounds: 1,
+    // Team 1 scored 15 and won the session: 15 × 1.2 = 18 EXP, short of level 2.
+    catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
+    levelUps: [],
   };
 
   it('End in intermission goes to summary and publishes the session result', () => {
@@ -1473,6 +1476,13 @@ describe('GameEngine progression', () => {
 
     expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
     expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
+    // The session result names the EXP and the level-ups too, so the summary survives a reconnect.
+    expect(ctx.engine.snapshot().sessionResult).toMatchObject({
+      catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
+      levelUps: [{ catId: 1, level: 2 }],
+    });
+    const order = ctx.events.map((e) => e.type).filter((t) => t === 'session.result' || t === 'cat.levelup');
+    expect(order).toEqual(['session.result', 'cat.levelup']);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
   });
 

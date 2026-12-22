@@ -115,6 +115,15 @@ export interface SessionResultView {
   players: PlayerResultView[];
   /** Rounds played to the end (a round discarded by End is not counted). */
   rounds: number;
+  /** Cat EXP each cat earned from this session: its team's session score with the winner bonus. */
+  catExpGained: Record<CatId, number>;
+  /** Cats that reached a new level from this session, in cat id order, with the level reached. */
+  levelUps: CatLevelUpView[];
+}
+
+export interface CatLevelUpView {
+  catId: CatId;
+  level: number;
 }
 
 export interface RoundView {

@@ -56,6 +56,8 @@ export interface EndedSession {
 export interface ProgressionResult {
   /** Every cat's lifetime EXP and level after the session. */
   cats: Record<CatId, CatProgress>;
+  /** Cat EXP each cat earned from the session. */
+  catExpGained: Record<CatId, number>;
   /** Cats that reached a new level, in cat id order. */
   levelUps: { catId: CatId; level: number }[];
 }
@@ -90,5 +92,5 @@ export function saveEndedSession(
     catId,
     level: cats[catId].level,
   }));
-  return { cats, levelUps };
+  return { cats, catExpGained: gains, levelUps };
 }
