@@ -1,3 +1,5 @@
+const formatScore = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+
 /**
  * Viewer-facing Vietnamese strings. Code references keys only; never put
  * Vietnamese text directly in logic.
@@ -27,6 +29,16 @@ export const vi = {
         ? `Trả lời đúng: ${names.join(', ')} và ${others} bạn khác`
         : `Trả lời đúng: ${names.join(', ')}`,
     nobodyCorrect: 'Chưa ai trả lời đúng câu này',
+    teamScore: (score: number) => `+${formatScore(score)}`,
+    comeback: 'Lội ngược dòng',
+    winner: (catName: string) => `${catName} thắng vòng này!`,
+    noWinner: 'Vòng này không có đội thắng',
+  },
+  leaderboard: {
+    title: 'Bảng xếp hạng',
+    teamScore: (score: number) => `${formatScore(score)} điểm`,
+    playersTitle: 'Top người chơi',
+    playerPoints: (points: number) => `${points} điểm`,
   },
   /** Grouped reminder for viewers who answered without joining a team. */
   teamReminder: (names: string[], others: number) =>

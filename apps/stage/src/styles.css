@@ -175,6 +175,100 @@ body {
   font-weight: 700;
 }
 
+/* Placeholder cat states until the clips exist (week 3). */
+.cat-play-dance .cat-placeholder {
+  animation: cat-dance 0.5s ease-in-out infinite alternate;
+}
+
+.cat-play-sad .cat-placeholder {
+  filter: grayscale(0.8) brightness(0.7);
+}
+
+@keyframes cat-dance {
+  from {
+    transform: rotate(-8deg) translateY(0);
+  }
+  to {
+    transform: rotate(8deg) translateY(-24px);
+  }
+}
+
+.round-answered span.round-winner {
+  outline: 6px solid #fde047;
+}
+
+.round-comeback {
+  display: block;
+  font-size: 20px;
+}
+
+.round-result-winner {
+  font-size: 44px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+/* Placeholder leaderboard layout; final styling comes in week 3. */
+.leaderboard {
+  position: absolute;
+  top: 240px;
+  left: 48px;
+  right: 160px;
+  z-index: 1;
+  padding: 32px;
+  border-radius: 40px;
+  background: rgb(15 23 42 / 92%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 36px;
+}
+
+.leaderboard-title {
+  font-size: 52px;
+  font-weight: 900;
+}
+
+.leaderboard-subtitle {
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.leaderboard-teams,
+.leaderboard-players {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.leaderboard-teams li,
+.leaderboard-players li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.leaderboard-teams li {
+  border-left: 12px solid;
+}
+
+.leaderboard-teams b,
+.leaderboard-players b {
+  margin-left: auto;
+}
+
+.leaderboard-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
 .toasts {
   position: absolute;
   top: 1100px;
