@@ -35,8 +35,6 @@ export interface StageView {
   header: {
     /** The current or last round of the session; null before the first round. */
     roundNumber: number | null;
-    /** The session is open for joining before its first round. */
-    lobby: boolean;
   };
   contentZone: ContentZone;
   catTiles: CatTileView[];
@@ -126,7 +124,6 @@ export function createStagePresenter(toastConfig: StageConfig['toasts']) {
     return {
       header: {
         roundNumber: snapshot?.session.roundNumber || null,
-        lobby: snapshot?.session.state === 'lobby',
       },
       contentZone: contentZone(snapshot, now),
       catTiles: snapshot ? catTiles(snapshot) : [],

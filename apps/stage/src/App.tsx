@@ -5,20 +5,23 @@ import {
   type LiveEvent,
   type RoundView,
   type SessionResultView,
+  type StageRect,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { catName } from './cats';
+import { stageConfig } from './config';
+import { readDevFlags } from './dev-flags';
 import type { CatTileView, ContentZone, SessionZone } from './presenter';
 import { presenter, useStage } from './store';
 
-const STAGE_WIDTH = 1080;
-const STAGE_HEIGHT = 1920;
-const showDebug = new URLSearchParams(location.search).has('debug');
+const { layout } = stageConfig;
+const devFlags = readDevFlags(location.search);
 
-/** Scales the fixed 1080×1920 stage to fit the window (LIVE Studio uses exactly 1080×1920). */
+/** Scales the fixed stage (1080×1920) to fit the window (LIVE Studio uses exactly 1080×1920). */
 function useStageScale(): number {
-  const compute = () => Math.min(innerWidth / STAGE_WIDTH, innerHeight / STAGE_HEIGHT);
+  const compute = () =>
+    Math.min(innerWidth / layout.stage.width, innerHeight / layout.stage.height);
   const [scale, setScale] = useState(compute);
   useEffect(() => {
     const onResize = () => setScale(compute());
@@ -28,16 +31,61 @@ function useStageScale(): number {
   return scale;
 }
 
+function rectStyle({ x, y, width, height }: StageRect): CSSProperties {
+  return { left: x, top: y, width, height };
+}
+
+/** One fixed zone of the layout; its content never spills outside it. */
+function Zone({ name, rect, children }: { name: string; rect: StageRect; children: ReactNode }) {
+  return (
+    <section className={`zone zone-${name}`} style={rectStyle(rect)}>
+      {children}
+    </section>
+  );
+}
+
+/** `?guides=1`: the parts of the stage TikTok's interface covers, and every zone's outline. */
+function Guides() {
+  const { stage, safeArea, zones } = layout;
+  const covered: StageRect[] = [
+    { x: 0, y: 0, width: stage.width, height: safeArea.top },
+    { x: 0, y: stage.height - safeArea.bottom, width: stage.width, height: safeArea.bottom },
+    { x: 0, y: safeArea.top, width: safeArea.left, height: stage.height - safeArea.top - safeArea.bottom },
+    {
+      x: stage.width - safeArea.right,
+      y: safeArea.top,
+      width: safeArea.right,
+      height: stage.height - safeArea.top - safeArea.bottom,
+    },
+  ];
+  return (
+    <div className="guides">
+      {covered.map((rect, i) => (
+        <div key={i} className="guide-covered" style={rectStyle(rect)} />
+      ))}
+      {Object.entries(zones).map(([name, rect]) => (
+        <div key={name} className="guide-zone" style={rectStyle(rect)}>
+          <span>{name}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CatTile({ tile: { cat, members, play } }: { tile: CatTileView }) {
   return (
     <div className={`cat-tile cat-play-${play}`} style={{ borderColor: cat.color }}>
-      {/* Placeholder until the cat clips exist (week 3). */}
-      <div className="cat-placeholder" style={{ background: cat.color }}>
-        <span>{cat.id}</span>
+      {/* The clip square; a placeholder circle until the cat clips arrive. */}
+      <div className="cat-clip">
+        <div className="cat-placeholder" style={{ background: cat.color }}>
+          <span>{cat.id}</span>
+        </div>
       </div>
-      <div className="cat-name">{cat.name}</div>
-      <div className="cat-level">{vi.catLevel(cat.level)}</div>
-      <div className="cat-members">{vi.members(members)}</div>
+      <div className="cat-details">
+        <div className="cat-name">{cat.name}</div>
+        <div className="cat-level">{vi.catLevel(cat.level)}</div>
+        <div className="cat-members">{vi.members(members)}</div>
+      </div>
     </div>
   );
 }
@@ -62,12 +110,9 @@ function RoundPanel({
 
   return (
     <section className="round-panel">
-      <div className="round-head">
-        <span className="round-title">{vi.round.title(round.number)}</span>
-        {!result && (
-          <span className="round-countdown">{paused ? vi.session.paused : secondsLeft}</span>
-        )}
-      </div>
+      {!result && (
+        <span className="round-countdown">{paused ? vi.session.paused : secondsLeft}</span>
+      )}
       <div className={`round-prompt${round.choices ? '' : ' fill-in'}`}>{round.prompt}</div>
       {round.choices && (
         <ol className="round-choices">
@@ -229,6 +274,9 @@ function SessionContent({
     case 'summary':
       return <SummaryPanel result={zone.result} cats={cats} />;
     case 'joining':
+      return (
+        <section className="joining">{zone.lobby ? vi.session.lobby : vi.joinHint}</section>
+      );
     case 'blank':
       return null;
   }
@@ -247,36 +295,51 @@ export function App() {
   const { presenter: state, now, socket } = useStage();
   const view = presenter.present(state, now);
   const cats = view.catTiles.map((tile) => tile.cat);
+  const { stage, zones, catTileGap, background } = layout;
 
   return (
     <div
       className="stage"
-      style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT, transform: `scale(${scale})` }}
+      style={{
+        width: stage.width,
+        height: stage.height,
+        transform: `scale(${scale})`,
+        background: devFlags.transparent
+          ? 'transparent'
+          : `linear-gradient(${background.angle}deg, ${background.from}, ${background.to})`,
+      }}
     >
-      <header className="stage-header">
-        <div className="join-hint">{view.header.lobby ? vi.session.lobby : vi.joinHint}</div>
+      <Zone name="header" rect={zones.header}>
+        <div className="game-name">{vi.gameName}</div>
+        {view.header.roundNumber !== null && (
+          <div className="round-counter">{vi.round.title(view.header.roundNumber)}</div>
+        )}
         <div className="ai-label">{vi.aiLabel}</div>
-      </header>
+      </Zone>
 
-      {view.catTiles.length > 0 && (
-        <section className="cat-grid">
-          {view.catTiles.map((tile) => (
-            <CatTile key={tile.cat.id} tile={tile} />
-          ))}
-        </section>
-      )}
+      <Zone name="content" rect={zones.content}>
+        <Content zone={view.contentZone} cats={cats} />
+      </Zone>
 
-      <Content zone={view.contentZone} cats={cats} />
-
-      <section className="toasts">
+      <Zone name="toast-strip" rect={zones.toastStrip}>
         {view.toasts.visible.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>
             {t.text}
           </div>
         ))}
-      </section>
+      </Zone>
 
-      {showDebug && (
+      <Zone name="cat-grid" rect={zones.catGrid}>
+        <div className="cat-grid" style={{ gap: catTileGap }}>
+          {view.catTiles.map((tile) => (
+            <CatTile key={tile.cat.id} tile={tile} />
+          ))}
+        </div>
+      </Zone>
+
+      {devFlags.guides && <Guides />}
+
+      {devFlags.debug && (
         <aside className="debug">
           <div>
             socket: {socket} · bridge: {view.debug.bridge?.mode}/{view.debug.bridge?.status} ·
