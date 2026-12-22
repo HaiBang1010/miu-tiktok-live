@@ -4,6 +4,11 @@ import type { ConnectionStatus, LiveEvent } from './live-events.js';
 export type CatId = 1 | 2 | 3 | 4;
 export const CAT_IDS: readonly CatId[] = [1, 2, 3, 4];
 
+/** One value per team: `fn` called with each cat id. `byTeam(() => 0)` is a zero per team. */
+export function byTeam<T>(fn: (catId: CatId) => T): Record<CatId, T> {
+  return Object.fromEntries(CAT_IDS.map((catId) => [catId, fn(catId)])) as Record<CatId, T>;
+}
+
 export type BridgeMode = 'mock' | 'tiktok';
 
 export interface CatView {

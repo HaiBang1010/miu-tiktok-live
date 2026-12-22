@@ -25,7 +25,7 @@ const cats: CatConfig[] = [
 ];
 
 const game = {
-  teams: { maxSwitchesPerSession: 1, activeMemberWindowSeconds: 180 },
+  teams: { maxSwitchesPerSession: 1, activeTeamMemberWindowSeconds: 180 },
   round: {
     answeringSeconds: 20,
     revealSeconds: 4,
@@ -34,6 +34,7 @@ const game = {
     // Most tests drive rounds by hand; the host-control tests turn this on.
     autoAdvance: false,
     fillInMaxGuesses: 3,
+    fillInTypoMinLength: 6,
   },
   session: { checkpointIntervalRounds: 3, summarySeconds: 20 },
   questions: { repeatWindowDays: 7 },
@@ -878,7 +879,7 @@ describe('GameEngine round result', () => {
     return { ...ctx, answer, closed };
   }
 
-  it('lets a small team beat a big team: round score is points over √active members', () => {
+  it('lets a small team beat a big team: round score is points over √active team members', () => {
     const big = Object.fromEntries(
       Array.from({ length: 9 }, (_, i) => [`big${i + 1}`, 1 as const]),
     );
@@ -1050,8 +1051,8 @@ describe('GameEngine round result', () => {
     engine.command({ type: 'nextRound' });
 
     engine.handle(chat('a', 'B')); // correct: counts a as active
-    engine.handle(chat('c', 'A')); // wrong answer from an inactive member
-    engine.handle(chat('d', 'C')); // wrong answer from an inactive member
+    engine.handle(chat('c', 'A')); // wrong answer from an inactive team member
+    engine.handle(chat('d', 'C')); // wrong answer from an inactive team member
     vi.advanceTimersByTime(20_000);
 
     // Active: a (answered correctly) and b (chatted) → 15 / √2.
@@ -1454,13 +1455,13 @@ describe('GameEngine progression', () => {
 
     // Team 1 scored 15 and won the session: 15 × 1.2 = 18 EXP, past level 2.
     expect(ctx.store.cats()).toEqual([
-      { id: 1, name: 'Cat 1', xp: 18, level: 2 },
-      { id: 2, name: 'Cat 2', xp: 0, level: 1 },
-      { id: 3, name: 'Cat 3', xp: 0, level: 1 },
-      { id: 4, name: 'Cat 4', xp: 0, level: 1 },
+      { id: 1, name: 'Cat 1', exp: 18, level: 2 },
+      { id: 2, name: 'Cat 2', exp: 0, level: 1 },
+      { id: 3, name: 'Cat 3', exp: 0, level: 1 },
+      { id: 4, name: 'Cat 4', exp: 0, level: 1 },
     ]);
-    expect(ctx.store.player('u1')).toMatchObject({ nickname: 'Lan', xpTotal: 15, xpWeek: 15, xpWeekKey: thisWeek });
-    expect(ctx.store.player('u2')).toMatchObject({ nickname: 'Minh', xpTotal: 0, xpWeek: 0 });
+    expect(ctx.store.player('u1')).toMatchObject({ nickname: 'Lan', expTotal: 15, expWeek: 15, expWeekKey: thisWeek });
+    expect(ctx.store.player('u2')).toMatchObject({ nickname: 'Minh', expTotal: 0, expWeek: 0 });
   });
 
   it('shows the level-up on the overlay and the levels in the snapshot', () => {
@@ -1492,9 +1493,9 @@ describe('GameEngine progression', () => {
     expect(later.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
     playOneRoundAndEnd(later);
 
-    expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', xp: 36, level: 3 });
+    expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', exp: 36, level: 3 });
     expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3 }]);
-    expect(later.store.player('u1')).toMatchObject({ xpTotal: 30, xpWeek: 30 });
+    expect(later.store.player('u1')).toMatchObject({ expTotal: 30, expWeek: 30 });
   });
 
   it('writes the session, its rounds, answers and memberships at End', () => {
@@ -1568,7 +1569,7 @@ describe('GameEngine progression', () => {
 
     expect(ctx.store.sessionHistory(1)?.winnerCatIds).toEqual([1, 2]);
     // Both winners get the bonus: 28 × 1.2 = 33.6 → 34.
-    expect(ctx.store.cats().map((c) => c.xp)).toEqual([34, 34, 0, 0]);
+    expect(ctx.store.cats().map((c) => c.exp)).toEqual([34, 34, 0, 0]);
   });
 
   it('marks a round discarded by End and gives it no answers, points or EXP', () => {
@@ -1587,8 +1588,8 @@ describe('GameEngine progression', () => {
     const session = ctx.store.sessionHistory(2);
     expect(session?.rounds).toMatchObject([{ number: 1, discarded: true, answers: [] }]);
     expect(session?.winnerCatIds).toEqual([]);
-    expect(ctx.store.cats().map((c) => c.xp)).toEqual([18, 0, 0, 0]);
-    expect(ctx.store.player('u2')).toMatchObject({ xpTotal: 0 });
+    expect(ctx.store.cats().map((c) => c.exp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u2')).toMatchObject({ expTotal: 0 });
   });
 
   it('knows players by user id across sessions, updating nickname and last seen', () => {
@@ -1612,9 +1613,9 @@ describe('GameEngine progression', () => {
     expect(first.store.player('u1')).toEqual({
       userId: 'u1',
       nickname: 'Lan Anh',
-      xpTotal: 30,
-      xpWeek: 30,
-      xpWeekKey: thisWeek,
+      expTotal: 30,
+      expWeek: 30,
+      expWeekKey: thisWeek,
       firstSeen: START,
       lastSeen: second,
     });
@@ -1626,11 +1627,11 @@ describe('GameEngine progression', () => {
     const ctx = setup(onlyQuestionOne);
     playOneRoundAndEnd(ctx);
     expect(ctx.store.sessionHistory(1)?.endedAt).toBe(Date.UTC(2026, 11, 27, 17, 0, 15));
-    expect(ctx.store.player('u1')).toMatchObject({ xpTotal: 15, xpWeek: 15, xpWeekKey: thisWeek });
+    expect(ctx.store.player('u1')).toMatchObject({ expTotal: 15, expWeek: 15, expWeekKey: thisWeek });
     vi.advanceTimersByTime(20_000);
 
     playOneRoundAndEnd(ctx);
-    expect(ctx.store.player('u1')).toMatchObject({ xpTotal: 30, xpWeek: 15, xpWeekKey: '2026-12-28' });
+    expect(ctx.store.player('u1')).toMatchObject({ expTotal: 30, expWeek: 15, expWeekKey: '2026-12-28' });
   });
 
   it('never lets gifts or likes change a score or EXP', () => {
@@ -1666,8 +1667,8 @@ describe('GameEngine progression', () => {
       [3, 0],
       [4, 0],
     ]);
-    expect(ctx.store.cats().map((c) => c.xp)).toEqual([18, 0, 0, 0]);
-    expect(ctx.store.player('u2')).toMatchObject({ xpTotal: 0, xpWeek: 0 });
+    expect(ctx.store.cats().map((c) => c.exp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u2')).toMatchObject({ expTotal: 0, expWeek: 0 });
   });
 });
 
@@ -1857,9 +1858,9 @@ describe('GameEngine crash safety', () => {
     ]);
     expect(session?.endedAt).not.toBeNull();
     // Team 1: 45 + 15 = 60, × 1.2 as session winner. Team 2: 39.
-    expect(after.store.cats().map((c) => c.xp)).toEqual([72, 39, 0, 0]);
-    expect(after.store.player('u1')).toMatchObject({ xpTotal: 60 });
-    expect(after.store.player('u2')).toMatchObject({ xpTotal: 39 });
+    expect(after.store.cats().map((c) => c.exp)).toEqual([72, 39, 0, 0]);
+    expect(after.store.player('u1')).toMatchObject({ expTotal: 60 });
+    expect(after.store.player('u2')).toMatchObject({ expTotal: 39 });
   });
 
   it('End after a restart saves EXP from the last checkpoint and discards the rounds after it', () => {
@@ -1886,9 +1887,9 @@ describe('GameEngine crash safety', () => {
     expect(after.events.reduce(applyStageEvent, initial)).toEqual(after.engine.snapshot());
 
     // 45 × 1.2 = 54 for the session winner; 39 for team 2.
-    expect(store.cats().map((c) => c.xp)).toEqual([54, 39, 0, 0]);
-    expect(store.player('u1')).toMatchObject({ xpTotal: 45, xpWeek: 45, xpWeekKey: '2026-12-21' });
-    expect(store.player('u2')).toMatchObject({ xpTotal: 39 });
+    expect(store.cats().map((c) => c.exp)).toEqual([54, 39, 0, 0]);
+    expect(store.player('u1')).toMatchObject({ expTotal: 45, expWeek: 45, expWeekKey: '2026-12-21' });
+    expect(store.player('u2')).toMatchObject({ expTotal: 39 });
     const session = store.sessionHistory(1);
     expect(session?.endedAt).toBe(START + 4 * 30_000 + 60_000);
     expect(session?.winnerCatIds).toEqual([1]);
@@ -2012,7 +2013,7 @@ describe('GameEngine full session (week 2 acceptance)', () => {
   it('plays a full ten-round session from Start to End and stores cat EXP, levels and player EXP', () => {
     const ctx = setup(bank, {}, {
       round: { autoAdvance: true },
-      teams: { activeMemberWindowSeconds: 3600 },
+      teams: { activeTeamMemberWindowSeconds: 3600 },
       progression: { levelBase: 20 },
     });
     const { engine, chat, ofType } = ctx;
@@ -2158,11 +2159,11 @@ describe('GameEngine full session (week 2 acceptance)', () => {
     expect(result?.rounds).toBe(10);
 
     // Cat EXP: team 1 89 × 1.2 = 106.8 → 107 (level 3), 67 and 69.71 → 70 (level 2), 48 (level 1).
-    expect(ctx.store.cats().map(({ id, xp, level }) => ({ id, xp, level }))).toEqual([
-      { id: 1, xp: 107, level: 3 },
-      { id: 2, xp: 67, level: 2 },
-      { id: 3, xp: 70, level: 2 },
-      { id: 4, xp: 48, level: 1 },
+    expect(ctx.store.cats().map(({ id, exp, level }) => ({ id, exp, level }))).toEqual([
+      { id: 1, exp: 107, level: 3 },
+      { id: 2, exp: 67, level: 2 },
+      { id: 3, exp: 70, level: 2 },
+      { id: 4, exp: 48, level: 1 },
     ]);
     expect(ofType('cat.levelup')).toEqual([
       { type: 'cat.levelup', catId: 1, level: 3 },
@@ -2172,10 +2173,10 @@ describe('GameEngine full session (week 2 acceptance)', () => {
 
     // Player EXP: the points each player earned in the session.
     const playerExp = Object.fromEntries(
-      ['a1', 'a2', 'a3', 'a4', 'b1', 'c1', 'c2'].map((id) => [id, ctx.store.player(id)?.xpTotal]),
+      ['a1', 'a2', 'a3', 'a4', 'b1', 'c1', 'c2'].map((id) => [id, ctx.store.player(id)?.expTotal]),
     );
     expect(playerExp).toEqual({ a1: 71, a2: 52, a3: 22, a4: 33, b1: 67, c1: 67, c2: 52 });
-    expect(ctx.store.player('c1')).toMatchObject({ xpWeek: 67, xpWeekKey: '2026-12-21' });
+    expect(ctx.store.player('c1')).toMatchObject({ expWeek: 67, expWeekKey: '2026-12-21' });
     expect(ctx.store.player('x1')).toBeUndefined();
 
     const history = ctx.store.sessionHistory(1);

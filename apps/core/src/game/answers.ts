@@ -1,4 +1,4 @@
-import type { ChoiceLetter } from '@miu/shared';
+import { CHOICE_LETTERS, type ChoiceLetter } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { parseTeamCommand } from './teams.js';
 
@@ -8,9 +8,7 @@ import { parseTeamCommand } from './teams.js';
  */
 export function parseChoiceAnswer(text: string): ChoiceLetter | null {
   const trimmed = text.trim().toUpperCase();
-  return trimmed === 'A' || trimmed === 'B' || trimmed === 'C' || trimmed === 'D'
-    ? trimmed
-    : null;
+  return CHOICE_LETTERS.find((letter) => letter === trimmed) ?? null;
 }
 
 /**
@@ -26,9 +24,6 @@ export function normalizeAnswer(text: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
-
-/** Expected answers at least this long (after normalisation) tolerate one typo. */
-const TYPO_MIN_LENGTH = 6;
 
 /** Edit distance (insertions, deletions, substitutions) between two strings, by code point. */
 export function levenshtein(a: string, b: string): number {
@@ -56,15 +51,20 @@ export interface FillInExpectation {
 
 /**
  * A guess is right when, after normalisation, it equals the answer or an alias,
- * or is one edit away from one that is at least 6 characters long.
+ * or is one edit away from one that is at least `typoMinLength` characters long
+ * (`round.fillInTypoMinLength`).
  */
-export function judgeFillIn(guess: string, expected: FillInExpectation): boolean {
+export function judgeFillIn(
+  guess: string,
+  expected: FillInExpectation,
+  typoMinLength: number,
+): boolean {
   const normalized = normalizeAnswer(guess);
   if (normalized === '') return false;
   return [expected.answer, ...expected.aliases].some((candidate) => {
     const target = normalizeAnswer(candidate);
     if (normalized === target) return true;
-    return Array.from(target).length >= TYPO_MIN_LENGTH && levenshtein(normalized, target) <= 1;
+    return Array.from(target).length >= typoMinLength && levenshtein(normalized, target) <= 1;
   });
 }
 

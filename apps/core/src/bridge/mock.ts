@@ -1,10 +1,9 @@
-import type { LiveEvent } from '@miu/shared';
+import { CHOICE_LETTERS, type LiveEvent } from '@miu/shared';
 import type { LiveBridge } from './types.js';
 
 const MAX_JOIN_DELAY_MS = 3000;
 /** Share of simulated viewers who answer a question right. */
 const CORRECT_SHARE = 0.6;
-const CHOICE_LETTERS = ['A', 'B', 'C', 'D'] as const;
 /** What a simulated viewer comments on a fill-in question when guessing wrong. */
 const WRONG_GUESS = 'not sure';
 

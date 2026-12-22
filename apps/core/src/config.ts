@@ -21,7 +21,7 @@ const gameConfigSchema = z.object({
   teams: z.object({
     maxSwitchesPerSession: z.number().int().nonnegative(),
     /** A team member counts as active if they commented within this window. */
-    activeMemberWindowSeconds: z.number().positive().default(180),
+    activeTeamMemberWindowSeconds: z.number().positive().default(180),
   }),
   round: z.object({
     /** Length of the answer window (the `answering` state). */
@@ -36,6 +36,8 @@ const gameConfigSchema = z.object({
     autoAdvance: z.boolean(),
     /** Guesses a team member gets on a fill-in question. */
     fillInMaxGuesses: z.number().int().positive().default(3),
+    /** Fill-in answers at least this long (after normalisation) tolerate one typo. */
+    fillInTypoMinLength: z.number().int().positive().default(6),
   }),
   session: z
     .object({

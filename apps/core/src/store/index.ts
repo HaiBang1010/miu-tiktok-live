@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import { CAT_IDS, type CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -23,7 +23,7 @@ export interface RoundRecord {
 /** A cat's lasting progress. */
 export interface CatProgress {
   id: CatId;
-  xp: number;
+  exp: number;
   level: number;
 }
 
@@ -137,9 +137,9 @@ export interface StoredCat extends CatProgress {
 export interface StoredPlayer {
   userId: string;
   nickname: string;
-  xpTotal: number;
-  xpWeek: number;
-  xpWeekKey: string | null;
+  expTotal: number;
+  expWeek: number;
+  expWeekKey: string | null;
   firstSeen: number;
   lastSeen: number;
 }
@@ -189,9 +189,7 @@ type QuestionRow = typeof schema.questions.$inferSelect;
 
 /** Reads a stored `team_scores` value; a team missing from it scored 0. */
 function toTeamScores(stored: Record<string, number>): Record<CatId, number> {
-  const scores: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  for (const catId of CAT_IDS) scores[catId] = stored[String(catId)] ?? 0;
-  return scores;
+  return byTeam((catId) => stored[String(catId)] ?? 0);
 }
 
 function toAnswerRecord(a: typeof schema.answers.$inferSelect): AnswerRecord {
@@ -357,17 +355,17 @@ export function openStore(path: string): Store {
     }
 
     for (const cat of ending.cats) {
-      tx.update(cats).set({ xp: cat.xp, level: cat.level }).where(eq(cats.id, cat.id)).run();
+      tx.update(cats).set({ exp: cat.exp, level: cat.level }).where(eq(cats.id, cat.id)).run();
     }
 
     for (const { userId, gain } of ending.playerExp) {
       const row = tx.select().from(players).where(eq(players.userId, userId)).get();
       if (!row) throw new Error(`player ${userId} gained EXP without being recorded`);
       // A player without a week yet ('' sorts before every week) starts one with this session.
-      const current = { total: row.xpTotal, week: row.xpWeek, weekKey: row.xpWeekKey ?? '' };
+      const current = { total: row.expTotal, week: row.expWeek, weekKey: row.expWeekKey ?? '' };
       const next = addPlayerExp(current, gain, ending.weekKey);
       tx.update(players)
-        .set({ xpTotal: next.total, xpWeek: next.week, xpWeekKey: next.weekKey })
+        .set({ expTotal: next.total, expWeek: next.week, expWeekKey: next.weekKey })
         .where(eq(players.userId, userId))
         .run();
     }
@@ -390,7 +388,7 @@ export function openStore(path: string): Store {
           )
           .orderBy(asc(cats.id))
           .all();
-        return rows.map((r) => ({ id: r.id as CatId, xp: r.xp, level: r.level }));
+        return rows.map((r) => ({ id: r.id as CatId, exp: r.exp, level: r.level }));
       });
     },
 
@@ -509,7 +507,7 @@ export function openStore(path: string): Store {
 
     cats() {
       return db
-        .select({ id: cats.id, name: cats.name, xp: cats.xp, level: cats.level })
+        .select({ id: cats.id, name: cats.name, exp: cats.exp, level: cats.level })
         .from(cats)
         .orderBy(asc(cats.id))
         .all()
@@ -521,9 +519,9 @@ export function openStore(path: string): Store {
         .select({
           userId: players.userId,
           nickname: players.nickname,
-          xpTotal: players.xpTotal,
-          xpWeek: players.xpWeek,
-          xpWeekKey: players.xpWeekKey,
+          expTotal: players.expTotal,
+          expWeek: players.expWeek,
+          expWeekKey: players.expWeekKey,
           firstSeen: players.firstSeen,
           lastSeen: players.lastSeen,
         })
