@@ -149,6 +149,18 @@ export type StageEvent =
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.
    */
   | { type: 'team.reminder'; nicknames: string[]; others: number }
+  /**
+   * The `!diem` card for one team member: session points and rank within their
+   * team (tied players share a rank). `nickname` is sanitized. Transient: not in the snapshot.
+   */
+  | {
+      type: 'player.score';
+      userId: string;
+      nickname: string;
+      catId: CatId;
+      points: number;
+      rank: number;
+    }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

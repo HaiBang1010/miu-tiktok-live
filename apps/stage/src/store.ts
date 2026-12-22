@@ -62,6 +62,12 @@ export const useStage = create<StageState>((set, get) => {
         case 'team.reminder':
           pushToast('info', vi.teamReminder(event.nicknames, event.others));
           break;
+        case 'player.score': {
+          const cat = get().snapshot?.cats.find((c) => c.id === event.catId);
+          const name = cat?.name ?? String(event.catId);
+          pushToast('info', vi.scoreCard(event.nickname, name, event.points, event.rank));
+          break;
+        }
         case 'debug.event':
           set((s) => ({ debug: [event.event, ...s.debug].slice(0, MAX_DEBUG) }));
           break;

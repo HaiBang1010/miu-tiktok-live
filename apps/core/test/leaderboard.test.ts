@@ -1,6 +1,6 @@
 import type { PlayerResultView } from '@miu/shared';
 import { describe, expect, it } from 'vitest';
-import { rankTeams, topPlayers } from '../src/game/leaderboard.js';
+import { rankInTeam, rankTeams, topPlayers } from '../src/game/leaderboard.js';
 
 describe('rankTeams', () => {
   it('orders teams by session score, then rounds won, then cat id', () => {
@@ -38,5 +38,20 @@ describe('topPlayers', () => {
 
   it('leaves out players without points', () => {
     expect(topPlayers([player('a', 0), player('b', 10)], 5).map((p) => p.userId)).toEqual(['b']);
+  });
+});
+
+describe('rankInTeam', () => {
+  it('is 1 plus the number of teammates with more session points', () => {
+    expect(rankInTeam(45, [60, 45, 30, 90])).toBe(3);
+  });
+
+  it('gives tied players the same rank', () => {
+    expect(rankInTeam(20, [20, 10])).toBe(1);
+    expect(rankInTeam(10, [20, 20])).toBe(3);
+  });
+
+  it('ranks a player without points after every teammate who scored', () => {
+    expect(rankInTeam(0, [15, 0, 0])).toBe(2);
   });
 });

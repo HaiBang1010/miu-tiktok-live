@@ -49,6 +49,9 @@ export const vi = {
     others > 0
       ? `${names.join(', ')} và ${others} bạn khác: comment 1–4 để vào đội nhé`
       : `${names.join(', ')}: comment 1–4 để vào đội nhé`,
+  /** The `!diem` card: e.g. "Lan · Đội Miu Cam · 45 điểm · hạng 3". */
+  scoreCard: (nickname: string, catName: string, points: number, rank: number) =>
+    `${nickname} · Đội ${catName} · ${points} điểm · hạng ${rank}`,
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,

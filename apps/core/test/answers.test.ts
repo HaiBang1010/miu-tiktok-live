@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isFillInGuess,
   isNumberAnswer,
+  isScoreCommand,
   judgeFillIn,
   levenshtein,
   normalizeAnswer,
@@ -117,5 +118,18 @@ describe('isFillInGuess', () => {
   const neverGuesses = ['1', '2', ' 3 ', '4', '!diem', ' !DIEM ', '!thucdon', '!ThucDon'];
   it.each([...neverGuesses, '', '   ', '😂😂', '?!'])('%j is never a guess', (text) => {
     expect(isFillInGuess(text)).toBe(false);
+  });
+});
+
+describe('isScoreCommand', () => {
+  it('matches !diem in any case with surrounding spaces', () => {
+    expect(isScoreCommand('!diem')).toBe(true);
+    expect(isScoreCommand('  !DIEM ')).toBe(true);
+  });
+
+  it('rejects anything else', () => {
+    expect(isScoreCommand('diem')).toBe(false);
+    expect(isScoreCommand('!diem đi')).toBe(false);
+    expect(isScoreCommand('!thucdon')).toBe(false);
   });
 });
