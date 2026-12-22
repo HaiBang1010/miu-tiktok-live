@@ -1,9 +1,10 @@
 import { checkClips } from '../check.js';
-import { readCatManifest, ROOT_DIR } from '../manifest.js';
+import { readCatManifest } from '@miu/shared/config-files';
+import { ROOT_DIR } from '../root-dir.js';
 
 /** `pnpm studio:check`: confirms every clip in config/cats.json exists at 720×720 and 30fps. */
 try {
-  const report = await checkClips({ cats: readCatManifest(), rootDir: ROOT_DIR });
+  const report = await checkClips({ cats: readCatManifest(ROOT_DIR), rootDir: ROOT_DIR });
   for (const failure of report.failures) {
     console.error(`  ✗ ${failure.path}: ${failure.problem} (${failure.detail})`);
   }

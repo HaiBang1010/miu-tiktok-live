@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
 
 const px = z.number().int().nonnegative();
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'expected a #rrggbb colour');
@@ -114,9 +115,5 @@ export type StageLayout = StageConfig['layout'];
 
 /** Validates the overlay config; throws a readable error naming every invalid key. */
 export function parseStageConfig(input: unknown, source = 'stage.json'): StageConfig {
-  const parsed = stageConfigSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  return parseConfig(stageConfigSchema, input, source);
 }

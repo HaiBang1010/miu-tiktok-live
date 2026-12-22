@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  parseCatsConfig,
-  parseGameConfig,
-  readAudioConfig,
-  readCatsConfig,
-  readGameConfig,
-} from '../src/config.js';
+import { loadConfig, parseGameConfig, readGameConfig } from '../src/config.js';
 
 /** The week 1 rule keys, with the answer window already named after the `answering` state. */
 const minimal = {
@@ -101,56 +95,11 @@ describe('game config', () => {
   });
 });
 
-describe('cat manifest', () => {
-  const cat = (id: number) => ({
-    id,
-    name: `Cat ${id}`,
-    color: '#123456',
-    outfits: [{ id: 'default', tier: 0 }],
-    states: ['idle', 'dance', 'sad'],
-    levelup: `assets/cats/${id}/levelup.webm`,
-  });
-  const manifest = { cats: [cat(1), cat(2), cat(3), cat(4)] };
-
-  it('loads the shipped config/cats.json in the design doc shape', () => {
-    const cats = readCatsConfig();
-    expect(cats.map((c) => c.id)).toEqual([1, 2, 3, 4]);
-    for (const c of cats) {
-      expect(c.outfits).toEqual([{ id: 'default', tier: 0 }]);
-      expect(c.states).toEqual(['idle', 'dance', 'sad']);
-      expect(c.levelup).toBe(`assets/cats/${c.id}/levelup.webm`);
-    }
-  });
-
-  it('accepts a valid manifest', () => {
-    expect(parseCatsConfig(manifest)).toHaveLength(4);
-  });
-
-  it.each([
-    ['a cat without outfits', { ...cat(1), outfits: [] }, 'outfits'],
-    ['a cat without the default outfit', { ...cat(1), outfits: [{ id: 'hoodie', tier: 1 }] }, 'default'],
-    ['a default outfit above tier 0', { ...cat(1), outfits: [{ id: 'default', tier: 1 }] }, 'default'],
-    ['an outfit id that is not a folder-safe slug', { ...cat(1), outfits: [{ id: 'default', tier: 0 }, { id: 'Áo hoodie', tier: 1 }] }, 'outfits'],
-    ['a duplicated outfit', { ...cat(1), outfits: [{ id: 'default', tier: 0 }, { id: 'default', tier: 0 }] }, 'outfits'],
-    ['an unknown state', { ...cat(1), states: ['idle', 'fly'] }, 'states'],
-    ['a duplicated state', { ...cat(1), states: ['idle', 'idle'] }, 'states'],
-    ['a cat without the idle state', { ...cat(1), states: ['dance', 'sad'] }, 'idle'],
-    ['a level-up clip off the clip path convention', { ...cat(1), levelup: 'clips/levelup.webm' }, 'levelup'],
-    ['a bad team colour', { ...cat(1), color: 'orange' }, 'color'],
-  ])('rejects %s with an error naming the problem', (_case, broken, key) => {
-    expect(() => parseCatsConfig({ cats: [broken, cat(2), cat(3), cat(4)] }, 'cats.json')).toThrow(
-      new RegExp(`Invalid config cats\\.json[\\s\\S]*${key}`),
-    );
-  });
-
-  it('rejects a manifest without exactly four distinct cats', () => {
-    expect(() => parseCatsConfig({ cats: [cat(1), cat(2), cat(3)] })).toThrow(/Invalid config/);
-    expect(() => parseCatsConfig({ cats: [cat(1), cat(2), cat(3), cat(3)] })).toThrow(/unique/);
-  });
-});
-
-describe('audio config in core', () => {
-  it('reads the audio defaults the engine starts with from config/audio.json', () => {
-    expect(readAudioConfig().defaults).toEqual({ musicOn: true, masterVolume: 1 });
+describe('app config', () => {
+  it('loads every config file core needs, the cat manifest and audio defaults included', () => {
+    const config = loadConfig();
+    expect(config.cats.map((c) => c.id)).toEqual([1, 2, 3, 4]);
+    expect(config.audio.defaults).toEqual({ musicOn: true, masterVolume: 1 });
+    expect(config.bannedWords).toBeInstanceOf(Array);
   });
 });

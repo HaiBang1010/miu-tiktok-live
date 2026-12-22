@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
 import type { CatId } from './stage-events.js';
 
 /**
@@ -68,7 +69,7 @@ const catEntrySchema = z
   });
 export type CatManifestEntry = z.infer<typeof catEntrySchema>;
 
-export const catManifestSchema = z.object({
+const catManifestSchema = z.object({
   cats: z
     .array(catEntrySchema)
     .length(4)
@@ -78,11 +79,7 @@ export type CatManifest = z.infer<typeof catManifestSchema>;
 
 /** Validates the cat manifest; throws a readable error naming every invalid key. */
 export function parseCatManifest(input: unknown, source = 'cats.json'): CatManifest {
-  const parsed = catManifestSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  return parseConfig(catManifestSchema, input, source);
 }
 
 /** One clip the manifest expects to exist. */

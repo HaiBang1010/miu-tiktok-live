@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { catManifestSchema, parseAudioConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
+import { parseConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
+import { readAudioConfig, readCatManifest, readConfigFile } from '@miu/shared/config-files';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
-export const CONFIG_DIR = join(ROOT_DIR, 'config');
 
 const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
@@ -91,51 +90,16 @@ export interface AppConfig {
   bannedWords: string[];
 }
 
-function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown, source: string): T {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
-}
-
-/** Reads a config file as JSON, not yet validated. */
-function readRawJson(path: string): unknown {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    throw new Error(`Invalid config ${path}: ${(error as Error).message}`, { cause: error });
-  }
-}
-
-function readJson<T>(file: string, schema: z.ZodType<T>): T {
-  const path = join(CONFIG_DIR, file);
-  return parseOrThrow(schema, readRawJson(path), path);
-}
-
 /** Validates game rules; throws a readable error naming every invalid key. */
 export function parseGameConfig(input: unknown, source = 'game.json'): GameConfig {
-  return parseOrThrow(gameConfigSchema, input, source);
+  return parseConfig(gameConfigSchema, input, source);
 }
 
 export function readGameConfig(): GameConfig {
-  return readJson('game.json', gameConfigSchema);
+  return readConfigFile(ROOT_DIR, 'game.json', parseGameConfig);
 }
 
-/** Validates the cat manifest; throws a readable error naming every invalid key. */
-export function parseCatsConfig(input: unknown, source = 'cats.json'): CatManifestEntry[] {
-  return parseOrThrow(catManifestSchema, input, source).cats;
-}
-
-export function readCatsConfig(): CatManifestEntry[] {
-  return readJson('cats.json', catManifestSchema).cats;
-}
-
-/** The audio config; core only uses its defaults for the host's music switch and master volume. */
-export function readAudioConfig(): AudioConfig {
-  const path = join(CONFIG_DIR, 'audio.json');
-  return parseAudioConfig(readRawJson(path), path);
-}
+const parseBannedWords = (input: unknown, source: string) => parseConfig(bannedWordsSchema, input, source);
 
 export function loadConfig(): AppConfig {
   try {
@@ -147,8 +111,9 @@ export function loadConfig(): AppConfig {
   return {
     env,
     game: readGameConfig(),
-    cats: readCatsConfig(),
-    audio: readAudioConfig(),
-    bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
+    cats: readCatManifest(ROOT_DIR),
+    // Core only uses the audio defaults: the host's music switch and master volume.
+    audio: readAudioConfig(ROOT_DIR),
+    bannedWords: readConfigFile(ROOT_DIR, 'banned-words.json', parseBannedWords).words,
   };
 }
