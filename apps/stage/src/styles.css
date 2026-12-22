@@ -88,6 +88,87 @@ body {
   opacity: 0.85;
 }
 
+/* Placeholder round layout; final styling comes in week 3. */
+.round-panel {
+  position: absolute;
+  top: 240px;
+  left: 48px;
+  right: 160px;
+  z-index: 1;
+  padding: 32px;
+  border-radius: 40px;
+  background: rgb(15 23 42 / 92%);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.round-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.round-countdown {
+  min-width: 96px;
+  padding: 4px 24px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #111;
+  text-align: center;
+}
+
+.round-prompt {
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.round-choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.round-choice {
+  font-size: 40px;
+  padding: 16px 24px;
+  border-radius: 24px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.round-choice.correct {
+  background: #16a34a;
+}
+
+.round-choice.wrong {
+  opacity: 0.4;
+}
+
+.round-answered {
+  display: flex;
+  gap: 12px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.round-answered span {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 16px;
+  text-align: center;
+}
+
+.round-footer {
+  font-size: 34px;
+  font-weight: 700;
+}
+
 .toasts {
   position: absolute;
   top: 1100px;
