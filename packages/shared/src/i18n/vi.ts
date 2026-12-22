@@ -26,6 +26,11 @@ export const vi = {
         : `Trả lời đúng: ${names.join(', ')}`,
     nobodyCorrect: 'Chưa ai trả lời đúng câu này',
   },
+  /** Grouped reminder for viewers who answered without joining a team. */
+  teamReminder: (names: string[], others: number) =>
+    others > 0
+      ? `${names.join(', ')} và ${others} bạn khác: comment 1–4 để vào đội nhé`
+      : `${names.join(', ')}: comment 1–4 để vào đội nhé`,
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,

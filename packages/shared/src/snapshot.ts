@@ -31,6 +31,9 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
     case 'round.closed':
       if (snapshot.round?.roundId !== event.roundId) return snapshot;
       return { ...snapshot, round: { ...snapshot.round, result: event.result } };
+    case 'team.reminder':
+      // Transient overlay line; a reconnecting client does not need it.
+      return snapshot;
     default:
       return snapshot;
   }

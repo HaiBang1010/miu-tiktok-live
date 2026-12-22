@@ -287,12 +287,90 @@ describe('GameEngine session', () => {
     expect(engine.snapshot().session.state).toBe('intermission');
   });
 
-  it('ignores answers from viewers without a team', () => {
+  it('ignores answers from viewers without a team and never assigns them a team', () => {
     const ctx = openFirstRound();
     ctx.engine.handle(ctx.chat('u1', 'B'));
     expect(ctx.ofType('round.tick')).toHaveLength(0);
     vi.advanceTimersByTime(20_000);
     expect(correctIds(ctx)).toEqual([]);
+    expect(ctx.ofType('team.joined')).toHaveLength(0);
+    expect(ctx.engine.snapshot().teams.every((t) => t.members === 0)).toBe(true);
+  });
+
+  it('groups reminders for viewers without a team into one line per round', () => {
+    const ctx = openFirstRound();
+    for (let i = 1; i <= 80; i++) ctx.engine.handle(ctx.chat(`u${i}`, 'B', `Viewer ${i}`));
+    expect(ctx.ofType('team.reminder')).toHaveLength(0);
+
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Viewer 1', 'Viewer 2', 'Viewer 3'], others: 77 },
+    ]);
+  });
+
+  it('reminds each player at most once per session', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'C', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'D', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', 'D', 'Minh'));
+    vi.advanceTimersByTime(24_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'A', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Lan'], others: 0 },
+      { type: 'team.reminder', nicknames: ['Minh'], others: 0 },
+    ]);
+  });
+
+  it('lets a reminded player join a team and answer normally', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+    expect(ctx.ofType('team.reminder')).toHaveLength(1);
+
+    ctx.engine.handle(ctx.chat('u1', '2', 'Lan'));
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'D', 'Lan'));
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('round.closed')[1]?.result.correctPlayers).toEqual([
+      { userId: 'u1', nickname: 'Lan', catId: 2, points: 10 },
+    ]);
+    expect(ctx.ofType('team.reminder')).toHaveLength(1);
+  });
+
+  it('drops a player from the reminder once they join before the answer window closes', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('only reminds for answers inside the answer window', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', 'B'));
+    engine.command({ type: 'startSession' });
+    engine.handle(chat('u1', 'B'));
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u2', 'hello'));
+    vi.advanceTimersByTime(20_000);
+    engine.handle(chat('u3', 'B'));
+    vi.advanceTimersByTime(4_000);
+    expect(ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('shows sanitized nicknames in the reminder', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'badname'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('team.reminder')[0]?.nicknames).toEqual(['*******']);
   });
 
   it('lets a viewer who joins while the round is open answer it', () => {
