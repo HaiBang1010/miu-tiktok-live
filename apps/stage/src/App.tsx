@@ -213,6 +213,8 @@ function describe(event: LiveEvent): string {
       return `viewers ${event.count}`;
     case 'connection':
       return `bridge ${event.status}`;
+    case 'streamEnd':
+      return 'stream ended';
   }
 }
 

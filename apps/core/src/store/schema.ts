@@ -99,6 +99,8 @@ export const rounds = sqliteTable(
     openedAt: integer('opened_at').notNull(),
     closedAt: integer('closed_at'),
     winnerCatId: integer('winner_cat_id'),
+    /** Round score per team (JSON object keyed by cat id); null until a checkpoint or End stores the round. */
+    teamScores: text('team_scores', { mode: 'json' }).$type<Record<string, number>>(),
     /** End came before the round finished: it earns no points and has no answers stored. */
     discarded: integer('discarded', { mode: 'boolean' }).notNull().default(false),
   },

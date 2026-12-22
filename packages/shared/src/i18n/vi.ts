@@ -50,8 +50,17 @@ export const vi = {
     playerPoints: (points: number) => `${points} điểm`,
   },
   adminWarning: {
+    streamEnded: 'Live đã dừng, bấm End để lưu EXP',
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
+  /** The startup prompt for a session that was never ended (admin panel). */
+  unfinishedSession: {
+    title: 'Còn phiên chưa End',
+    detail: (startedAt: number, rounds: number) =>
+      `Phiên bắt đầu lúc ${new Date(startedAt).toLocaleString('vi-VN')}, đã lưu ${rounds} vòng. Các vòng sau lần lưu cuối bị mất.`,
+    resume: 'Tiếp tục',
+    end: 'End và tính EXP',
   },
   /** Grouped reminder for viewers who answered without joining a team. */
   teamReminder: (names: string[], others: number) =>

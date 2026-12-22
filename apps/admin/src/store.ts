@@ -20,7 +20,10 @@ interface AdminState {
   socket: SocketStatus;
   snapshot: GameSnapshot | undefined;
   log: LogEntry[];
-  /** Open host warnings, one per kind, newest first; kept until dismissed. */
+  /**
+   * Open host warnings, one per kind, newest first: core's open warnings
+   * (from the snapshot, so they survive a reconnect) minus those dismissed here.
+   */
   warnings: AdminWarning[];
   setSocket: (status: SocketStatus) => void;
   apply: (event: StageEvent, seq: number) => void;
@@ -39,12 +42,15 @@ export const useAdmin = create<AdminState>((set, get) => {
     clearLog: () => set({ log: [] }),
     apply: (event, seq) => {
       if (event.type === 'state.snapshot') {
-        set({ snapshot: event.snapshot });
+        set({ snapshot: event.snapshot, warnings: [...event.snapshot.warnings].reverse() });
         return;
       }
       if (event.type === 'admin.warning') {
         const { warning } = event;
         set((s) => ({ warnings: [warning, ...s.warnings.filter((w) => w.kind !== warning.kind)] }));
+      }
+      if (event.type === 'admin.warningCleared') {
+        set((s) => ({ warnings: s.warnings.filter((w) => w.kind !== event.kind) }));
       }
       const { snapshot } = get();
       if (snapshot) set({ snapshot: applyStageEvent(snapshot, event) });

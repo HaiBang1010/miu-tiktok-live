@@ -1,0 +1,1 @@
+ALTER TABLE `rounds` ADD `team_scores` text;

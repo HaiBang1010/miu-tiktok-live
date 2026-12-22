@@ -1,4 +1,4 @@
-import type { LiveEvent } from '@miu/shared';
+import { clientMessageSchema, type LiveEvent } from '@miu/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockBridge } from '../src/bridge/mock.js';
 
@@ -16,6 +16,20 @@ describe('MockBridge', () => {
       'connected',
       'disconnected',
     ]);
+  });
+
+  it('simulates a stream end sent from the admin simulate panel', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge();
+    await bridge.start((e) => events.push(e));
+
+    const message = clientMessageSchema.parse({
+      type: 'admin.simulate',
+      event: { type: 'streamEnd', ts: 5 },
+    });
+    if (message.type === 'admin.simulate') bridge.inject(message.event);
+
+    expect(events.at(-1)).toEqual({ type: 'streamEnd', ts: 5 });
   });
 
   it('simulates viewers that each join the room, then comment a team number', async () => {

@@ -43,6 +43,18 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       };
     case 'cat.play':
       return { ...snapshot, catPlay: { ...snapshot.catPlay, [event.catId]: event.state } };
+    case 'admin.warning':
+      return {
+        ...snapshot,
+        warnings: [
+          ...snapshot.warnings.filter((w) => w.kind !== event.warning.kind),
+          event.warning,
+        ],
+      };
+    case 'admin.warningCleared':
+      return { ...snapshot, warnings: snapshot.warnings.filter((w) => w.kind !== event.kind) };
+    case 'session.unfinished':
+      return { ...snapshot, unfinishedSession: event.unfinished };
     case 'team.reminder':
     case 'player.score':
       // Transient overlay lines; a reconnecting client does not need them.

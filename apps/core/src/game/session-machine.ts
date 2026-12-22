@@ -8,7 +8,13 @@ export type SessionMachineEvent =
   | { type: 'SET_AUTO_ADVANCE'; enabled: boolean }
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
-  | { type: 'END' };
+  | { type: 'END' }
+  /**
+   * After a restart: carry on with a session left unfinished, already restored
+   * from its last checkpoint, in the lobby (no round stored yet) or in
+   * intermission, or end it at once (`summary`).
+   */
+  | { type: 'RECOVER'; into: 'lobby' | 'intermission' | 'summary' };
 
 export interface SessionMachineOptions {
   answeringMs: number;
@@ -56,7 +62,8 @@ interface SessionContext {
  * by itself after its time when auto-advance is on; Next round always works.
  * Every phase from `lobby` to `intermission` can be paused (its `paused`
  * substate keeps the phase and the time left in it) and ended, which goes to
- * `summary` and then back to `idle`. Top-level state names must match
+ * `summary` and then back to `idle`. After a restart, `RECOVER` takes `idle`
+ * straight back into a session left unfinished. Top-level state names must match
  * `SessionState` in @miu/shared.
  */
 export function createSessionMachine(options: SessionMachineOptions) {
@@ -87,6 +94,8 @@ export function createSessionMachine(options: SessionMachineOptions) {
     guards: {
       hasRoundWinner: () => options.hasRoundWinner(),
       autoAdvance: ({ context }) => context.autoAdvance,
+      recoverInto: ({ event }, into: 'intermission' | 'summary') =>
+        event.type === 'RECOVER' && event.into === into,
     },
     delays: {
       remaining: ({ context }) => context.remainingMs,
@@ -108,7 +117,16 @@ export function createSessionMachine(options: SessionMachineOptions) {
     context: { autoAdvance: options.autoAdvance, remainingMs: 0, runningSince: 0 },
     on: { SET_AUTO_ADVANCE: { actions: 'setAutoAdvance' } },
     states: {
-      idle: { on: { START: 'lobby' } },
+      idle: {
+        on: {
+          START: 'lobby',
+          RECOVER: [
+            { guard: { type: 'recoverInto', params: 'summary' }, target: 'summary' },
+            { guard: { type: 'recoverInto', params: 'intermission' }, target: 'intermission' },
+            { target: 'lobby' },
+          ],
+        },
+      },
       lobby: {
         initial: 'running',
         on: toSummary,

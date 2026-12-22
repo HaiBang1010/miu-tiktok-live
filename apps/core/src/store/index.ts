@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import type { CatId } from '@miu/shared';
-import { asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { CAT_IDS, type CatId } from '@miu/shared';
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { questionSchema, type Question } from '../questions/types.js';
@@ -45,6 +45,8 @@ export interface CompletedRound {
   number: number;
   closedAt: number;
   winnerCatId: CatId | null;
+  /** Round score per team; the session score is their sum over the session's rounds. */
+  teamScores: Record<CatId, number>;
   answers: AnswerRecord[];
 }
 
@@ -90,6 +92,22 @@ export interface SessionEnding {
 }
 
 /**
+ * A session that was never ended, as its last checkpoint stored it. Resume
+ * and End after a restart build on this.
+ */
+export interface SessionCheckpoint {
+  sessionId: number;
+  startedAt: number;
+  /** Rounds the last checkpoint stored, by number (1, 2, …). */
+  rounds: CompletedRound[];
+  /** Rounds opened after the last checkpoint: their play was lost. */
+  lostRounds: number[];
+  memberships: MembershipRecord[];
+  /** Stored nickname of every player recorded in the session, by user id (raw, never shown unsanitised). */
+  nicknames: Map<string, string>;
+}
+
+/**
  * What GameEngine needs from persistence. Kept narrow so the engine never
  * sees SQL.
  */
@@ -106,6 +124,10 @@ export interface GameStore {
    * session with its winners and applies cat and player EXP.
    */
   saveSession(progress: SessionProgress, ending?: SessionEnding): void;
+  /** The latest session without an end time, as of its last checkpoint; undefined when every session ended. */
+  unfinishedSession(): SessionCheckpoint | undefined;
+  /** Deletes the session's given rounds and their answers, so resumed play can number rounds from there. */
+  dropRounds(sessionId: number, numbers: readonly number[]): void;
 }
 
 export interface StoredCat extends CatProgress {
@@ -128,6 +150,8 @@ export interface StoredRound {
   openedAt: number;
   closedAt: number | null;
   winnerCatId: CatId | null;
+  /** Null until a checkpoint or End stores the round. */
+  teamScores: Record<CatId, number> | null;
   discarded: boolean;
   answers: AnswerRecord[];
 }
@@ -162,6 +186,24 @@ export interface Store extends GameStore, QuestionBankStore {
 }
 
 type QuestionRow = typeof schema.questions.$inferSelect;
+
+/** Reads a stored `team_scores` value; a team missing from it scored 0. */
+function toTeamScores(stored: Record<string, number>): Record<CatId, number> {
+  const scores: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  for (const catId of CAT_IDS) scores[catId] = stored[String(catId)] ?? 0;
+  return scores;
+}
+
+function toAnswerRecord(a: typeof schema.answers.$inferSelect): AnswerRecord {
+  return {
+    userId: a.userId,
+    catId: a.catId as CatId,
+    text: a.text,
+    correct: a.correct,
+    points: a.points,
+    latencyMs: a.latencyMs,
+  };
+}
 
 function toRow(question: Question): typeof schema.questions.$inferInsert {
   const { id, topic, kind, prompt, answer } = question;
@@ -227,7 +269,12 @@ export function openStore(path: string): Store {
     for (const round of progress.rounds) {
       const roundId = idOf(round.number);
       tx.update(rounds)
-        .set({ closedAt: round.closedAt, winnerCatId: round.winnerCatId, discarded: false })
+        .set({
+          closedAt: round.closedAt,
+          winnerCatId: round.winnerCatId,
+          teamScores: round.teamScores,
+          discarded: false,
+        })
         .where(eq(rounds.id, roundId))
         .run();
       tx.delete(answers).where(eq(answers.roundId, roundId)).run();
@@ -270,6 +317,34 @@ export function openStore(path: string): Store {
         })
         .run();
     }
+  }
+
+  /** The session's answers, by round id, in arrival order. */
+  function answersByRound(roundRowIds: number[]): Map<number, AnswerRecord[]> {
+    const byRound = new Map<number, AnswerRecord[]>();
+    if (roundRowIds.length === 0) return byRound;
+    const rows = db
+      .select()
+      .from(answers)
+      .where(inArray(answers.roundId, roundRowIds))
+      .orderBy(asc(answers.id))
+      .all();
+    for (const row of rows) {
+      const list = byRound.get(row.roundId) ?? [];
+      list.push(toAnswerRecord(row));
+      byRound.set(row.roundId, list);
+    }
+    return byRound;
+  }
+
+  function sessionMemberships(sessionId: number): MembershipRecord[] {
+    return db
+      .select()
+      .from(memberships)
+      .where(eq(memberships.sessionId, sessionId))
+      .orderBy(asc(memberships.userId))
+      .all()
+      .map((m) => ({ userId: m.userId, catId: m.catId as CatId, switches: m.switches, joinedAt: m.joinedAt }));
   }
 
   function writeEnding(tx: Tx, sessionId: number, ending: SessionEnding): void {
@@ -338,6 +413,66 @@ export function openStore(path: string): Store {
       db.transaction((tx) => {
         writeProgress(tx, progress);
         if (ending) writeEnding(tx, progress.sessionId, ending);
+      });
+    },
+
+    unfinishedSession() {
+      const session = db
+        .select()
+        .from(sessions)
+        .where(isNull(sessions.endedAt))
+        .orderBy(desc(sessions.id))
+        .get();
+      if (!session) return undefined;
+      const roundRows = db
+        .select()
+        .from(rounds)
+        .where(and(eq(rounds.sessionId, session.id), eq(rounds.discarded, false)))
+        .orderBy(asc(rounds.number))
+        .all();
+      // A checkpoint stores a round with its close time; a round still without one was lost.
+      const stored = roundRows.filter((r) => r.closedAt !== null);
+      const answersOf = answersByRound(stored.map((r) => r.id));
+      const membershipRecords = sessionMemberships(session.id);
+      const userIds = [...new Set(membershipRecords.map((m) => m.userId))];
+      const nicknames = new Map(
+        (userIds.length
+          ? db
+              .select({ userId: players.userId, nickname: players.nickname })
+              .from(players)
+              .where(inArray(players.userId, userIds))
+              .all()
+          : []
+        ).map((p) => [p.userId, p.nickname]),
+      );
+      return {
+        sessionId: session.id,
+        startedAt: session.startedAt,
+        rounds: stored.map((r) => ({
+          number: r.number,
+          closedAt: r.closedAt ?? 0,
+          winnerCatId: r.winnerCatId as CatId | null,
+          teamScores: toTeamScores(r.teamScores ?? {}),
+          answers: answersOf.get(r.id) ?? [],
+        })),
+        lostRounds: roundRows.filter((r) => r.closedAt === null).map((r) => r.number),
+        memberships: membershipRecords,
+        nicknames,
+      };
+    },
+
+    dropRounds(sessionId, numbers) {
+      if (numbers.length === 0) return;
+      db.transaction((tx) => {
+        const ids = tx
+          .select({ id: rounds.id })
+          .from(rounds)
+          .where(and(eq(rounds.sessionId, sessionId), inArray(rounds.number, [...numbers])))
+          .all()
+          .map((r) => r.id);
+        if (ids.length === 0) return;
+        tx.delete(answers).where(inArray(answers.roundId, ids)).run();
+        tx.delete(rounds).where(inArray(rounds.id, ids)).run();
       });
     },
 
@@ -412,25 +547,7 @@ export function openStore(path: string): Store {
         .where(eq(rounds.sessionId, sessionId))
         .orderBy(asc(rounds.number))
         .all();
-      const answerRows = roundRows.length
-        ? db
-            .select()
-            .from(answers)
-            .where(
-              inArray(
-                answers.roundId,
-                roundRows.map((r) => r.id),
-              ),
-            )
-            .orderBy(asc(answers.id))
-            .all()
-        : [];
-      const membershipRows = db
-        .select()
-        .from(memberships)
-        .where(eq(memberships.sessionId, sessionId))
-        .orderBy(asc(memberships.userId))
-        .all();
+      const answersOf = answersByRound(roundRows.map((r) => r.id));
 
       return {
         id: session.id,
@@ -443,24 +560,11 @@ export function openStore(path: string): Store {
           openedAt: r.openedAt,
           closedAt: r.closedAt,
           winnerCatId: r.winnerCatId as CatId | null,
+          teamScores: r.teamScores ? toTeamScores(r.teamScores) : null,
           discarded: r.discarded,
-          answers: answerRows
-            .filter((a) => a.roundId === r.id)
-            .map((a) => ({
-              userId: a.userId,
-              catId: a.catId as CatId,
-              text: a.text,
-              correct: a.correct,
-              points: a.points,
-              latencyMs: a.latencyMs,
-            })),
+          answers: answersOf.get(r.id) ?? [],
         })),
-        memberships: membershipRows.map((m) => ({
-          userId: m.userId,
-          catId: m.catId as CatId,
-          switches: m.switches,
-          joinedAt: m.joinedAt,
-        })),
+        memberships: sessionMemberships(sessionId),
       };
     },
 
