@@ -1,4 +1,4 @@
-import type { ChoiceLetter } from '@miu/shared';
+import { CHOICE_LETTERS, type ChoiceLetter } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { parseTeamCommand } from './teams.js';
 
@@ -8,9 +8,7 @@ import { parseTeamCommand } from './teams.js';
  */
 export function parseChoiceAnswer(text: string): ChoiceLetter | null {
   const trimmed = text.trim().toUpperCase();
-  return trimmed === 'A' || trimmed === 'B' || trimmed === 'C' || trimmed === 'D'
-    ? trimmed
-    : null;
+  return CHOICE_LETTERS.find((letter) => letter === trimmed) ?? null;
 }
 
 /**
