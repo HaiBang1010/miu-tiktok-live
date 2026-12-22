@@ -11,5 +11,5 @@ export const PLACEHOLDER_SECONDS: Record<ExpectedClip['state'], number> = {
   idle: 5,
   dance: 6,
   sad: 3,
-  levelup: 4,
+  levelUp: 4,
 };

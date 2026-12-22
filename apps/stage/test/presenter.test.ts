@@ -690,7 +690,7 @@ describe('stage presenter: toasts', () => {
       'gift',
       'Lan tặng Rose x3',
     ],
-    ['other core notice', { type: 'toast', kind: 'info', text: 'Xin chào' }, 'info', 'Xin chào'],
+    ['other core toast', { type: 'toast', kind: 'info', text: 'Xin chào' }, 'info', 'Xin chào'],
     [
       '!diem reply',
       { type: 'player.score', userId: 'u1', nickname: 'Lan', catId: 2, points: 45, rank: 3 },
@@ -733,7 +733,7 @@ describe('stage presenter: toasts', () => {
     expect(texts(state, T0)).toEqual([text]);
   });
 
-  it('shows no toast for events that are not notices', () => {
+  it('shows no toast for events that carry no toast', () => {
     const state = feed(
       [
         { type: 'viewers.updated', count: 12 },

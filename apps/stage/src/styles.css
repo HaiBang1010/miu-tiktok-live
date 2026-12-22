@@ -564,11 +564,11 @@ body {
 }
 
 /* While the level-up clip plays, the tile glows in its team colour. */
-.cat-tile-levelup {
-  animation: cat-tile-levelup 1s ease-in-out infinite alternate;
+.cat-tile-level-up {
+  animation: cat-tile-level-up 1s ease-in-out infinite alternate;
 }
 
-@keyframes cat-tile-levelup {
+@keyframes cat-tile-level-up {
   from {
     box-shadow: inset 0 0 0 0 rgb(253 224 71 / 0%);
   }

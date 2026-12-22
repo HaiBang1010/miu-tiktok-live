@@ -3,7 +3,7 @@ import {
   catClipPath,
   clipUrl,
   displayLength,
-  levelupClipPath,
+  levelUpClipPath,
   type AudioConfig,
   type BridgeView,
   type CatId,
@@ -135,16 +135,17 @@ export interface AudioView {
   masterVolume: number;
 }
 
-/** Which notice a toast carries; drives its look. */
-export type ToastKind = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
+/** What a toast is about (a join, a follow, a core toast's own kind…); drives its look. */
+export type ToastSource = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
 
 export interface ToastView {
   id: number;
-  kind: ToastKind;
+  kind: ToastSource;
   text: string;
 }
 
-interface Notice extends ToastView {
+/** A toast with the time it is shown, which may be later than it arrived while the strip is full. */
+interface ScheduledToast extends ToastView {
   /** Epoch ms when the toast appears. */
   shownAt: number;
 }
@@ -171,8 +172,8 @@ export interface CatTileView {
 /** What the presenter remembers between events. Treat as opaque outside this module. */
 export interface PresenterState {
   snapshot: GameSnapshot | undefined;
-  notices: Notice[];
-  nextNoticeId: number;
+  toasts: ScheduledToast[];
+  nextToastId: number;
   debugEvents: LiveEvent[];
   /** The answer window of the round on screen, as first seen; a resume keeps it. */
   countdown: { roundId: string; totalMs: number } | undefined;
@@ -203,8 +204,8 @@ export function createStagePresenter(
   const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
     snapshot: undefined,
-    notices: [],
-    nextNoticeId: 1,
+    toasts: [],
+    nextToastId: 1,
     debugEvents: [],
     countdown: undefined,
     pendingCues: [],
@@ -232,17 +233,17 @@ export function createStagePresenter(
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, now, levelUpMs),
     };
-    const notice = noticeFor(event, snapshot, cut);
-    if (!notice) return next;
+    const toast = toastFor(event, snapshot, cut);
+    if (!toast) return next;
     // Toasts are shown in arrival order, each for the same time, so a new one
     // takes the slot of the toast `maxVisible` places before it once that ends.
-    const notices = state.notices.filter((n) => n.shownAt + toastMs > now);
-    const blocking = notices[notices.length - toastConfig.maxVisible];
+    const toasts = state.toasts.filter((t) => t.shownAt + toastMs > now);
+    const blocking = toasts[toasts.length - toastConfig.maxVisible];
     const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
     return {
       ...next,
-      notices: [...notices, { ...notice, id: state.nextNoticeId, shownAt }],
-      nextNoticeId: state.nextNoticeId + 1,
+      toasts: [...toasts, { ...toast, id: state.nextToastId, shownAt }],
+      nextToastId: state.nextToastId + 1,
     };
   }
 
@@ -255,8 +256,8 @@ export function createStagePresenter(
       contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
       catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
       toasts: {
-        visible: state.notices.filter((n) => n.shownAt <= now && now < n.shownAt + toastMs).map(toView),
-        queued: state.notices.filter((n) => n.shownAt > now).map(toView),
+        visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
+        queued: state.toasts.filter((t) => t.shownAt > now).map(toView),
       },
       audio: audioView(snapshot),
       debug: {
@@ -489,7 +490,7 @@ function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTi
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
       play,
-      clip: levelUp ? clipUrl(levelupClipPath(cat.id)) : clipFor(cat, play),
+      clip: levelUp ? clipUrl(levelUpClipPath(cat.id)) : clipFor(cat, play),
       levelUp,
       levelProgress: levelProgress(cat),
       // Until round.closed arrives the round is still in its answer window, as in the content zone.
@@ -511,16 +512,16 @@ function clipFor(cat: CatView, play: CatPlayState): string {
   return clipUrl(catClipPath(cat.id, cat.outfitId, state));
 }
 
-function toView({ id, kind, text }: Notice): ToastView {
+function toView({ id, kind, text }: ScheduledToast): ToastView {
   return { id, kind, text };
 }
 
 /** The toast an event shows, if any. Cat names come from the snapshot after the event. */
-function noticeFor(
+function toastFor(
   event: StageEvent,
   snapshot: GameSnapshot | undefined,
   cut: (nickname: string) => string,
-): { kind: ToastKind; text: string } | undefined {
+): { kind: ToastSource; text: string } | undefined {
   const name = (catId: CatView['id']) => catName(snapshot?.cats ?? [], catId);
   switch (event.type) {
     case 'team.joined':

@@ -95,7 +95,7 @@ export interface RoundResultView {
   topPlayers: PlayerResultView[];
 }
 
-/** Which clip a cat plays. More states (happy, levelup) arrive with later milestones. */
+/** Which clip a cat plays. More states (happy, level-up) arrive with later milestones. */
 export type CatPlayState = 'idle' | 'dance' | 'sad';
 
 export interface TeamStandingView {

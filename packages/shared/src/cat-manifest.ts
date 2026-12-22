@@ -25,7 +25,7 @@ export function catClipPath(catId: CatId, outfitId: string, state: CatClipState)
 }
 
 /** The level-up clip, one per cat whatever its outfit: `assets/cats/<catId>/levelup.webm`. */
-export function levelupClipPath(catId: CatId): string {
+export function levelUpClipPath(catId: CatId): string {
   return `${CAT_CLIPS_DIR}/${catId}/levelup.webm`;
 }
 
@@ -63,7 +63,7 @@ const catEntrySchema = z
       .refine((states) => states.includes('idle'), 'states must include "idle"'),
     levelup: z.string(),
   })
-  .refine((cat) => cat.levelup === levelupClipPath(cat.id), {
+  .refine((cat) => cat.levelup === levelUpClipPath(cat.id), {
     path: ['levelup'],
     message: 'levelup must follow the clip path convention "assets/cats/<catId>/levelup.webm"',
   });
@@ -87,7 +87,7 @@ export interface ExpectedClip {
   catId: CatId;
   /** `null` for the level-up clip, which is shared by every outfit. */
   outfitId: string | null;
-  state: CatClipState | 'levelup';
+  state: CatClipState | 'levelUp';
   /** Path relative to the repo root; also the served URL path without its leading `/`. */
   path: string;
 }
@@ -103,6 +103,6 @@ export function expectedClips(cats: readonly CatManifestEntry[]): ExpectedClip[]
         path: catClipPath(cat.id, outfit.id, state),
       })),
     ),
-    { catId: cat.id, outfitId: null, state: 'levelup' as const, path: levelupClipPath(cat.id) },
+    { catId: cat.id, outfitId: null, state: 'levelUp' as const, path: levelUpClipPath(cat.id) },
   ]);
 }
