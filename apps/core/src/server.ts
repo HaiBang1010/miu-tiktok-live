@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { CAT_CLIPS_DIR, clientMessageSchema, WS_PATH } from '@miu/shared';
+import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
@@ -134,8 +134,15 @@ app.get(WS_PATH, { websocket: true }, (socket) => {
 });
 
 // Cat clips at their manifest paths from the root, so the built overlay (/stage)
-// and the dev stage (which proxies /assets/cats here) load them from the same URLs.
+// and the dev stage (which proxies /assets here) load them from the same URLs.
 await app.register(fastifyStatic, { root: join(ROOT_DIR, CAT_CLIPS_DIR), prefix: `/${CAT_CLIPS_DIR}/` });
+
+// Music and SFX, at the same path the audio config names them by (`assets/sfx/…`).
+await app.register(fastifyStatic, {
+  root: join(ROOT_DIR, SOUNDS_DIR),
+  prefix: `/${SOUNDS_DIR}/`,
+  decorateReply: false,
+});
 
 // Built overlay, served at a fixed address for TikTok LIVE Studio / OBS.
 const stageDist = join(ROOT_DIR, 'apps/stage/dist');

@@ -1,0 +1,220 @@
+import {
+  byTeam,
+  CAT_IDS,
+  type GameSnapshot,
+  type RoundResultView,
+  type RoundView,
+  type SessionView,
+  type SfxCue,
+  type StageEvent,
+} from '@miu/shared';
+import { describe, expect, it } from 'vitest';
+import { createStagePresenter, type PresenterState } from '../src/presenter.js';
+
+const T0 = 1_000_000;
+
+const presenter = createStagePresenter(
+  { maxVisible: 3, seconds: 3 },
+  { countdownTickSeconds: 5 },
+);
+
+function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
+  return {
+    cats: CAT_IDS.map((id) => ({
+      id,
+      name: `Cat ${id}`,
+      color: '#111111',
+      level: 1,
+      outfitId: 'default',
+      states: ['idle', 'dance', 'sad'],
+    })),
+    teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
+    viewers: 0,
+    bridge: { mode: 'mock', status: 'connected' },
+    session: session('lobby'),
+    round: null,
+    leaderboard: {
+      teams: CAT_IDS.map((catId) => ({ catId, sessionScore: 0, roundsWon: 0 })),
+      players: [],
+    },
+    catPlay: byTeam(() => 'idle' as const),
+    sessionResult: null,
+    unfinishedSession: null,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+function session(state: SessionView['state'], paused = false): SessionView {
+  return { state, roundNumber: 1, autoAdvance: true, paused };
+}
+
+function round(overrides: Partial<RoundView> = {}): RoundView {
+  return {
+    roundId: 'r1',
+    number: 1,
+    prompt: 'Which cat is orange?',
+    choices: ['A', 'B', 'C', 'D'],
+    guessLimit: null,
+    endsAt: T0 + 20_000,
+    answeredByTeam: byTeam(() => 0),
+    result: null,
+    ...overrides,
+  };
+}
+
+function result(winnerCatId: RoundResultView['winnerCatId']): RoundResultView {
+  return {
+    answer: 'A',
+    correctPlayers: [],
+    teamScores: byTeam(() => 0),
+    comebackCatIds: [],
+    winnerCatId,
+    topPlayers: [],
+  };
+}
+
+/**
+ * Drives the presenter the way the stage does: every event is received and
+ * then the due cues are taken at the same moment.
+ */
+class Stage {
+  state: PresenterState = presenter.initial;
+
+  receive(event: StageEvent, now: number): SfxCue[] {
+    this.state = presenter.receive(this.state, event, now);
+    return this.take(now);
+  }
+
+  take(now: number): SfxCue[] {
+    const taken = presenter.takeCues(this.state, now);
+    this.state = taken.state;
+    return taken.cues;
+  }
+
+  /** Every cue fired while the clock runs from `from` to `to` in `stepMs` redraw ticks. */
+  run(from: number, to: number, stepMs = 250): { at: number; cue: SfxCue }[] {
+    const fired: { at: number; cue: SfxCue }[] = [];
+    for (let now = from; now <= to; now += stepMs) {
+      for (const cue of this.take(now)) fired.push({ at: now, cue });
+    }
+    return fired;
+  }
+}
+
+function stageInLobby(now = T0): Stage {
+  const stage = new Stage();
+  stage.receive({ type: 'state.snapshot', snapshot: snapshot() }, now);
+  return stage;
+}
+
+describe('stage presenter: SFX cues', () => {
+  it('fires the question cue once when a round opens', () => {
+    const stage = stageInLobby();
+
+    expect(stage.receive({ type: 'round.opened', round: round() }, T0)).toEqual(['questionOpen']);
+    expect(stage.receive({ type: 'session.state', session: session('answering') }, T0)).toEqual([]);
+    expect(stage.take(T0 + 250)).toEqual([]);
+  });
+
+  it('does not replay the question cue when a paused answer window reopens', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'round.opened', round: round() }, T0);
+    stage.receive({ type: 'session.state', session: session('answering', true) }, T0 + 1000);
+
+    // Core re-sends the round with its new closing time when the host resumes.
+    stage.receive({ type: 'session.state', session: session('answering') }, T0 + 9000);
+    expect(stage.receive({ type: 'round.opened', round: round({ endsAt: T0 + 28_000 }) }, T0 + 9000)).toEqual(
+      [],
+    );
+  });
+
+  it('ticks once per second during the last five seconds of the answer window', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'round.opened', round: round({ endsAt: T0 + 20_000 }) }, T0);
+    stage.receive({ type: 'session.state', session: session('answering') }, T0);
+
+    expect(stage.run(T0 + 250, T0 + 22_000)).toEqual(
+      [15_000, 16_000, 17_000, 18_000, 19_000].map((ms) => ({ at: T0 + ms, cue: 'countdownTick' })),
+    );
+  });
+
+  it('stays silent while paused and ticks against the new closing time after resume', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'round.opened', round: round({ endsAt: T0 + 20_000 }) }, T0);
+    stage.receive({ type: 'session.state', session: session('answering') }, T0);
+    stage.receive({ type: 'session.state', session: session('answering', true) }, T0 + 16_500);
+
+    expect(stage.run(T0 + 16_500, T0 + 30_000)).toEqual([]);
+
+    // 3.5 seconds were left when the host paused.
+    stage.receive({ type: 'session.state', session: session('answering') }, T0 + 30_000);
+    stage.receive({ type: 'round.opened', round: round({ endsAt: T0 + 33_500 }) }, T0 + 30_000);
+    expect(stage.run(T0 + 30_000, T0 + 34_000)).toEqual(
+      [30_500, 31_500, 32_500].map((ms) => ({ at: T0 + ms, cue: 'countdownTick' })),
+    );
+  });
+
+  it('plays the reveal cue when the answer window closes and the winner cue as the winner dances', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'round.opened', round: round() }, T0);
+    stage.receive({ type: 'session.state', session: session('answering') }, T0);
+
+    expect(stage.receive({ type: 'round.closed', roundId: 'r1', result: result(2) }, T0 + 20_000)).toEqual([
+      'reveal',
+    ]);
+    expect(stage.receive({ type: 'session.state', session: session('reveal') }, T0 + 20_000)).toEqual([]);
+    expect(stage.receive({ type: 'session.state', session: session('celebrate') }, T0 + 25_000)).toEqual([
+      'roundWinner',
+    ]);
+    // Pausing and resuming the celebration is not a new win.
+    stage.receive({ type: 'session.state', session: session('celebrate', true) }, T0 + 26_000);
+    expect(stage.receive({ type: 'session.state', session: session('celebrate') }, T0 + 27_000)).toEqual([]);
+  });
+
+  it('plays no winner cue for a round nobody won', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'round.opened', round: round() }, T0);
+    stage.receive({ type: 'round.closed', roundId: 'r1', result: result(null) }, T0 + 20_000);
+
+    expect(stage.receive({ type: 'session.state', session: session('celebrate') }, T0 + 25_000)).toEqual([]);
+  });
+
+  it('plays the level-up cue once for a batch of cats levelling up together', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'session.state', session: session('summary') }, T0);
+
+    const fired = [
+      ...stage.receive({ type: 'cat.levelup', catId: 1, level: 2 }, T0),
+      ...stage.receive({ type: 'cat.levelup', catId: 3, level: 4 }, T0 + 1),
+      ...stage.receive({ type: 'cat.levelup', catId: 4, level: 2 }, T0 + 2),
+    ];
+
+    expect(fired).toEqual(['levelUp']);
+  });
+
+  it("plays the level-up cue again for the next session's level-ups", () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'cat.levelup', catId: 1, level: 2 }, T0);
+    stage.receive({ type: 'session.state', session: session('idle') }, T0 + 60_000);
+
+    expect(stage.receive({ type: 'cat.levelup', catId: 1, level: 3 }, T0 + 900_000)).toEqual(['levelUp']);
+  });
+
+  it('replays nothing for an overlay opened mid-round, then ticks the seconds still to come', () => {
+    const stage = new Stage();
+    const midRound = snapshot({ session: session('answering'), round: round({ endsAt: T0 + 2_500 }) });
+
+    expect(stage.receive({ type: 'state.snapshot', snapshot: midRound }, T0)).toEqual([]);
+    expect(stage.run(T0, T0 + 3_000)).toEqual(
+      [500, 1_500].map((ms) => ({ at: T0 + ms, cue: 'countdownTick' })),
+    );
+  });
+});
+
+describe('stage presenter: background music', () => {
+  it('stays silent until core sends the first snapshot, then plays at full master volume', () => {
+    expect(presenter.present(presenter.initial, T0).audio).toEqual({ music: false, masterVolume: 1 });
+    expect(presenter.present(stageInLobby().state, T0).audio).toEqual({ music: true, masterVolume: 1 });
+  });
+});
