@@ -57,193 +57,434 @@ body {
 
 .ai-label {
   margin-left: auto;
-  font-size: 28px;
+  font-size: 36px;
   padding: 6px 16px;
   border-radius: 999px;
   background: rgb(0 0 0 / 45%);
   white-space: nowrap;
 }
 
-/* Content zone: each panel fills the zone on a dark, semi-transparent background. */
-.joining,
-.round-panel,
-.leaderboard {
+/*
+ * Content zone (872×390): every panel fills the zone on a dark, semi-transparent
+ * background. Viewer text is never below 36px; the question is 56px, or 44px
+ * when long, and at most three lines.
+ */
+.panel {
   position: relative;
   height: 100%;
-  padding: 24px 32px;
-  border-radius: 32px;
-  background: rgb(15 23 42 / 88%);
-}
-
-.joining {
-  display: grid;
-  place-items: center;
-  text-align: center;
-  font-size: 52px;
-  font-weight: 800;
-  line-height: 1.25;
-}
-
-.round-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* Top-right corner of the content zone; the round title is in the header. */
-.round-countdown {
-  position: absolute;
-  top: 20px;
-  right: 24px;
-  min-width: 96px;
-  padding: 4px 20px;
-  border-radius: 999px;
-  background: #f59e0b;
-  color: #111;
-  font-size: 40px;
-  font-weight: 800;
-  text-align: center;
-}
-
-.round-prompt {
-  padding-right: 140px;
-  font-size: 44px;
-  font-weight: 800;
-  line-height: 1.15;
-}
-
-/* A fill-in question has no choices, so its prompt gets the extra room. */
-.round-prompt.fill-in {
-  font-size: 56px;
-  padding-top: 16px;
-}
-
-.round-choices {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.round-choice {
+  padding: 20px 24px;
+  border-radius: 32px;
+  background: rgb(15 23 42 / 88%);
   font-size: 36px;
-  padding: 6px 20px;
-  border-radius: 20px;
-  background: rgb(255 255 255 / 12%);
-  white-space: nowrap;
+  line-height: 1.2;
+  overflow: hidden;
+}
+
+.panel .name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.round-choice.correct {
-  background: #16a34a;
+.dot {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
 }
 
-.round-choice.wrong {
-  opacity: 0.4;
-}
-
-.round-answered {
-  display: flex;
-  gap: 12px;
-  font-size: 28px;
-  font-weight: 700;
-}
-
-.round-answered span {
-  flex: 1;
-  padding: 4px 12px;
-  border-radius: 16px;
+/* idle, lobby: comment 1–4 to join, with each cat's number and name. */
+.joining {
+  justify-content: center;
   text-align: center;
 }
 
-.round-answered span.round-winner {
-  outline: 6px solid #fde047;
-}
-
-.round-comeback {
-  display: block;
-  font-size: 20px;
-}
-
-.round-result-winner {
-  font-size: 40px;
+.joining-lobby {
+  font-size: 48px;
   font-weight: 900;
   color: #fde047;
 }
 
-.round-footer {
-  font-size: 30px;
+.joining-hint {
+  font-size: 44px;
+  font-weight: 800;
+}
+
+.joining-cats {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.joining-cats li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 6px 16px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 10%);
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.joining-number {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 44px;
+  font-weight: 900;
+  text-shadow: 0 2px 4px rgb(0 0 0 / 50%);
+}
+
+/* answering: question, choices or hint, ring countdown in the top-right corner. */
+.question {
+  animation: slide-in-right 400ms ease-out;
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(80px);
+  }
+}
+
+.prompt {
+  flex: none;
+  font-weight: 800;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.question .prompt {
+  /* Room for the ring countdown. */
+  padding-right: 136px;
+}
+
+.prompt-large {
+  font-size: 56px;
+  line-height: 1.15;
+}
+
+.prompt-small {
+  font-size: 44px;
+  line-height: 1.15;
+}
+
+/* After the answer window the question steps back for the result. */
+.prompt-compact {
+  font-size: 36px;
+  font-weight: 700;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  opacity: 0.85;
+}
+
+.countdown {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  width: 120px;
+  height: 120px;
+  display: grid;
+  place-items: center;
+}
+
+.countdown svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.countdown circle {
+  fill: none;
+  stroke-width: 10;
+}
+
+.countdown-track {
+  stroke: rgb(255 255 255 / 15%);
+}
+
+.countdown-ring {
+  stroke: #fbbf24;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 250ms linear, stroke 250ms;
+}
+
+.countdown span {
+  font-size: 48px;
+  font-weight: 900;
+}
+
+.countdown.urgent .countdown-ring {
+  stroke: #ef4444;
+}
+
+.countdown.urgent {
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.choices {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+
+.choice {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 16px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 12%);
+  transition: background-color 300ms, opacity 300ms;
+}
+
+.choice b {
+  flex: none;
+  color: #fde047;
+}
+
+.choice span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice.correct {
+  background: #16a34a;
+  animation: pop 400ms ease-out;
+}
+
+.choice.correct b {
+  color: #fff;
+}
+
+.choice.wrong {
+  opacity: 0.4;
+}
+
+.hint {
+  margin-top: auto;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+/* reveal, celebrate: correct answer, round-winner banner, fastest correct players. */
+.answer {
+  flex: none;
+  padding: 4px 20px;
+  border-radius: 18px;
+  background: #16a34a;
+  font-size: 44px;
+  font-weight: 900;
+  animation: pop 400ms ease-out;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner {
+  flex: none;
+  padding: 2px 20px;
+  border: 4px solid #fde047;
+  border-radius: 20px;
+  background: rgb(0 0 0 / 35%);
+  color: #fde047;
+  font-size: 44px;
+  font-weight: 900;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: banner-in 500ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.banner.no-winner {
+  border-color: rgb(255 255 255 / 30%);
+  color: #e2e8f0;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(1.06);
+  }
+}
+
+.chips {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.chips-label,
+.chips-more {
+  flex: none;
+  color: #cbd5e1;
   font-weight: 700;
 }
 
-/* Leaderboard and summary: team scores left, top players right. */
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 12%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* intermission: team cards 2×2, then the top five players in two columns. */
 .leaderboard {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto auto 1fr;
-  column-gap: 24px;
-  row-gap: 8px;
-  padding-block: 16px;
-  font-size: 30px;
+  animation: slide-in-up 450ms ease-out;
 }
 
-.leaderboard-title,
-.leaderboard .round-result-winner {
-  grid-column: 1 / -1;
+@keyframes slide-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(60px);
+  }
 }
 
-.leaderboard-title {
+.panel-title {
+  flex: none;
   font-size: 44px;
   font-weight: 900;
 }
 
-.leaderboard-subtitle {
-  display: none;
-}
-
 .leaderboard-teams,
-.leaderboard-players {
+.leaderboard-players,
+.summary-teams {
+  flex: none;
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  gap: 6px 12px;
+}
+
+.leaderboard-teams {
+  grid-template-columns: 1fr 1fr;
+}
+
+.leaderboard-players {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
 }
 
 .leaderboard-teams li,
-.leaderboard-players li {
+.leaderboard-players li,
+.summary-teams li {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 2px 16px;
+  min-width: 0;
+  padding: 0 16px;
   border-radius: 16px;
   background: rgb(255 255 255 / 10%);
   white-space: nowrap;
 }
 
-.leaderboard-players li span:not(.leaderboard-dot) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .leaderboard-teams li {
   border-left: 12px solid;
+  font-weight: 800;
 }
 
 .leaderboard-teams b,
 .leaderboard-players b {
   margin-left: auto;
+  color: #fde047;
 }
 
-.leaderboard-dot {
+.wins {
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
+}
+
+.rank {
+  flex: none;
+  min-width: 24px;
+  color: #cbd5e1;
+  font-weight: 800;
+}
+
+/* summary: winner banner, one row per team, top three players. */
+.summary {
+  gap: 10px;
+  padding-block: 16px;
+  animation: slide-in-up 450ms ease-out;
+}
+
+.summary-teams li > * {
+  flex: none;
+}
+
+.summary-teams .name {
+  flex: 1;
+  font-weight: 800;
+}
+
+.summary-teams .score {
+  width: 200px;
+  text-align: right;
+}
+
+.summary-teams .exp {
+  width: 170px;
+  text-align: right;
+  color: #86efac;
+}
+
+.summary-teams .level-up {
+  width: 190px;
+  text-align: right;
+  font-weight: 900;
+  color: #fde047;
+}
+
+/* Paused: the session is waiting for the host. */
+.paused {
+  justify-content: center;
+  text-align: center;
+  font-size: 56px;
+  font-weight: 900;
 }
 
 /* Toast strip: newest at the bottom. */
@@ -256,16 +497,17 @@ body {
 
 .toast {
   flex: none;
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.15;
   padding: 2px 20px;
   border-radius: 16px;
   background: rgb(0 0 0 / 60%);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  animation: toast-in 250ms ease-out;
+  /* The duration is the configured toast time, set inline: in, hold, out. */
+  animation: toast-life 3s linear forwards;
 }
 
 .toast-follow {
@@ -276,10 +518,23 @@ body {
   background: rgb(245 158 11 / 85%);
 }
 
-@keyframes toast-in {
-  from {
+.toast-levelUp {
+  background: rgb(22 163 74 / 85%);
+}
+
+@keyframes toast-life {
+  0% {
     opacity: 0;
     transform: translateY(16px);
+  }
+  8%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-40px);
   }
 }
 

@@ -115,3 +115,24 @@ describe('stage config: background', () => {
     expect(() => parseStageConfig(input)).toThrow(/background/);
   });
 });
+
+describe('stage config: content zone', () => {
+  it('loads the shipped readability rules and how many players each view lists', () => {
+    expect(parseStageConfig(shipped).content).toEqual({
+      nicknameMaxChars: 16,
+      largePromptMaxChars: 44,
+      urgentSeconds: 5,
+      fastestPlayers: 3,
+      leaderboardPlayers: 5,
+      summaryPlayers: 3,
+    });
+  });
+
+  it.each([
+    ['a missing content section', { ...shipped, content: undefined }],
+    ['a zero nickname length', { ...shipped, content: { ...shipped.content, nicknameMaxChars: 0 } }],
+    ['a fractional player count', { ...shipped, content: { ...shipped.content, fastestPlayers: 1.5 } }],
+  ])('rejects %s', (_name, input) => {
+    expect(() => parseStageConfig(input)).toThrow(/Invalid config stage\.json/);
+  });
+});

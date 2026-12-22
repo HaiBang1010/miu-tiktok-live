@@ -3,6 +3,14 @@
     "maxVisible": 3,
     "seconds": 3
   },
+  "content": {
+    "nicknameMaxChars": 16,
+    "largePromptMaxChars": 44,
+    "urgentSeconds": 5,
+    "fastestPlayers": 3,
+    "leaderboardPlayers": 5,
+    "summaryPlayers": 3
+  },
   "layout": {
     "stage": { "width": 1080, "height": 1920 },
     "safeArea": { "top": 160, "right": 160, "bottom": 480, "left": 48 },
