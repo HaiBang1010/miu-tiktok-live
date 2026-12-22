@@ -82,6 +82,24 @@ const stageConfigSchema = z.object({
     /** How long each toast stays on screen. */
     seconds: z.number().positive(),
   }),
+  /** What the content zone shows and how it keeps text readable. */
+  content: z.object({
+    /** Longer nicknames are cut to this many characters plus "…". */
+    nicknameMaxChars: z.number().int().positive(),
+    /**
+     * A question up to this many characters is drawn at the large size (56px);
+     * a longer one at the small size (44px), so it stays within three lines.
+     */
+    largePromptMaxChars: z.number().int().positive(),
+    /** The ring countdown pulses during the last this many seconds. */
+    urgentSeconds: z.number().int().nonnegative(),
+    /** Fastest correct players named at reveal. */
+    fastestPlayers: z.number().int().positive(),
+    /** Top players on the intermission leaderboard. */
+    leaderboardPlayers: z.number().int().positive(),
+    /** Top players on the session summary. */
+    summaryPlayers: z.number().int().positive(),
+  }),
   catClips: z.object({
     /** How long a level-up clip plays before the cat returns to its play state; match the clip's length. */
     levelUpClipSeconds: z.number().positive(),

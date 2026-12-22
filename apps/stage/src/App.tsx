@@ -1,22 +1,15 @@
-import {
-  CHOICE_LETTERS,
-  type CatView,
-  type LeaderboardView,
-  type LiveEvent,
-  type RoundView,
-  type SessionResultView,
-  type StageRect,
-} from '@miu/shared';
+import { type LiveEvent, type StageRect } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { catName } from './cats';
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
-import type { ContentZone, SessionZone } from './presenter';
+import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
 import { presenter, useStage } from './store';
 
 const { layout } = stageConfig;
+/** Each toast fades in and out within its configured time on screen. */
+const toastStyle: CSSProperties = { animationDuration: `${stageConfig.toasts.seconds}s` };
 const devFlags = readDevFlags(location.search);
 
 /** Scales the fixed stage (1080×1920) to fit the window (LIVE Studio uses exactly 1080×1920). */
@@ -73,140 +66,184 @@ function Guides() {
   );
 }
 
-const MAX_CORRECT_NAMES = 5;
+type ZoneOf<M extends ContentZone['mode']> = Extract<ContentZone, { mode: M }>;
 
-/** Question, countdown, answered counts and, after the answer window, the result. */
-function RoundPanel({
-  round,
-  secondsLeft,
-  cats,
-  paused,
-}: {
-  round: RoundView;
-  /** Null once the answer window has closed. */
-  secondsLeft: number | null;
-  cats: CatView[];
-  paused: boolean;
-}) {
-  const { result } = round;
-  const names = result?.correctPlayers.map((p) => p.nickname) ?? [];
-
+/** Each cat's number (its cat id) and name, so viewers know what to comment. */
+function JoiningPanel({ zone }: { zone: ZoneOf<'joining'> }) {
   return (
-    <section className="round-panel">
-      {!result && (
-        <span className="round-countdown">{paused ? vi.session.paused : secondsLeft}</span>
-      )}
-      <div className={`round-prompt${round.choices ? '' : ' fill-in'}`}>{round.prompt}</div>
-      {round.choices && (
-        <ol className="round-choices">
-          {round.choices.map((choice, i) => {
-            const letter = CHOICE_LETTERS[i] ?? '?';
-            const state = !result ? '' : letter === result.answer ? 'correct' : 'wrong';
-            return (
-              <li key={letter} className={`round-choice ${state}`}>
-                <b>{letter}</b> {choice}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      <div className="round-answered">
-        {cats.map((cat) => (
-          <span
-            key={cat.id}
-            className={result?.winnerCatId === cat.id ? 'round-winner' : ''}
-            style={{ background: cat.color }}
-          >
-            {result
-              ? vi.round.teamScore(result.teamScores[cat.id])
-              : vi.round.answered(round.answeredByTeam[cat.id])}
-            {result?.comebackCatIds.includes(cat.id) && (
-              <small className="round-comeback">{vi.round.comeback}</small>
-            )}
-          </span>
+    <section className="panel joining">
+      {zone.lobby && <div className="joining-lobby">{vi.lobbyTitle}</div>}
+      <div className="joining-hint">{vi.joinHint}</div>
+      <ol className="joining-cats">
+        {zone.cats.map((cat) => (
+          <li key={cat.id}>
+            <b className="joining-number" style={{ background: cat.color }}>
+              {cat.id}
+            </b>
+            <span>{cat.name}</span>
+          </li>
         ))}
+      </ol>
+    </section>
+  );
+}
+
+const RING_RADIUS = 52;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+/** The answer window as a ring that empties from `endsAt`, pulsing in the last seconds. */
+function CountdownRing({ countdown }: { countdown: CountdownView }) {
+  return (
+    <div className={`countdown${countdown.urgent ? ' urgent' : ''}`}>
+      <svg viewBox="0 0 120 120" aria-hidden>
+        <circle className="countdown-track" cx="60" cy="60" r={RING_RADIUS} />
+        <circle
+          className="countdown-ring"
+          cx="60"
+          cy="60"
+          r={RING_RADIUS}
+          strokeDasharray={RING_LENGTH}
+          strokeDashoffset={RING_LENGTH * (1 - countdown.fraction)}
+        />
+      </svg>
+      <span>{countdown.secondsLeft}</span>
+    </div>
+  );
+}
+
+function Choices({ choices }: { choices: (ChoiceView & { correct?: boolean })[] }) {
+  return (
+    <ol className="choices">
+      {choices.map(({ letter, text, correct }) => (
+        <li
+          key={letter}
+          className={`choice${correct === undefined ? '' : correct ? ' correct' : ' wrong'}`}
+        >
+          <b>{letter}</b>
+          <span>{text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Question, choices A–D or the fill-in hint, and the ring countdown; slides in per round. */
+function QuestionPanel({ zone }: { zone: ZoneOf<'question'> }) {
+  return (
+    <section className="panel question">
+      <CountdownRing countdown={zone.countdown} />
+      <div className={`prompt prompt-${zone.promptSize}`}>{zone.prompt}</div>
+      {zone.choices && <Choices choices={zone.choices} />}
+      <div className="hint">
+        {zone.guessLimit === null ? vi.round.answerHint : vi.round.fillInHint(zone.guessLimit)}
       </div>
-      {result && (
-        <div className="round-result-winner">
-          {result.winnerCatId === null
-            ? vi.round.noWinner
-            : vi.round.winner(catName(cats, result.winnerCatId))}
+    </section>
+  );
+}
+
+/** The correct choice in green, the round-winner banner and the fastest correct players. */
+function ResultPanel({ zone }: { zone: ZoneOf<'result'> }) {
+  const { winner } = zone;
+  return (
+    <section className="panel result">
+      <div className="prompt prompt-compact">{zone.prompt}</div>
+      {zone.choices ? (
+        <Choices choices={zone.choices} />
+      ) : (
+        <div className="answer">{vi.round.correctAnswer(zone.answer)}</div>
+      )}
+      <div
+        className={`banner${winner ? '' : ' no-winner'}`}
+        style={winner ? { borderColor: winner.color } : undefined}
+      >
+        {winner ? vi.round.winner(winner.name) : vi.round.noWinner}
+      </div>
+      {zone.fastest.length > 0 && (
+        <div className="player-grid">
+          <div className="player-grid-label">
+            {vi.round.fastest}
+            {zone.moreCorrect > 0 && <span> {vi.round.moreCorrect(zone.moreCorrect)}</span>}
+          </div>
+          {zone.fastest.map((name, i) => (
+            <div key={i} className="chip">
+              <span className="name">{name}</span>
+            </div>
+          ))}
         </div>
       )}
-      <div className="round-footer">
-        {!result
-          ? round.guessLimit === null
-            ? vi.round.answerHint
-            : vi.round.fillInHint(round.guessLimit)
-          : names.length === 0
-            ? `${vi.round.correctAnswer(result.answer)} · ${vi.round.nobodyCorrect}`
-            : `${vi.round.correctAnswer(result.answer)} · ${vi.round.correctPlayers(
-                names.slice(0, MAX_CORRECT_NAMES),
-                Math.max(0, names.length - MAX_CORRECT_NAMES),
-              )}`}
-      </div>
     </section>
   );
 }
 
-/** Team session scores and the session's top players, shown during intermission and summary. */
-function LeaderboardPanel({
-  leaderboard,
-  cats,
-  title = vi.leaderboard.title,
-  headline,
-}: {
-  leaderboard: LeaderboardView;
-  cats: CatView[];
-  title?: string;
-  headline?: string;
-}) {
+function PlayerRow({ player, rank }: { player: PlayerRowView; rank: number }) {
   return (
-    <section className="leaderboard">
-      <div className="leaderboard-title">{title}</div>
-      {headline && <div className="round-result-winner">{headline}</div>}
+    <li>
+      <span className="rank">{rank}</span>
+      <span className="dot" style={{ background: player.cat.color }} />
+      <span className="name">{player.nickname}</span>
+      <b>{vi.leaderboard.points(player.points)}</b>
+    </li>
+  );
+}
+
+/**
+ * Team session scores, rounds won and the top players, one per row so long
+ * nicknames stay whole; slides in at intermission.
+ */
+function LeaderboardPanel({ zone }: { zone: ZoneOf<'leaderboard'> }) {
+  return (
+    <section className="panel leaderboard">
       <ol className="leaderboard-teams">
-        {leaderboard.teams.map((team) => {
-          const cat = cats.find((c) => c.id === team.catId);
-          return (
-            <li key={team.catId} style={{ borderColor: cat?.color }}>
-              <span>{catName(cats, team.catId)}</span>
-              <b>{vi.leaderboard.teamScore(team.sessionScore)}</b>
-            </li>
-          );
-        })}
+        {zone.teams.map((team) => (
+          <li key={team.cat.id} style={{ borderColor: team.cat.color }}>
+            <span className="name">{team.cat.name}</span>
+            <b>{vi.leaderboard.points(team.score)}</b>
+            <span className="wins">{vi.leaderboard.roundsWon(team.roundsWon)}</span>
+          </li>
+        ))}
       </ol>
-      {leaderboard.players.length > 0 && (
-        <>
-          <div className="leaderboard-subtitle">{vi.leaderboard.playersTitle}</div>
-          <ol className="leaderboard-players">
-            {leaderboard.players.map((player) => (
-              <li key={player.userId}>
-                <span
-                  className="leaderboard-dot"
-                  style={{ background: cats.find((c) => c.id === player.catId)?.color }}
-                />
-                <span>{player.nickname}</span>
-                <b>{vi.leaderboard.playerPoints(player.points)}</b>
-              </li>
-            ))}
-          </ol>
-        </>
+      <ol className="leaderboard-players">
+        {zone.players.map((player, i) => (
+          <PlayerRow key={player.userId} player={player} rank={i + 1} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Session winner, team scores with the cat EXP earned and level-ups, and the top players. */
+function SummaryPanel({ zone }: { zone: ZoneOf<'summary'> }) {
+  const names = zone.winners.map((cat) => cat.name);
+  return (
+    <section className="panel summary">
+      <div className={`banner${names.length === 0 ? ' no-winner' : ''}`}>
+        {names.length === 0 ? vi.session.noWinner : vi.session.winners(names)}
+      </div>
+      <ol className="summary-teams">
+        {zone.teams.map((team) => (
+          <li key={team.cat.id}>
+            <span className="dot" style={{ background: team.cat.color }} />
+            <span className="name">{team.cat.name}</span>
+            <span className="score">{vi.summary.teamScore(team.score)}</span>
+            <b className="exp">{vi.summary.expGained(team.expGained)}</b>
+            <span className="level-up">
+              {team.levelUp !== null && vi.summary.levelUp(team.levelUp)}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {zone.players.length > 0 && (
+        <div className="player-grid">
+          <div className="player-grid-label">{vi.summary.playersTitle}</div>
+          {zone.players.map((player) => (
+            <div key={player.userId} className="chip team" style={{ borderColor: player.cat.color }}>
+              <span className="name">{player.nickname}</span>
+              <b>{vi.leaderboard.points(player.points)}</b>
+            </div>
+          ))}
+        </div>
       )}
     </section>
-  );
-}
-
-/** The session result after the host pressed End. */
-function SummaryPanel({ result, cats }: { result: SessionResultView; cats: CatView[] }) {
-  const names = result.winnerCatIds.map((id) => catName(cats, id));
-  return (
-    <LeaderboardPanel
-      leaderboard={result}
-      cats={cats}
-      title={vi.session.summaryTitle}
-      headline={names.length === 0 ? vi.session.noWinner : vi.session.winners(names)}
-    />
   );
 }
 
@@ -230,54 +267,30 @@ function describe(event: LiveEvent): string {
   }
 }
 
-/** The content zone for a session state; `paused` marks the round countdown as paused. */
-function SessionContent({
-  zone,
-  cats,
-  paused,
-}: {
-  zone: SessionZone;
-  cats: CatView[];
-  paused: boolean;
-}) {
+function Content({ zone }: { zone: ContentZone }) {
   switch (zone.mode) {
-    case 'question':
-    case 'result':
-      return (
-        <RoundPanel
-          key={zone.round.roundId}
-          round={zone.round}
-          secondsLeft={zone.mode === 'question' ? zone.secondsLeft : null}
-          cats={cats}
-          paused={paused}
-        />
-      );
-    case 'leaderboard':
-      return <LeaderboardPanel leaderboard={zone.leaderboard} cats={cats} />;
-    case 'summary':
-      return <SummaryPanel result={zone.result} cats={cats} />;
     case 'joining':
-      return (
-        <section className="joining">{zone.lobby ? vi.session.lobby : vi.joinHint}</section>
-      );
+      return <JoiningPanel zone={zone} />;
+    case 'question':
+      // Keyed by round so each new question slides in.
+      return <QuestionPanel key={zone.roundId} zone={zone} />;
+    case 'result':
+      return <ResultPanel key={zone.roundId} zone={zone} />;
+    case 'leaderboard':
+      return <LeaderboardPanel zone={zone} />;
+    case 'summary':
+      return <SummaryPanel zone={zone} />;
+    case 'paused':
+      return <section className="panel paused">{vi.session.paused}</section>;
     case 'blank':
       return null;
   }
-}
-
-function Content({ zone, cats }: { zone: ContentZone; cats: CatView[] }) {
-  return zone.mode === 'paused' ? (
-    <SessionContent zone={zone.behind} cats={cats} paused />
-  ) : (
-    <SessionContent zone={zone} cats={cats} paused={false} />
-  );
 }
 
 export function App() {
   const scale = useStageScale();
   const { presenter: state, now, socket } = useStage();
   const view = presenter.present(state, now);
-  const cats = view.catTiles.map((tile) => tile.cat);
   const { stage, zones, catTileGap, background } = layout;
 
   return (
@@ -301,12 +314,12 @@ export function App() {
       </Zone>
 
       <Zone name="content" rect={zones.content}>
-        <Content zone={view.contentZone} cats={cats} />
+        <Content zone={view.contentZone} />
       </Zone>
 
       <Zone name="toast-strip" rect={zones.toastStrip}>
         {view.toasts.visible.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`}>
+          <div key={t.id} className={`toast toast-${t.kind}`} style={toastStyle}>
             {t.text}
           </div>
         ))}

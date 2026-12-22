@@ -7,12 +7,13 @@ import {
   type BridgeView,
   type CatId,
   type CatPlayState,
+  CHOICE_LETTERS,
   type CatView,
+  type ChoiceLetter,
   type GameSnapshot,
-  type LeaderboardView,
   type LiveEvent,
+  type PlayerResultView,
   type RoundView,
-  type SessionResultView,
   type SfxCue,
   type StageConfig,
   type StageEvent,
@@ -24,18 +25,81 @@ import { catName } from './cats';
 /** Live events kept for the debug panel (a dev aid, not a game rule). */
 const MAX_DEBUG_EVENTS = 30;
 
-/** What the content zone shows for a session state that is not paused. */
-export type SessionZone =
-  | { mode: 'joining'; lobby: boolean }
-  | { mode: 'question'; round: RoundView; secondsLeft: number }
-  | { mode: 'result'; round: RoundView }
-  | { mode: 'leaderboard'; leaderboard: LeaderboardView }
-  | { mode: 'summary'; result: SessionResultView }
+/** A multiple-choice option; `correct` is known once the answer window has closed. */
+export interface ChoiceView {
+  letter: ChoiceLetter;
+  text: string;
+}
+
+export interface TeamRowView {
+  cat: CatView;
+  score: number;
+  roundsWon: number;
+}
+
+export interface PlayerRowView {
+  userId: string;
+  /** Cut to the configured length. */
+  nickname: string;
+  /** The team the player scored for. */
+  cat: CatView;
+  points: number;
+}
+
+/** The ring countdown in the top-right corner of the question. */
+export interface CountdownView {
+  secondsLeft: number;
+  /** Share of the answer window still left, 1 when it opens and 0 when it closes. */
+  fraction: number;
+  /** The last seconds: the ring pulses. */
+  urgent: boolean;
+}
+
+/** Large is 56px, small 44px; either way the question stays within three lines. */
+export type PromptSize = 'large' | 'small';
+
+/** What the content zone shows. */
+export type ContentZone =
+  /** Joining instructions; each cat's number is its cat id. */
+  | { mode: 'joining'; lobby: boolean; cats: CatView[] }
+  | {
+      mode: 'question';
+      roundId: string;
+      prompt: string;
+      promptSize: PromptSize;
+      /** Null for a fill-in question. */
+      choices: ChoiceView[] | null;
+      /** Guesses per team member on a fill-in question; null for multiple choice. */
+      guessLimit: number | null;
+      countdown: CountdownView;
+    }
+  | {
+      mode: 'result';
+      roundId: string;
+      prompt: string;
+      promptSize: PromptSize;
+      choices: (ChoiceView & { correct: boolean })[] | null;
+      /** The correct letter, or the answer of a fill-in question. */
+      answer: string;
+      /** The round winner; null when no team won. */
+      winner: CatView | null;
+      /** Nicknames of the first correct answers, fastest first. */
+      fastest: string[];
+      /** Correct players not named in `fastest`. */
+      moreCorrect: number;
+    }
+  | { mode: 'leaderboard'; teams: TeamRowView[]; players: PlayerRowView[] }
+  | {
+      mode: 'summary';
+      /** Empty when no team scored; several when the win is shared. */
+      winners: CatView[];
+      teams: (TeamRowView & { expGained: number; levelUp: number | null })[];
+      players: PlayerRowView[];
+    }
+  /** The host paused: the pause message replaces whatever the session was showing. */
+  | { mode: 'paused' }
   /** A state whose data has not arrived yet; nothing is drawn. */
   | { mode: 'blank' };
-
-/** What the content zone shows: the pause message over the session state's own zone. */
-export type ContentZone = SessionZone | { mode: 'paused'; behind: SessionZone };
 
 /** Everything the overlay draws at one moment. */
 export interface StageView {
@@ -108,6 +172,8 @@ export interface PresenterState {
   notices: Notice[];
   nextNoticeId: number;
   debugEvents: LiveEvent[];
+  /** The answer window of the round on screen, as first seen; a resume keeps it. */
+  countdown: { roundId: string; totalMs: number } | undefined;
   /** SFX cues set off by events, waiting for `takeCues`. */
   pendingCues: SfxCue[];
   /** Type of the last event received; null before the first. */
@@ -127,14 +193,17 @@ export function createStagePresenter(
   toastConfig: StageConfig['toasts'],
   audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
   catClipConfig: StageConfig['catClips'],
+  contentConfig: StageConfig['content'],
 ) {
   const toastMs = toastConfig.seconds * 1000;
   const levelUpMs = catClipConfig.levelUpClipSeconds * 1000;
+  const cut = (nickname: string) => truncateNickname(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
     snapshot: undefined,
     notices: [],
     nextNoticeId: 1,
     debugEvents: [],
+    countdown: undefined,
     pendingCues: [],
     lastEventType: null,
     cuedUntil: null,
@@ -157,9 +226,10 @@ export function createStagePresenter(
       debugEvents,
       pendingCues,
       lastEventType: event.type,
+      countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, now, levelUpMs),
     };
-    const notice = noticeFor(event, snapshot);
+    const notice = noticeFor(event, snapshot, cut);
     if (!notice) return next;
     // Toasts are shown in arrival order, each for the same time, so a new one
     // takes the slot of the toast `maxVisible` places before it once that ends.
@@ -179,7 +249,7 @@ export function createStagePresenter(
       header: {
         roundNumber: snapshot?.session.roundNumber || null,
       },
-      contentZone: contentZone(snapshot, now),
+      contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
       catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
       toasts: {
         visible: state.notices.filter((n) => n.shownAt <= now && now < n.shownAt + toastMs).map(toView),
@@ -191,6 +261,110 @@ export function createStagePresenter(
         bridge: snapshot?.bridge,
         viewers: snapshot?.viewers ?? 0,
       },
+    };
+  }
+
+  function contentZone(
+    snapshot: GameSnapshot,
+    countdown: PresenterState['countdown'],
+    now: number,
+  ): ContentZone {
+    const { state, paused } = snapshot.session;
+    if (paused) return { mode: 'paused' };
+    const cat = (catId: CatId) => snapshot.cats.find((c) => c.id === catId);
+    const playerRow = (p: PlayerResultView): PlayerRowView[] => {
+      const c = cat(p.catId);
+      return c ? [{ userId: p.userId, nickname: cut(p.nickname), cat: c, points: p.points }] : [];
+    };
+    switch (state) {
+      case 'idle':
+      case 'lobby':
+        return { mode: 'joining', lobby: state === 'lobby', cats: snapshot.cats };
+      case 'answering':
+      case 'reveal':
+      case 'celebrate': {
+        const { round } = snapshot;
+        if (!round) return { mode: 'blank' };
+        const { result } = round;
+        const question = {
+          roundId: round.roundId,
+          prompt: round.prompt,
+          promptSize: promptSize(round.prompt),
+        };
+        // Until round.closed arrives the round is still shown as a question.
+        if (!result) {
+          return {
+            mode: 'question',
+            ...question,
+            choices: choices(round),
+            guessLimit: round.guessLimit,
+            countdown: countdownView(round, countdown, now),
+          };
+        }
+        const names = result.correctPlayers.map((p) => cut(p.nickname));
+        return {
+          mode: 'result',
+          ...question,
+          choices: choices(round)?.map((c) => ({ ...c, correct: c.letter === result.answer })) ?? null,
+          answer: result.answer,
+          winner: (result.winnerCatId !== null && cat(result.winnerCatId)) || null,
+          fastest: names.slice(0, contentConfig.fastestPlayers),
+          moreCorrect: Math.max(0, names.length - contentConfig.fastestPlayers),
+        };
+      }
+      case 'intermission': {
+        const { teams, players } = snapshot.leaderboard;
+        return {
+          mode: 'leaderboard',
+          teams: teams.flatMap((t) => {
+            const c = cat(t.catId);
+            return c ? [{ cat: c, score: t.sessionScore, roundsWon: t.roundsWon }] : [];
+          }),
+          players: players.slice(0, contentConfig.leaderboardPlayers).flatMap(playerRow),
+        };
+      }
+      case 'summary': {
+        const result = snapshot.sessionResult;
+        if (!result) return { mode: 'blank' };
+        return {
+          mode: 'summary',
+          winners: result.winnerCatIds.flatMap((id) => cat(id) ?? []),
+          teams: result.teams.flatMap((t) => {
+            const c = cat(t.catId);
+            if (!c) return [];
+            const levelUp = result.levelUps.find((l) => l.catId === t.catId)?.level ?? null;
+            return [
+              {
+                cat: c,
+                score: t.sessionScore,
+                roundsWon: t.roundsWon,
+                expGained: result.catExpGained[t.catId],
+                levelUp,
+              },
+            ];
+          }),
+          players: result.players.slice(0, contentConfig.summaryPlayers).flatMap(playerRow),
+        };
+      }
+    }
+  }
+
+  function promptSize(prompt: string): PromptSize {
+    return Array.from(prompt).length <= contentConfig.largePromptMaxChars ? 'large' : 'small';
+  }
+
+  function countdownView(
+    round: RoundView,
+    countdown: PresenterState['countdown'],
+    now: number,
+  ): CountdownView {
+    const leftMs = Math.max(0, round.endsAt - now);
+    const totalMs = countdown?.roundId === round.roundId ? countdown.totalMs : leftMs;
+    const secondsLeft = Math.ceil(leftMs / 1000);
+    return {
+      secondsLeft,
+      fraction: totalMs > 0 ? Math.min(1, leftMs / totalMs) : 0,
+      urgent: secondsLeft <= contentConfig.urgentSeconds,
     };
   }
 
@@ -283,47 +457,37 @@ function audioView(snapshot: GameSnapshot | undefined): AudioView {
   return { music: snapshot.audio.musicOn, masterVolume: snapshot.audio.masterVolume };
 }
 
-function contentZone(snapshot: GameSnapshot | undefined, now: number): ContentZone {
-  if (!snapshot) return { mode: 'blank' };
-  const zone = sessionZone(snapshot, now);
-  return snapshot.session.paused ? { mode: 'paused', behind: zone } : zone;
+/** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */
+function countdownFor(
+  current: PresenterState['countdown'],
+  snapshot: GameSnapshot | undefined,
+  now: number,
+): PresenterState['countdown'] {
+  const round = snapshot?.round;
+  if (!round || round.result) return current;
+  if (current?.roundId === round.roundId) return current;
+  return { roundId: round.roundId, totalMs: Math.max(0, round.endsAt - now) };
 }
 
-function sessionZone(snapshot: GameSnapshot, now: number): SessionZone {
-  const { state } = snapshot.session;
-  switch (state) {
-    case 'idle':
-    case 'lobby':
-      return { mode: 'joining', lobby: state === 'lobby' };
-    case 'answering':
-    case 'reveal':
-    case 'celebrate': {
-      const { round } = snapshot;
-      if (!round) return { mode: 'blank' };
-      // Until round.closed arrives the round is still shown as a question.
-      if (!round.result) {
-        return { mode: 'question', round, secondsLeft: secondsLeft(round.endsAt, now) };
-      }
-      return { mode: 'result', round };
-    }
-    case 'intermission':
-      return { mode: 'leaderboard', leaderboard: snapshot.leaderboard };
-    case 'summary':
-      return snapshot.sessionResult
-        ? { mode: 'summary', result: snapshot.sessionResult }
-        : { mode: 'blank' };
-  }
+function choices(round: RoundView): ChoiceView[] | null {
+  return (
+    round.choices?.map((text, i) => ({ letter: CHOICE_LETTERS[i] ?? CHOICE_LETTERS[0], text })) ?? null
+  );
 }
 
-function secondsLeft(endsAt: number, now: number): number {
-  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+/** Cuts a nickname to `max` characters plus "…", so one long name cannot break the layout. */
+export function truncateNickname(nickname: string, max: number): string {
+  const chars = Array.from(nickname);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : nickname;
 }
 
 function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
   const { round } = snapshot;
   return snapshot.cats.map((cat) => {
-    const play = snapshot.catPlay[cat.id];
-    const levelUp = levelingUp.has(cat.id);
+    // While the host pauses, every cat shows idle whatever clip core asked for.
+    const { paused } = snapshot.session;
+    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
+    const levelUp = !paused && levelingUp.has(cat.id);
     return {
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
@@ -358,22 +522,23 @@ function toView({ id, kind, text }: Notice): ToastView {
 function noticeFor(
   event: StageEvent,
   snapshot: GameSnapshot | undefined,
+  cut: (nickname: string) => string,
 ): { kind: ToastKind; text: string } | undefined {
   const name = (catId: CatView['id']) => catName(snapshot?.cats ?? [], catId);
   switch (event.type) {
     case 'team.joined':
       return event.switched
-        ? { kind: 'switch', text: vi.toast.switched(event.nickname, name(event.catId)) }
-        : { kind: 'join', text: vi.toast.joined(event.nickname, name(event.catId)) };
+        ? { kind: 'switch', text: vi.toast.switched(cut(event.nickname), name(event.catId)) }
+        : { kind: 'join', text: vi.toast.joined(cut(event.nickname), name(event.catId)) };
     case 'toast':
       return { kind: event.kind, text: event.text };
     case 'player.score':
       return {
         kind: 'score',
-        text: vi.scoreCard(event.nickname, name(event.catId), event.points, event.rank),
+        text: vi.scoreCard(cut(event.nickname), name(event.catId), event.points, event.rank),
       };
     case 'team.reminder':
-      return { kind: 'reminder', text: vi.teamReminder(event.nicknames, event.others) };
+      return { kind: 'reminder', text: vi.teamReminder(event.nicknames.map(cut), event.others) };
     case 'cat.levelup':
       return { kind: 'levelUp', text: vi.toast.levelUp(name(event.catId), event.level) };
     default:

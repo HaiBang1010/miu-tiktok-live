@@ -16,10 +16,10 @@ export const vi = {
   members: (n: number) => `${n} thành viên`,
   catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
+  /** Above the joining instructions while the host has opened the lobby. */
+  lobbyTitle: 'Sắp bắt đầu!',
   session: {
-    lobby: 'Sắp bắt đầu! Comment 1, 2, 3 hoặc 4 để vào đội',
-    paused: 'Tạm dừng',
-    summaryTitle: 'Tổng kết buổi live',
+    paused: 'Tạm dừng, chờ chút nhé',
     /** One or more session winners (a tie is shared). */
     winners: (catNames: string[]) =>
       catNames.length > 1
@@ -33,22 +33,25 @@ export const vi = {
     fillInHint: (guesses: number) =>
       `Comment đáp án để trả lời · mỗi người đoán tối đa ${guesses} lần`,
     answered: (n: number) => `${n} đã trả lời`,
-    correctAnswer: (letter: string) => `Đáp án đúng: ${letter}`,
-    correctPlayers: (names: string[], others: number) =>
-      others > 0
-        ? `Trả lời đúng: ${names.join(', ')} và ${others} bạn khác`
-        : `Trả lời đúng: ${names.join(', ')}`,
-    nobodyCorrect: 'Chưa ai trả lời đúng câu này',
+    correctAnswer: (answer: string) => `Đáp án đúng: ${answer}`,
+    /** Before the fastest correct players' nicknames at reveal. */
+    fastest: 'Nhanh nhất:',
+    moreCorrect: (n: number) => `+${n} bạn`,
     teamScore: (score: number) => `+${formatScore(score)}`,
     comeback: 'Lội ngược dòng',
     winner: (catName: string) => `${catName} thắng vòng này!`,
     noWinner: 'Vòng này không có đội thắng',
   },
   leaderboard: {
-    title: 'Bảng xếp hạng',
+    /** Team session score or player points; the panel title says they are points. */
+    points: (score: number) => formatScore(score),
+    roundsWon: (n: number) => `🏆 ${n}`,
+  },
+  summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
-    playersTitle: 'Top người chơi',
-    playerPoints: (points: number) => `${points} điểm`,
+    expGained: (exp: number) => `+${exp} EXP`,
+    levelUp: (level: number) => `Lên cấp ${level}!`,
+    playersTitle: 'Top',
   },
   adminWarning: {
     streamEnded: 'Live đã dừng, bấm End để lưu EXP',

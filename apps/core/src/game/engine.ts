@@ -682,14 +682,18 @@ export class GameEngine {
     }
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     const outcome = this.sessionOutcome();
+    const { catExpGained, levelUps } = this.applyProgression(outcome, discardedRounds);
     this.sessionResult = {
       teams: rankTeams(outcome.sessionScores, outcome.roundsWon),
       winnerCatIds: outcome.winnerCatIds,
       players: topPlayers(outcome.players, TOP_PLAYERS_LIMIT),
       rounds: outcome.rounds,
+      catExpGained,
+      levelUps,
     };
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
-    this.applyProgression(outcome, discardedRounds);
+    this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
+    for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
   }
 
   /** What the store keeps of the running session. */
@@ -706,11 +710,14 @@ export class GameEngine {
   }
 
   /**
-   * Stores the ended session with its cat and player EXP, then shows every
-   * cat that reached a new level.
+   * Stores the ended session with its cat and player EXP. Returns the EXP each
+   * cat earned and the cats that reached a new level.
    */
-  private applyProgression(outcome: SessionOutcome, discardedRounds: number[]): void {
-    const { cats, levelUps } = saveEndedSession(
+  private applyProgression(
+    outcome: SessionOutcome,
+    discardedRounds: number[],
+  ): Pick<SessionResultView, 'catExpGained' | 'levelUps'> {
+    const { cats, catExpGained, levelUps } = saveEndedSession(
       this.deps.store,
       this.deps.game.progression,
       this.sessionRecord(),
@@ -723,8 +730,7 @@ export class GameEngine {
       this.catProgress,
     );
     this.catProgress = cats;
-    this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
-    for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
+    return { catExpGained, levelUps };
   }
 
   /** Every cat as the overlay shows it: its look, level and progress towards the next level. */

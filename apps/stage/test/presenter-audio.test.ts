@@ -17,6 +17,14 @@ const presenter = createStagePresenter(
   { maxVisible: 3, seconds: 3 },
   { countdownTickSeconds: 5 },
   { levelUpClipSeconds: 4 },
+  {
+    nicknameMaxChars: 16,
+    largePromptMaxChars: 44,
+    urgentSeconds: 5,
+    fastestPlayers: 3,
+    leaderboardPlayers: 5,
+    summaryPlayers: 3,
+  },
 );
 
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
