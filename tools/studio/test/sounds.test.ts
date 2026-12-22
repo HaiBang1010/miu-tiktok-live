@@ -16,6 +16,7 @@ const audio: AudioConfig = {
     levelUp: { file: 'assets/sfx/nested/level-up.ogg', volume: 1 },
   },
   countdownTickSeconds: 5,
+  defaults: { musicOn: true, masterVolume: 1 },
 };
 
 /** Duration in seconds and the codec of an audio file, read back with ffprobe. */

@@ -1,7 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyStageEvent, type GameSnapshot, type LiveEvent, type StageEvent } from '@miu/shared';
+import {
+  applyStageEvent,
+  type AudioSettings,
+  type GameSnapshot,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
@@ -82,6 +88,7 @@ function setup(
     round?: Partial<GameConfig['round']>;
     teams?: Partial<GameConfig['teams']>;
     progression?: Partial<GameConfig['progression']>;
+    audio?: AudioSettings;
   } = {},
 ) {
   const store = options.store ?? openStore(':memory:');
@@ -97,6 +104,7 @@ function setup(
     },
     cats,
     bridgeMode: 'mock',
+    audio: options.audio ?? { musicOn: true, masterVolume: 1 },
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
     clock: systemClock,
@@ -2233,6 +2241,93 @@ describe('GameEngine full session (week 2 acceptance)', () => {
     expect(history?.memberships.find((m) => m.userId === 'c2')).toMatchObject({ catId: 4, switches: 1 });
 
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine audio settings', () => {
+  it('starts with the music switch and master volume from the audio config', () => {
+    const { engine } = setup(questions, {}, { audio: { musicOn: false, masterVolume: 0.6 } });
+    expect(engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0.6 });
+  });
+
+  it('applies the music and master volume host commands, and a fresh snapshot keeps them', () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+
+    expect(ctx.engine.command({ type: 'setMusic', enabled: false })).toEqual({ ok: true });
+    expect(ctx.engine.command({ type: 'setMasterVolume', volume: 0.25 })).toEqual({ ok: true });
+
+    // A reloaded overlay asks for a fresh snapshot.
+    expect(ctx.engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0.25 });
+    expect(ctx.ofType('audio.settings').map((e) => e.audio)).toEqual([
+      { musicOn: false, masterVolume: 1 },
+      { musicOn: false, masterVolume: 0.25 },
+    ]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('accepts audio commands in every session state, even mid-round and paused', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.command({ type: 'pause' });
+
+    expect(ctx.engine.command({ type: 'setMusic', enabled: false })).toEqual({ ok: true });
+    expect(ctx.engine.command({ type: 'setMasterVolume', volume: 0 })).toEqual({ ok: true });
+    expect(ctx.engine.snapshot().audio).toEqual({ musicOn: false, masterVolume: 0 });
+    expect(ctx.engine.snapshot().session).toMatchObject({ state: 'answering', paused: true });
+  });
+
+  it('warns the host while the stage reports its audio blocked, and clears it once audio plays', () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+
+    ctx.engine.stageAudio('stage-1', 'blocked');
+    const warning = { kind: 'audioBlocked', text: locale.adminWarning.audioBlocked };
+    expect(ctx.ofType('admin.warning')).toEqual([{ type: 'admin.warning', warning }]);
+    expect(ctx.engine.snapshot().warnings).toEqual([warning]);
+
+    ctx.engine.stageAudio('stage-1', 'resumed');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([
+      { type: 'admin.warningCleared', kind: 'audioBlocked' },
+    ]);
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('ignores a resumed report when no block was reported', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('stage-1', 'resumed');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([]);
+  });
+
+  it('keeps the warning while any connected stage is still blocked', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('obs', 'blocked');
+    ctx.engine.stageAudio('preview', 'blocked');
+    expect(ctx.ofType('admin.warning')).toHaveLength(1);
+
+    ctx.engine.stageAudio('preview', 'resumed');
+    expect(ctx.engine.snapshot().warnings.map((w) => w.kind)).toEqual(['audioBlocked']);
+
+    ctx.engine.stageAudio('obs', 'resumed');
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+  });
+
+  it('clears the warning when the blocked stage disconnects, e.g. the overlay is reloaded', () => {
+    const ctx = setup();
+    ctx.engine.stageAudio('stage-1', 'blocked');
+
+    ctx.engine.stageLeft('stage-1');
+    expect(ctx.ofType('admin.warningCleared')).toEqual([
+      { type: 'admin.warningCleared', kind: 'audioBlocked' },
+    ]);
+    expect(ctx.engine.snapshot().warnings).toEqual([]);
+
+    // A stage that never reported a block leaving changes nothing.
+    ctx.engine.stageLeft('stage-2');
+    expect(ctx.ofType('admin.warningCleared')).toHaveLength(1);
   });
 });
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { catManifestSchema, type CatManifestEntry } from '@miu/shared';
+import { catManifestSchema, parseAudioConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
@@ -85,6 +85,7 @@ export interface AppConfig {
   env: Env;
   game: GameConfig;
   cats: CatManifestEntry[];
+  audio: AudioConfig;
   bannedWords: string[];
 }
 
@@ -96,15 +97,18 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown, source: string): 
   return parsed.data;
 }
 
-function readJson<T>(file: string, schema: z.ZodType<T>): T {
-  const path = join(CONFIG_DIR, file);
-  let json: unknown;
+/** Reads a config file as JSON, not yet validated. */
+function readRawJson(path: string): unknown {
   try {
-    json = JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
     throw new Error(`Invalid config ${path}: ${(error as Error).message}`, { cause: error });
   }
-  return parseOrThrow(schema, json, path);
+}
+
+function readJson<T>(file: string, schema: z.ZodType<T>): T {
+  const path = join(CONFIG_DIR, file);
+  return parseOrThrow(schema, readRawJson(path), path);
 }
 
 /** Validates game rules; throws a readable error naming every invalid key. */
@@ -125,6 +129,12 @@ export function readCatsConfig(): CatManifestEntry[] {
   return readJson('cats.json', catManifestSchema).cats;
 }
 
+/** The audio config; core only uses its defaults for the host's music switch and master volume. */
+export function readAudioConfig(): AudioConfig {
+  const path = join(CONFIG_DIR, 'audio.json');
+  return parseAudioConfig(readRawJson(path), path);
+}
+
 export function loadConfig(): AppConfig {
   try {
     process.loadEnvFile(join(ROOT_DIR, '.env'));
@@ -136,6 +146,7 @@ export function loadConfig(): AppConfig {
     env,
     game: readGameConfig(),
     cats: readCatsConfig(),
+    audio: readAudioConfig(),
     bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
   };
 }

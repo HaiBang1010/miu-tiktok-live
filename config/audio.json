@@ -7,5 +7,6 @@
     "roundWinner": { "file": "assets/sfx/round-winner.wav", "volume": 1 },
     "levelUp": { "file": "assets/sfx/level-up.wav", "volume": 1 }
   },
-  "countdownTickSeconds": 5
+  "countdownTickSeconds": 5,
+  "defaults": { "musicOn": true, "masterVolume": 1 }
 }

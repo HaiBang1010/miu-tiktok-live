@@ -275,11 +275,12 @@ function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
 }
 
 /**
- * Music plays once the stage is connected to core. This is the one place the
- * host's music switch and master volume will be read from the snapshot.
+ * Music plays once the stage is connected to core and while the host has it on.
+ * This is the one place the host's music switch and master volume are read.
  */
 function audioView(snapshot: GameSnapshot | undefined): AudioView {
-  return { music: snapshot !== undefined, masterVolume: 1 };
+  if (!snapshot) return { music: false, masterVolume: 1 };
+  return { music: snapshot.audio.musicOn, masterVolume: snapshot.audio.masterVolume };
 }
 
 function contentZone(snapshot: GameSnapshot | undefined, now: number): ContentZone {
