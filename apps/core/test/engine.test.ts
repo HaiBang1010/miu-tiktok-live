@@ -182,6 +182,15 @@ describe('GameEngine', () => {
     expect(ofType('team.joined')[0]?.nickname).toBe('*******');
   });
 
+  it('tells the overlay about a follow with the sanitized nickname, so the overlay builds the toast', () => {
+    const { engine, ofType } = setup();
+    engine.handle({ type: 'follow', userId: 'u9', nickname: 'badname', ts: 0 });
+    expect(ofType('viewer.followed')).toEqual([
+      { type: 'viewer.followed', userId: 'u9', nickname: '*******' },
+    ]);
+    expect(ofType('toast')).toEqual([]);
+  });
+
   it('tracks viewers and bridge status in the snapshot', () => {
     const { engine } = setup();
     engine.handle({ type: 'viewers', count: 42, ts: 0 });
@@ -741,11 +750,60 @@ describe('GameEngine end session', () => {
     expect(engine.snapshot().session).toMatchObject({ state: 'summary', roundNumber: 1 });
     expect(ofType('session.result').at(-1)?.result).toEqual(roundOneResult);
     expect(engine.snapshot().round).toBeNull();
-    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+    // Team 1 won the session on round 1 alone: its cat dances, the others look sad.
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
     // The discarded round never reaches reveal or celebrate afterwards.
     const closedBefore = ofType('round.closed').length;
     vi.advanceTimersByTime(30_000);
     expect(ofType('round.closed')).toHaveLength(closedBefore);
+  });
+
+  it('the session winner dances and the other cats look sad through summary, then all go idle', () => {
+    const { engine, ofType } = afterOneRound();
+    const before = ofType('cat.play').length;
+    engine.command({ type: 'endSession' });
+
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    expect(ofType('cat.play').slice(before).map((e) => [e.catId, e.state])).toEqual([
+      [1, 'dance'],
+      [2, 'sad'],
+      [3, 'sad'],
+      [4, 'sad'],
+    ]);
+
+    vi.advanceTimersByTime(20_000);
+    expect(engine.snapshot().session.state).toBe('idle');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('every cat that shares the session win dances', () => {
+    // No comeback boost, so team 3's round 2 ties team 1's round 1.
+    const ctx = setup(questions, { comebackMultiplier: 1 });
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u3', '3'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u3', 'D'));
+    vi.advanceTimersByTime(30_000);
+    expect(ctx.engine.snapshot().leaderboard.teams.filter((t) => t.sessionScore === 15)).toHaveLength(2);
+
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.engine.snapshot().sessionResult?.winnerCatIds).toEqual([1, 3]);
+    expect(ctx.engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'dance', 4: 'sad' });
+  });
+
+  it('with no session winner every cat stays idle through summary', () => {
+    const ctx = setup();
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.engine.snapshot().session.state).toBe('summary');
+    expect(ctx.engine.snapshot().sessionResult?.winnerCatIds).toEqual([]);
+    expect(ctx.engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
   });
 
   it('End while paused discards the paused round', () => {
@@ -1950,6 +2008,8 @@ describe('GameEngine crash safety', () => {
       ],
     });
     expect(after.events.reduce(applyStageEvent, initial)).toEqual(after.engine.snapshot());
+    // Ending there shows the same summary as End: the session winner dances, the others look sad.
+    expect(snapshot.catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
 
     // 45 × 1.2 = 54 for the session winner; 39 for team 2.
     expect(store.cats().map((c) => c.exp)).toEqual([54, 39, 0, 0]);

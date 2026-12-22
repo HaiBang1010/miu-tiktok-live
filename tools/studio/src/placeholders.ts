@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expectedClips, type CatManifestEntry, type ExpectedClip } from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
 import { CLIP_FPS, CLIP_SIZE, PLACEHOLDER_SECONDS } from './clip-standard.js';
 import { ffmpegPath, runTool, type FfmpegBinaries } from './ffmpeg.js';
-import { lighten, parseHexColor, renderCatSprite } from './sprite.js';
+import { lighten, parseHexColor, renderPlaceholderArt } from './placeholder-art.js';
 
 export interface PlaceholderOptions extends FfmpegBinaries {
   cats: readonly CatManifestEntry[];
@@ -13,8 +14,10 @@ export interface PlaceholderOptions extends FfmpegBinaries {
   /** Square frame size in pixels; the clip standard by default. */
   size?: number;
   fps?: number;
-  /** Length of every clip; each state's placeholder length by default. */
+  /** Length of every looping-state clip; each state's placeholder length by default. */
   durationSeconds?: number;
+  /** Length of the level-up clips: `catClips.levelUpClipSeconds` from config/stage.json. */
+  levelUpClipSeconds: number;
   /** Called after each clip is written, with its manifest path. */
   onClip?: (path: string) => void;
 }
@@ -40,7 +43,7 @@ function motion(state: ExpectedClip['state'], frame: number, seconds: number) {
     }
     case 'sad': // droops down, then slowly recovers
       return { x: centerX, y: `${centerY}+${frame * 0.12}*sin(PI*t/${seconds})` };
-    case 'levelup': // stands still while the glow spreads behind it
+    case 'levelUp': // stands still while the glow spreads behind it
       return { x: centerX, y: centerY };
   }
 }
@@ -64,22 +67,25 @@ async function renderClip(
   workDir: string,
 ): Promise<void> {
   const { size, fps } = options;
-  const seconds = options.durationSeconds ?? PLACEHOLDER_SECONDS[clip.state];
+  const seconds =
+    clip.state === 'levelUp'
+      ? options.levelUpClipSeconds
+      : (options.durationSeconds ?? PLACEHOLDER_SECONDS[clip.state]);
   const teamColor = parseHexColor(cat.color);
-  const sprite = renderCatSprite({
+  const art = renderPlaceholderArt({
     size: Math.round(size * 0.62),
     color: lighten(teamColor, 0.55),
     name: cat.name,
-    label: clip.state === 'levelup' ? 'level up' : clip.state,
+    label: vi.placeholderClip[clip.state],
   });
-  const spriteFile = join(workDir, `${cat.id}-${clip.outfitId ?? 'all'}-${clip.state}.rgba`);
-  writeFileSync(spriteFile, sprite.rgba);
+  const artFile = join(workDir, `${cat.id}-${clip.outfitId ?? 'all'}-${clip.state}.rgba`);
+  writeFileSync(artFile, art.rgba);
 
   const background = `color=c=${cat.color.replace('#', '0x')}:s=${size}x${size}:r=${fps}:d=${seconds}`;
   const { x, y } = motion(clip.state, size, seconds);
   const filters = [
     `[1:v]loop=loop=-1:size=1:start=0,setpts=N/(${fps}*TB)[cat]`,
-    clip.state === 'levelup'
+    clip.state === 'levelUp'
       ? `${glowFilter(size, fps, seconds)}[glow];[0:v][glow]overlay=0:0:shortest=1[bg]`
       : '[0:v]null[bg]',
     `[bg][cat]overlay=x='${x}':y='${y}':shortest=1,format=yuv420p[out]`,
@@ -90,8 +96,8 @@ async function renderClip(
   await runTool(ffmpegPath(options), [
     ...['-hide_banner', '-loglevel', 'error', '-y'],
     ...['-f', 'lavfi', '-i', background],
-    ...['-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${sprite.size}x${sprite.size}`],
-    ...['-i', spriteFile],
+    ...['-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${art.size}x${art.size}`],
+    ...['-i', artFile],
     ...['-filter_complex', filters.join(';'), '-map', '[out]'],
     ...['-frames:v', String(Math.round(seconds * fps)), '-r', String(fps)],
     ...['-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-deadline', 'realtime', '-cpu-used', '8'],
@@ -106,7 +112,7 @@ async function renderClip(
 export async function generatePlaceholders(options: PlaceholderOptions): Promise<string[]> {
   const resolved = { ...options, size: options.size ?? CLIP_SIZE, fps: options.fps ?? CLIP_FPS };
   const catsById = new Map(options.cats.map((cat) => [cat.id, cat]));
-  const workDir = mkdtempSync(join(tmpdir(), 'miu-studio-sprites-'));
+  const workDir = mkdtempSync(join(tmpdir(), 'miu-studio-art-'));
   const written: string[] = [];
   try {
     for (const clip of expectedClips(options.cats)) {

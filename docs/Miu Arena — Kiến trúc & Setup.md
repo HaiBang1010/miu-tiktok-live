@@ -105,7 +105,7 @@ Khi có quà, overlay hiện một dòng chữ theo mẫu như đang chăm mèo 
 - Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
 - Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
 
-**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live. Lúc nạp câu hỏi, core từ chối câu có đề dài quá `questions.maxPromptLength` (90 ký tự) trong `config/game.json` và báo id câu đó, vì câu dài hơn không vừa 3 dòng ở cỡ chữ nhỏ nhất trên overlay (xem mục 6). Lỗi hiện ngay khi nạp ngân hàng câu hỏi chứ không phải giữa buổi live.
+**Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live. Lúc nạp câu hỏi, core từ chối câu có đề dài quá `questions.maxPromptLength` (75 ký tự) trong `config/game.json` và báo id câu đó, vì câu dài hơn không vừa 3 dòng ở cỡ chữ nhỏ nhất trên overlay (xem mục 6). Lỗi hiện ngay khi nạp ngân hàng câu hỏi chứ không phải giữa buổi live.
 
 **Chọn câu tiếp theo:** chọn ngẫu nhiên trong các câu đã duyệt và chưa dùng trong 7 ngày qua; không lặp chủ đề hai vòng liên tiếp nếu còn chủ đề khác. Nếu hết câu thì lấy câu lâu chưa dùng nhất và admin hiện cảnh báo. Bản đầu chưa xét độ khó.
 
@@ -245,7 +245,8 @@ type LiveEvent =
 | `cat.outfit` | `catId`, `outfitId`, `byNickname` | Đổi trang phục + tên người tặng |
 | `cat.levelup` | `catId`, `level`, `unlocked` (thêm khi có phần thưởng cấp) | Phát clip lên cấp một lần rồi về clip cũ, toast lên cấp; SFX một lần cho cả đợt |
 | `leaderboard` | `teams`, `players` (top 5) | Bảng xếp hạng trượt vào lúc `intermission` |
-| `toast` | `kind`, `text` | Thông báo ngắn (follow, quà lớn) |
+| `viewer.followed` | `userId`, `nickname` | Toast follow; overlay tự viết dòng chữ và cắt nickname như mọi toast có nickname |
+| `toast` | `kind`, `text` | Thông báo ngắn core viết sẵn chữ, không chứa nickname (quà lớn, thông báo khác) |
 
 Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới. Snapshot có thêm `audio` (`musicOn`, `masterVolume`) và với mỗi mèo: `exp`, `levelStartExp`, `nextLevelExp`, `outfitId` (luôn `default` cho tới khi có trang phục từ quà) và `states` (các trạng thái có clip).
 
@@ -276,6 +277,7 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 - Chế độ tự động sang vòng mới bật mặc định (bạn chỉ trông máy qua admin); có thể tắt để bấm tay.
 - `paused` giữa lúc nhận đáp án: đồng hồ dừng, comment đến trong lúc dừng không tính là câu trả lời; `resume` chạy tiếp thời gian còn lại. Vào đội vẫn hoạt động khi dừng.
 - Bấm End khi vòng đang dở: bỏ vòng đó, không tính điểm, rồi mới sang `summary`.
+- Trong `summary`, mèo của đội thắng phiên nhảy (hòa thì mọi đội đồng vô địch cùng nhảy), các mèo còn lại buồn; phiên không có đội thắng thì cả 4 mèo idle. Hết `summary`, cả 4 mèo về idle. End phiên dở sau khi khởi động lại cũng vậy.
 
 **Kết thúc phiên và an toàn dữ liệu:**
 
@@ -335,8 +337,8 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 **Dễ đọc trên điện thoại:**
 
 - Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage).
-- Câu hỏi 56px, tối đa 3 dòng; đề dài hơn 44 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px. Câu dài quá 90 ký tự bị từ chối lúc nạp (mục 2).
-- Nickname dài hơn 16 ký tự bị cắt và thêm "…" (`content.nicknameMaxChars`).
+- Câu hỏi 56px khi vừa 2 dòng; đề dài hơn 38 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px, tối đa 3 dòng. Câu dài quá 75 ký tự bị từ chối lúc nạp (mục 2). Hai con số này tính từ khung chữ của câu hỏi rộng 688px (vùng nội dung 872px trừ lề panel 2×24px và 136px chừa cho vòng đếm ngược), mỗi ký tự khoảng 0,625em: dòng 44px chứa 25 ký tự, dòng 56px chứa 19 ký tự. Câu 56px chỉ được 2 dòng để bốn đáp án và dòng gợi ý vẫn vừa bên dưới.
+- Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
 - Chữ nằm trên panel tối bán trong suốt.
 
 **Chuyển động:** chỉ dùng CSS transition và animation, không thư viện: câu hỏi trượt vào khi mở vòng, vòng đếm ngược nhấp nháy 5 giây cuối, đáp án đúng chuyển xanh, banner đội thắng, bảng xếp hạng trượt vào, toast hiện ra và biến mất.
@@ -355,7 +357,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 
 - Đường dẫn clip lấy từ manifest và trang phục hiện tại của mèo (`outfitId` trong snapshot và trong `cat.play`): `assets/cats/<catId>/<outfitId>/<state>.webm`. Trạng thái nào manifest không có clip thì phát idle. Nhờ vậy trang phục từ quà (tuần 4) chỉ cần thêm dòng manifest và clip.
 - Đổi trạng thái: chuyển clip ngay, clip mới crossfade đè lên clip cũ trong khoảng 150ms.
-- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát; các mèo lên cấp cùng lúc phát cùng lúc.
+- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc.
 - Khi đang tạm dừng, cả 4 mèo phát idle dù core yêu cầu clip nào.
 - Clip lỗi hoặc thiếu file: ô hiện hình tròn tĩnh màu đội kèm tên mèo, overlay không bị vỡ.
 - Clip và âm thanh do core phục vụ tại `/assets/cats/…` và `/assets/sfx/…` (mục 4).
@@ -447,16 +449,16 @@ Manifest là nguồn duy nhất cho trình sinh clip placeholder, trình kiểm 
 
 | Lệnh | Tác dụng |
 | --- | --- |
-| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 16 clip: 4 mèo × `default` × idle, dance, sad, cộng 4 clip lên cấp) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
-| `pnpm studio:check` | Kiểm mọi clip manifest cần: có file, đúng 720×720, đúng 30 fps. Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
+| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 16 clip: 4 mèo × `default` × idle, dance, sad, cộng 4 clip lên cấp, dài đúng `catClips.levelUpClipSeconds` trong `config/stage.json`) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
+| `pnpm studio:check` | Kiểm mọi clip manifest cần: có file, đúng 720×720, đúng 30 fps; clip lên cấp dài đúng `catClips.levelUpClipSeconds` (lệch tối đa 0,1 giây). Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
 
 Clip và âm thanh sinh ra không được commit (nằm trong `.gitignore`), nên máy mới clone về cần chạy `pnpm studio:placeholders` một lần.
 
-**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
+**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps, clip lên cấp đúng độ dài overlay phát (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
 
 **Trước khi dùng thật:** đọc điều khoản của model bạn chọn xem gói đang dùng có cho phép sử dụng thương mại (live có nhận quà) không; gắn nhãn "Mèo do AI tạo" trên overlay.
 
-**Trong lúc chờ clip thật:** dùng clip placeholder do `pnpm studio:placeholders` sinh bằng ffmpeg, để phát triển game không bị chặn. Mỗi clip 720×720, 30 fps, WebM VP9 không âm thanh: nền màu đội (giống cách MVP giữ nền, nên bố cục không đổi khi có clip thật), một hình tròn sáng hơn chuyển động theo trạng thái (idle bồng bềnh, dance nảy, sad rũ xuống, levelup tỏa sáng), kèm tên mèo và tên trạng thái.
+**Trong lúc chờ clip thật:** dùng clip placeholder do `pnpm studio:placeholders` sinh bằng ffmpeg, để phát triển game không bị chặn. Mỗi clip 720×720, 30 fps, WebM VP9 không âm thanh: nền màu đội (giống cách MVP giữ nền, nên bố cục không đổi khi có clip thật), một hình tròn sáng hơn chuyển động theo trạng thái (idle bồng bềnh, dance nảy, sad rũ xuống, levelup tỏa sáng), kèm tên mèo và tên trạng thái bằng tiếng Việt lấy từ file ngôn ngữ (`placeholderClip` trong `packages/shared/src/i18n/vi.ts`: Nghỉ, Nhảy, Buồn, Lên cấp), vì người xem thấy chữ này trên clip. Clip lên cấp dài đúng `catClips.levelUpClipSeconds`.
 
 ## 8. Setup máy Mac từng bước
 

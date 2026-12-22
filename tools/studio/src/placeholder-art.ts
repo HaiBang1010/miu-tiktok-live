@@ -13,7 +13,7 @@ export function lighten([r, g, b]: Rgb, amount: number): Rgb {
   return [mix(r), mix(g), mix(b)];
 }
 
-export interface Sprite {
+export interface PlaceholderArt {
   size: number;
   /** RGBA bytes, row by row: the raw input ffmpeg reads with `-f rawvideo -pixel_format rgba`. */
   rgba: Uint8Array;
@@ -25,12 +25,12 @@ const TEXT_COLOR: Rgb = [24, 24, 27];
  * The placeholder cat: a lighter circle in the team colour with the cat's name
  * and the clip state written on it, as a square RGBA image.
  */
-export function renderCatSprite(options: {
+export function renderPlaceholderArt(options: {
   size: number;
   color: Rgb;
   name: string;
   label: string;
-}): Sprite {
+}): PlaceholderArt {
   const { size, color } = options;
   const rgba = new Uint8Array(size * size * 4);
   const radius = size / 2;

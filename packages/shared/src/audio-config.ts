@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
 import type { AudioSettings } from './stage-events.js';
 
 /**
@@ -48,9 +49,5 @@ export type AudioConfig = z.infer<typeof audioConfigSchema>;
 
 /** Validates the audio config; throws a readable error naming every invalid key. */
 export function parseAudioConfig(input: unknown, source = 'audio.json'): AudioConfig {
-  const parsed = audioConfigSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  return parseConfig(audioConfigSchema, input, source);
 }

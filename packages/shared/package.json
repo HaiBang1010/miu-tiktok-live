@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ws-client": "./src/ws-client.ts",
+    "./config-files": "./src/config-files.ts",
     "./i18n/vi": "./src/i18n/vi.ts"
   },
   "scripts": {
