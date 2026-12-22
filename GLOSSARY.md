@@ -33,7 +33,7 @@ A player who belongs to a team in the current session.
 _Avoid_: Member (alone)
 
 **Active team member**:
-A team member who has commented recently enough to count as still watching; the denominator of a team's round score.
+A team member who made an ordinary chat comment or team command recently enough to count as still watching (answer attempts and fill-in guesses don't count), or who answered correctly this round; the denominator of a team's round score. A player counts for at most one team per round: a correct answerer counts only for the team they answered for, even after switching teams.
 _Avoid_: Active member, online member
 
 **Room join**:

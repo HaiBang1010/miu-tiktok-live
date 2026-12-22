@@ -62,6 +62,23 @@ describe('activeTeamMembers', () => {
     ).toEqual({ 1: 2, 2: 0, 3: 0, 4: 0 });
   });
 
+  it('counts a correct answerer who then switched teams only for the team they answered for', () => {
+    // 'b' answered correctly for team 1, then typed `2` (a recent comment) to switch.
+    expect(
+      count(
+        [
+          ['a', 2],
+          ['b', 2],
+        ],
+        [
+          ['a', NOW - 1_000],
+          ['b', NOW - 500],
+        ],
+        [{ userId: 'b', catId: 1 }],
+      ),
+    ).toEqual({ 1: 1, 2: 1, 3: 0, 4: 0 });
+  });
+
   it('does not count a correct answerer twice', () => {
     expect(count([['a', 1]], [['a', NOW]], [{ userId: 'a', catId: 1 }])).toEqual({
       1: 1,

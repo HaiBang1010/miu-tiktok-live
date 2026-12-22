@@ -60,10 +60,11 @@ Mỗi phiên là một chuỗi vòng câu hỏi 30–45 giây; đội thắng v�
 - Mỗi người trả lời đúng: 10 điểm cá nhân.
 - Thưởng tốc độ: 3 người đúng nhanh nhất cả phòng được thêm 5/3/2. "Nhanh nhất" xếp theo thứ tự core nhận được comment, không theo timestamp của TikTok (để không phụ thuộc thư viện đọc live).
 - Điểm đội của vòng = tổng điểm cá nhân đúng ÷ √(số thành viên đội đang hoạt động). Căn bậc hai giúp đội đông vẫn có lợi một chút nhưng không áp đảo.
-- **Thành viên đang hoạt động** = thành viên của đội có comment bất kỳ trong 3 phút gần nhất (số phút đặt trong `config/game.json`). Người đã rời live không kéo điểm đội xuống, và trả lời sai cũng không làm giảm điểm đội.
+- **Thành viên đang hoạt động** = thành viên của đội có chat thường hoặc gõ lệnh vào đội (`1`–`4`) trong 3 phút gần nhất (số phút đặt trong `config/game.json`); comment trả lời (chữ cái A–D, lượt đoán điền từ) không tính. Người trả lời đúng trong vòng luôn được tính là đang hoạt động cho đội mà họ trả lời. Mỗi người chỉ được tính cho tối đa một đội trong một vòng: ai đã trả lời đúng thì chỉ tính cho đội họ trả lời, kể cả khi đổi đội sau đó trong cùng vòng. Người đã rời live không kéo điểm đội xuống, và trả lời sai cũng không làm giảm điểm đội.
 - Lội ngược dòng: mọi đội đang cùng thấp nhất theo điểm phiên **trước** vòng này được nhân 1,2 điểm vòng. Không áp dụng khi cả 4 đội bằng điểm (vd ở vòng đầu).
 - Hòa vòng: đội có người trả lời đúng sớm nhất thắng.
 - Đội thắng phiên = đội có tổng điểm phiên cao nhất lúc End. Hòa thì đội thắng nhiều vòng hơn thắng; vẫn hòa thì các đội đó cùng là đội thắng phiên.
+- Phiên mà không đội nào ghi điểm (cả 4 đội 0 điểm) thì không có đội thắng phiên.
 
 **Quà = vật phẩm chăm mèo (không cộng điểm):**
 
