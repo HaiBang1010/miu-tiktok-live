@@ -40,6 +40,10 @@ export const vi = {
     playersTitle: 'Top người chơi',
     playerPoints: (points: number) => `${points} điểm`,
   },
+  adminWarning: {
+    questionBankExhausted: (days: number) =>
+      `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
   /** Grouped reminder for viewers who answered without joining a team. */
   teamReminder: (names: string[], others: number) =>
     others > 0

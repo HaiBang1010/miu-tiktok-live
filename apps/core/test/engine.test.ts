@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { applyStageEvent, type LiveEvent, type StageEvent } from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
@@ -5,11 +8,12 @@ import type { CatConfig, GameConfig } from '../src/config.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
 import {
-  createSampleQuestionSource,
+  createQuestionBank,
   type FillInQuestion,
   type MultipleChoiceQuestion,
   type Question,
 } from '../src/questions/index.js';
+import { openStore, type Store } from '../src/store/index.js';
 
 const cats: CatConfig[] = [
   { id: 1, name: 'Cat 1', color: '#111111' },
@@ -28,6 +32,7 @@ const game = {
     autoAdvance: true,
     fillInMaxGuesses: 3,
   },
+  questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
 } as GameConfig;
 
@@ -50,10 +55,19 @@ const questions: MultipleChoiceQuestion[] = [
   },
 ];
 
+/**
+ * An engine on a real SQLite store holding `roundQuestions`. Pass `store` to
+ * share one database between engines (a later session, or core after a
+ * restart). The random source picks the first eligible question, so rounds
+ * follow the bank's id order.
+ */
 function setup(
   roundQuestions: readonly Question[] = questions,
   scoring: Partial<GameConfig['scoring']> = {},
+  options: { store?: Store } = {},
 ) {
+  const store = options.store ?? openStore(':memory:');
+  if (!options.store) store.syncQuestions(roundQuestions);
   const events: StageEvent[] = [];
   const engine = new GameEngine({
     game: { ...game, scoring: { ...game.scoring, ...scoring } },
@@ -62,7 +76,13 @@ function setup(
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
     clock: systemClock,
-    questions: createSampleQuestionSource(roundQuestions),
+    store,
+    questions: createQuestionBank({
+      store,
+      clock: systemClock,
+      random: () => 0,
+      repeatWindowDays: game.questions.repeatWindowDays,
+    }),
   });
   const chat = (userId: string, text: string, nickname = userId): LiveEvent => ({
     type: 'chat',
@@ -74,7 +94,7 @@ function setup(
   });
   const ofType = <T extends StageEvent['type']>(type: T) =>
     events.filter((e): e is Extract<StageEvent, { type: T }> => e.type === type);
-  return { engine, events, chat, ofType };
+  return { engine, events, chat, ofType, store };
 }
 
 describe('GameEngine', () => {
@@ -830,4 +850,110 @@ describe('GameEngine fill-in rounds', () => {
     vi.advanceTimersByTime(20_000);
     expect(client()).toEqual(engine.snapshot());
   });
+});
+
+describe('GameEngine question bank', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(50 * DAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Plays `rounds` rounds in a fresh session and returns the prompts asked. */
+  function playSession(ctx: ReturnType<typeof setup>, rounds: number): string[] {
+    ctx.engine.command({ type: 'startSession' });
+    for (let i = 0; i < rounds; i += 1) {
+      ctx.engine.command({ type: 'nextRound' });
+      vi.advanceTimersByTime(24_000);
+    }
+    return ctx.ofType('round.opened').map((e) => e.round.prompt);
+  }
+
+  it('does not repeat a question from an earlier session within the repeat window', () => {
+    const first = setup();
+    expect(playSession(first, 1)).toEqual(['Question one?']);
+
+    vi.advanceTimersByTime(6 * DAY);
+    const later = setup(questions, {}, { store: first.store });
+    expect(playSession(later, 1)).toEqual(['Question two?']);
+  });
+
+  it('offers a question again once the repeat window has passed', () => {
+    const first = setup();
+    playSession(first, 2);
+
+    vi.advanceTimersByTime(7 * DAY);
+    const later = setup(questions, {}, { store: first.store });
+    expect(playSession(later, 1)).toEqual(['Question one?']);
+    expect(later.ofType('admin.warning')).toEqual([]);
+  });
+
+  it('falls back to the least recently used question and warns the host', () => {
+    const ctx = setup();
+    playSession(ctx, 2);
+    expect(ctx.ofType('admin.warning')).toEqual([]);
+
+    ctx.engine.command({ type: 'nextRound' });
+
+    expect(ctx.ofType('round.opened').at(-1)?.round.prompt).toBe('Question one?');
+    const warnings = ctx.ofType('admin.warning');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.warning.kind).toBe('questionBankExhausted');
+    expect(warnings[0]?.warning.text).not.toBe('');
+  });
+
+  it('avoids the previous round topic when another topic is unused', () => {
+    const store = openStore(':memory:');
+    store.syncQuestions([
+      { ...questions[0]!, id: 'a1', prompt: 'Animals one?' },
+      { ...questions[0]!, id: 'a2', prompt: 'Animals two?' },
+      { ...questions[1]!, id: 'g1', prompt: 'General one?' },
+    ]);
+    const ctx = setup(questions, {}, { store });
+    expect(playSession(ctx, 3)).toEqual(['Animals one?', 'General one?', 'Animals two?']);
+  });
+
+  it('plays only the questions of the latest approved files, with their latest text', () => {
+    const ctx = setup();
+    ctx.store.syncQuestions([{ ...questions[1]!, prompt: 'Question two, edited?' }]);
+    expect(playSession(ctx, 3)).toEqual([
+      'Question two, edited?',
+      'Question two, edited?',
+      'Question two, edited?',
+    ]);
+  });
+});
+
+describe('SQLite store on disk', () => {
+  it('keeps question use across a restart', () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'miu-store-'));
+    try {
+      const path = join(dir, 'nested', 'miu.db');
+      const before = setup(questions, {}, { store: syncedStore(path) });
+      before.engine.command({ type: 'startSession' });
+      before.engine.command({ type: 'nextRound' });
+      before.store.close();
+
+      const after = setup(questions, {}, { store: syncedStore(path) });
+      after.engine.command({ type: 'startSession' });
+      after.engine.command({ type: 'nextRound' });
+      expect(after.ofType('round.opened')[0]?.round.prompt).toBe('Question two?');
+      after.store.close();
+    } finally {
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function syncedStore(path: string): Store {
+    const store = openStore(path);
+    store.syncQuestions(questions);
+    return store;
+  }
 });

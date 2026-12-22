@@ -111,6 +111,22 @@
       "prompt": "Con gì càng to càng nhỏ?",
       "answer": "Con cua",
       "aliases": ["Cua"]
+    },
+    {
+      "id": "sample-fill-005",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Hành tinh nào được gọi là \"hành tinh đỏ\"?",
+      "answer": "Sao Hỏa",
+      "aliases": ["Hỏa tinh", "Mars"]
+    },
+    {
+      "id": "sample-fill-006",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Loài chim nào bắt chước tiếng người giỏi nhất?",
+      "answer": "Con vẹt",
+      "aliases": ["Vẹt"]
     }
   ]
 }

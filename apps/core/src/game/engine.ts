@@ -22,6 +22,7 @@ import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
+import type { GameStore } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankTeams, topPlayers } from './leaderboard.js';
@@ -41,6 +42,8 @@ export interface GameEngineDeps {
   clock: Clock;
   /** Supplies the question for each new round. */
   questions: QuestionSource;
+  /** Persistence for sessions and rounds. */
+  store: GameStore;
 }
 
 interface Answer {
@@ -91,6 +94,8 @@ export class GameEngine {
   private readonly session: Actor<ReturnType<typeof createSessionMachine>>;
   private sessionState: SessionState = 'idle';
   private roundNumber = 0;
+  /** Database id of the running session; null before Start. */
+  private sessionId: number | null = null;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
@@ -132,6 +137,9 @@ export class GameEngine {
       return { ok: false, error: `${command.type} is not allowed in state ${this.sessionState}` };
     }
     this.session.send(event);
+    if (command.type === 'startSession') {
+      this.sessionId = this.deps.store.startSession(this.deps.clock.now());
+    }
     return { ok: true };
   }
 
@@ -189,12 +197,28 @@ export class GameEngine {
   }
 
   private openRound(): void {
+    if (this.sessionId === null) throw new Error('a round opened outside a session');
+    const now = this.deps.clock.now();
+    const pick = this.deps.questions.next();
+    if (pick.reused) {
+      const days = this.deps.game.questions.repeatWindowDays;
+      this.deps.emit({
+        type: 'admin.warning',
+        warning: { kind: 'questionBankExhausted', text: vi.adminWarning.questionBankExhausted(days) },
+      });
+    }
     this.roundNumber += 1;
+    this.deps.store.recordRound({
+      sessionId: this.sessionId,
+      number: this.roundNumber,
+      questionId: pick.question.id,
+      openedAt: now,
+    });
     this.round = {
       id: `round-${this.roundNumber}`,
       number: this.roundNumber,
-      question: this.deps.questions.next(),
-      endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
+      question: pick.question,
+      endsAt: now + this.deps.game.round.answeringSeconds * 1000,
       answers: new Map(),
       guesses: new Map(),
       correctCount: 0,
