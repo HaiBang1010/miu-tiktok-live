@@ -45,6 +45,7 @@ function CatTile({
         <span>{cat.id}</span>
       </div>
       <div className="cat-name">{cat.name}</div>
+      <div className="cat-level">{vi.catLevel(cat.level)}</div>
       <div className="cat-members">{vi.members(team?.members ?? 0)}</div>
     </div>
   );

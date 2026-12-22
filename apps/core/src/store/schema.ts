@@ -10,6 +10,8 @@ export const players = sqliteTable('players', {
   avatarUrl: text('avatar_url'),
   xpTotal: integer('xp_total').notNull().default(0),
   xpWeek: integer('xp_week').notNull().default(0),
+  /** The week `xpWeek` belongs to: the date (YYYY-MM-DD) of its Monday in UTC+7; null until the first session. */
+  xpWeekKey: text('xp_week_key'),
   firstSeen: integer('first_seen').notNull(),
   lastSeen: integer('last_seen').notNull(),
 });
@@ -32,8 +34,19 @@ export const sessions = sqliteTable('sessions', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   startedAt: integer('started_at').notNull(),
   endedAt: integer('ended_at'),
-  winnerCatId: integer('winner_cat_id'),
 });
+
+/** The session winners, written at End; tied teams share the win, so a session can have several. */
+export const sessionWinners = sqliteTable(
+  'session_winners',
+  {
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => sessions.id),
+    catId: integer('cat_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.catId] })],
+);
 
 /** A player's team within one session. */
 export const memberships = sqliteTable(
@@ -86,6 +99,8 @@ export const rounds = sqliteTable(
     openedAt: integer('opened_at').notNull(),
     closedAt: integer('closed_at'),
     winnerCatId: integer('winner_cat_id'),
+    /** End came before the round finished: it earns no points and has no answers stored. */
+    discarded: integer('discarded', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [uniqueIndex('rounds_session_number').on(t.sessionId, t.number)],
 );

@@ -37,6 +37,12 @@ const game = {
   questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
   commands: { scoreCooldownSeconds: 30 },
+  progression: {
+    levelBase: 500,
+    levelExponent: 1.5,
+    sessionWinnerBonus: 0.2,
+    weeklyResetUtcOffsetHours: 7,
+  },
 } as GameConfig;
 
 const questions: MultipleChoiceQuestion[] = [
@@ -67,7 +73,11 @@ const questions: MultipleChoiceQuestion[] = [
 function setup(
   roundQuestions: readonly Question[] = questions,
   scoring: Partial<GameConfig['scoring']> = {},
-  options: { store?: Store; round?: Partial<GameConfig['round']> } = {},
+  options: {
+    store?: Store;
+    round?: Partial<GameConfig['round']>;
+    progression?: Partial<GameConfig['progression']>;
+  } = {},
 ) {
   const store = options.store ?? openStore(':memory:');
   if (!options.store) store.syncQuestions(roundQuestions);
@@ -77,6 +87,7 @@ function setup(
       ...game,
       round: { ...game.round, ...options.round },
       scoring: { ...game.scoring, ...scoring },
+      progression: { ...game.progression, ...options.progression },
     },
     cats,
     bridgeMode: 'mock',
@@ -1382,6 +1393,267 @@ describe('GameEngine !diem', () => {
     ctx.engine.handle(ctx.chat('u1', '1'));
     ctx.engine.handle(ctx.chat('u1', '!diem', 'badname'));
     expect(ctx.ofType('player.score')[0]?.nickname).not.toContain('badname');
+  });
+});
+
+describe('GameEngine progression', () => {
+  const START = Date.UTC(2026, 11, 22, 3); // Tuesday 22 December 2026, 10:00 in UTC+7
+  const thisWeek = '2026-12-21';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * Levels come cheap here: 5 × n^1.5 EXP for level n (level 2 at 14.1,
+   * level 3 at 26, level 4 at 40).
+   */
+  const cheapLevels = { levelBase: 5 };
+  /** Every session plays question one (answer B), repeated once the bank runs out. */
+  const onlyQuestionOne = [questions[0]!];
+
+  /**
+   * u1 (Lan) on team 1, u2 (Minh) on team 2, u3 (Hoa) on team 3. Round 1
+   * (answer B): u1 answers right after 3 s for 15 points, u2 answers A, team 1
+   * wins the round with 15. The host ends the session in intermission.
+   */
+  function playOneRoundAndEnd(ctx: ReturnType<typeof setup>) {
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.handle(ctx.chat('u3', '3', 'Hoa'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(3_000);
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', 'a', 'Minh'));
+    vi.advanceTimersByTime(17_000 + 4_000 + 6_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+    ctx.engine.command({ type: 'endSession' });
+  }
+
+  it('grows cat EXP and levels and player EXP when the session ends', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    playOneRoundAndEnd(ctx);
+
+    // Team 1 scored 15 and won the session: 15 × 1.2 = 18 EXP, past level 2.
+    expect(ctx.store.cats()).toEqual([
+      { id: 1, name: 'Cat 1', xp: 18, level: 2 },
+      { id: 2, name: 'Cat 2', xp: 0, level: 1 },
+      { id: 3, name: 'Cat 3', xp: 0, level: 1 },
+      { id: 4, name: 'Cat 4', xp: 0, level: 1 },
+    ]);
+    expect(ctx.store.player('u1')).toMatchObject({ nickname: 'Lan', xpTotal: 15, xpWeek: 15, xpWeekKey: thisWeek });
+    expect(ctx.store.player('u2')).toMatchObject({ nickname: 'Minh', xpTotal: 0, xpWeek: 0 });
+  });
+
+  it('shows the level-up on the overlay and the levels in the snapshot', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    const initial = ctx.engine.snapshot();
+    expect(initial.cats.map((c) => c.level)).toEqual([1, 1, 1, 1]);
+
+    playOneRoundAndEnd(ctx);
+
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
+    expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('emits one level-up with the final level for a cat that gains several levels', () => {
+    const ctx = setup(questions, {}, { progression: { levelBase: 1 } });
+    playOneRoundAndEnd(ctx);
+    // 18 EXP with 1 × n^1.5: level 6 needs 14.7, level 7 needs 18.5.
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 6 }]);
+  });
+
+  it('keeps EXP and levels across sessions and restarts', () => {
+    const first = setup(onlyQuestionOne, {}, { progression: cheapLevels });
+    playOneRoundAndEnd(first);
+    vi.advanceTimersByTime(20_000);
+
+    // Core restarts on the same database: the snapshot shows the stored levels.
+    const later = setup(onlyQuestionOne, {}, { store: first.store, progression: cheapLevels });
+    expect(later.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
+    playOneRoundAndEnd(later);
+
+    expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', xp: 36, level: 3 });
+    expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3 }]);
+    expect(later.store.player('u1')).toMatchObject({ xpTotal: 30, xpWeek: 30 });
+  });
+
+  it('writes the session, its rounds, answers and memberships at End', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.handle(ctx.chat('u2', '4', 'Minh'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(3_000);
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(1_000);
+    ctx.engine.handle(ctx.chat('u2', 'c', 'Minh'));
+    vi.advanceTimersByTime(26_000);
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.store.sessionHistory(1)).toEqual({
+      id: 1,
+      startedAt: START,
+      endedAt: START + 60_000,
+      winnerCatIds: [1],
+      rounds: [
+        {
+          number: 1,
+          questionId: 'q1',
+          openedAt: START,
+          closedAt: START + 20_000,
+          winnerCatId: 1,
+          discarded: false,
+          answers: [
+            { userId: 'u1', catId: 1, text: 'B', correct: true, points: 15, latencyMs: 3_000 },
+            { userId: 'u2', catId: 4, text: 'c', correct: false, points: 0, latencyMs: 4_000 },
+          ],
+        },
+        {
+          number: 2,
+          questionId: 'q2',
+          openedAt: START + 30_000,
+          closedAt: START + 50_000,
+          winnerCatId: null,
+          discarded: false,
+          answers: [],
+        },
+      ],
+      memberships: [
+        { userId: 'u1', catId: 1, switches: 0, joinedAt: START },
+        { userId: 'u2', catId: 4, switches: 1, joinedAt: START },
+      ],
+    });
+  });
+
+  it('stores shared session winners', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.command({ type: 'startSession' });
+    // As in the end-session test: teams 1 and 2 finish on 28 with one round won each.
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    ctx.engine.handle(ctx.chat('u2', 'B'));
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u2', 'D'));
+    ctx.engine.handle(ctx.chat('u1', 'D'));
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.store.sessionHistory(1)?.winnerCatIds).toEqual([1, 2]);
+    // Both winners get the bonus: 28 × 1.2 = 33.6 → 34.
+    expect(ctx.store.cats().map((c) => c.xp)).toEqual([34, 34, 0, 0]);
+  });
+
+  it('marks a round discarded by End and gives it no answers, points or EXP', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    playOneRoundAndEnd(ctx);
+    vi.advanceTimersByTime(20_000);
+
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u2', 'B', 'Minh'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.engine.snapshot().session.state).toBe('reveal');
+    ctx.engine.command({ type: 'endSession' });
+
+    const session = ctx.store.sessionHistory(2);
+    expect(session?.rounds).toMatchObject([{ number: 1, discarded: true, answers: [] }]);
+    expect(session?.winnerCatIds).toEqual([]);
+    expect(ctx.store.cats().map((c) => c.xp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u2')).toMatchObject({ xpTotal: 0 });
+  });
+
+  it('knows players by user id across sessions, updating nickname and last seen', () => {
+    const first = setup(onlyQuestionOne);
+    playOneRoundAndEnd(first);
+    expect(first.store.player('u1')).toMatchObject({
+      nickname: 'Lan',
+      firstSeen: START,
+      lastSeen: START + 3_000,
+    });
+    vi.advanceTimersByTime(20_000 + 60_000);
+
+    const second = START + 30_000 + 20_000 + 60_000;
+    first.engine.handle(first.chat('u1', '1', 'Lan Anh'));
+    first.engine.command({ type: 'startSession' });
+    first.engine.command({ type: 'nextRound' });
+    first.engine.handle(first.chat('u1', 'B', 'Lan Anh'));
+    vi.advanceTimersByTime(30_000);
+    first.engine.command({ type: 'endSession' });
+
+    expect(first.store.player('u1')).toEqual({
+      userId: 'u1',
+      nickname: 'Lan Anh',
+      xpTotal: 30,
+      xpWeek: 30,
+      xpWeekKey: thisWeek,
+      firstSeen: START,
+      lastSeen: second,
+    });
+  });
+
+  it('counts a session spanning Monday midnight in the week it started, then starts the new week over', () => {
+    // Sunday 27 December 2026, 23:59:45 in UTC+7; the session ends 30 s later, on Monday.
+    vi.setSystemTime(Date.UTC(2026, 11, 27, 16, 59, 45));
+    const ctx = setup(onlyQuestionOne);
+    playOneRoundAndEnd(ctx);
+    expect(ctx.store.sessionHistory(1)?.endedAt).toBe(Date.UTC(2026, 11, 27, 17, 0, 15));
+    expect(ctx.store.player('u1')).toMatchObject({ xpTotal: 15, xpWeek: 15, xpWeekKey: thisWeek });
+    vi.advanceTimersByTime(20_000);
+
+    playOneRoundAndEnd(ctx);
+    expect(ctx.store.player('u1')).toMatchObject({ xpTotal: 30, xpWeek: 15, xpWeekKey: '2026-12-28' });
+  });
+
+  it('never lets gifts or likes change a score or EXP', () => {
+    const ctx = setup();
+    const gift = (userId: string): LiveEvent => ({
+      type: 'gift',
+      userId,
+      nickname: userId,
+      giftId: 5655,
+      giftName: 'Rose',
+      diamonds: 1,
+      repeatCount: 99,
+      streakEnded: true,
+      ts: 0,
+    });
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(gift('u2'));
+    ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    vi.advanceTimersByTime(20_000);
+    ctx.engine.handle(gift('u2'));
+    vi.advanceTimersByTime(10_000);
+    ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.ofType('round.closed')[0]?.result.teamScores).toEqual({ 1: 15, 2: 0, 3: 0, 4: 0 });
+    expect(ctx.engine.snapshot().sessionResult?.teams.map((t) => [t.catId, t.sessionScore])).toEqual([
+      [1, 15],
+      [2, 0],
+      [3, 0],
+      [4, 0],
+    ]);
+    expect(ctx.store.cats().map((c) => c.xp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u2')).toMatchObject({ xpTotal: 0, xpWeek: 0 });
   });
 });
 

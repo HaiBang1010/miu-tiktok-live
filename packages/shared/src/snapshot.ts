@@ -36,6 +36,11 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       return { ...snapshot, round: { ...snapshot.round, result: event.result } };
     case 'leaderboard':
       return { ...snapshot, leaderboard: event.leaderboard };
+    case 'cat.levelup':
+      return {
+        ...snapshot,
+        cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, level: event.level } : cat)),
+      };
     case 'cat.play':
       return { ...snapshot, catPlay: { ...snapshot.catPlay, [event.catId]: event.state } };
     case 'team.reminder':

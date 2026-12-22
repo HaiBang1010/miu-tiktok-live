@@ -24,10 +24,17 @@ import type { Random } from '../random.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
-import type { GameStore } from '../store/index.js';
+import type {
+  AnswerRecord,
+  CatProgress,
+  CompletedRound,
+  GameStore,
+  SessionProgress,
+} from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
+import { catExpGains, levelForExp, weekKey } from './progression.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
 import {
@@ -49,7 +56,7 @@ export interface GameEngineDeps {
   clock: Clock;
   /** Supplies the question for each new round. */
   questions: QuestionSource;
-  /** Persistence for sessions and rounds. */
+  /** Persistence for sessions, rounds and progression. */
   store: GameStore;
   /** Random source for the intermission length within its configured range. */
   random: Random;
@@ -68,7 +75,12 @@ interface OpenRound {
   id: string;
   number: number;
   question: Question;
+  openedAt: number;
   endsAt: number;
+  /** Set when the answer window closes. */
+  closedAt: number | null;
+  /** Every answer and fill-in guess that counted, in arrival order, as stored at End. */
+  attempts: AnswerRecord[];
   /**
    * The answer that counts per player, in the order core received it: the
    * first letter on a multiple-choice question, the latest guess on a fill-in
@@ -83,6 +95,13 @@ interface OpenRound {
   result: RoundResultView | null;
   /** The session totals before this round's result was added; End restores them. */
   before: SessionTotals | null;
+}
+
+/** A player as seen in this session: raw nickname (stored, never shown) and when. */
+interface Sighting {
+  nickname: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
 }
 
 /** What a round adds to: restored when End discards a revealed round. */
@@ -144,6 +163,15 @@ export class GameEngine {
   private roundNumber = 0;
   /** Database id of the running session; null before Start. */
   private sessionId: number | null = null;
+  private sessionStartedAt = 0;
+  /** Rounds of this session played through to intermission. */
+  private completedRounds: CompletedRound[] = [];
+  /** When each team member first joined a team this session. */
+  private readonly joinedAt = new Map<string, number>();
+  /** Team members seen this session, stored as players at End. */
+  private readonly sightings = new Map<string, Sighting>();
+  /** Every cat's lifetime EXP and level, as stored. */
+  private readonly catProgress: Record<CatId, CatProgress>;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
@@ -162,6 +190,9 @@ export class GameEngine {
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
+    const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
+    const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, xp: 0, level: 1 };
+    this.catProgress = { 1: progressOf(1), 2: progressOf(2), 3: progressOf(3), 4: progressOf(4) };
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
@@ -211,7 +242,8 @@ export class GameEngine {
     }
     this.session.send(event);
     if (command.type === 'startSession') {
-      this.sessionId = this.deps.store.startSession(this.deps.clock.now());
+      this.sessionStartedAt = this.deps.clock.now();
+      this.sessionId = this.deps.store.startSession(this.sessionStartedAt);
     }
     return { ok: true };
   }
@@ -252,14 +284,33 @@ export class GameEngine {
       case 'gift':
       case 'like':
       case 'roomJoin':
-        // Handled in later milestones (gifts → items, likes → petting).
+        // Handled in later milestones (gifts → items, likes → petting). They
+        // never touch scores or EXP.
         break;
     }
+    if (raw.type === 'chat') this.sawPlayer(raw.userId, raw.nickname);
+  }
+
+  /**
+   * Notes a team member's comment so End can store them as a player. Keeps
+   * the raw nickname: the database is never shown to viewers, and the
+   * banned-word list may change.
+   */
+  private sawPlayer(userId: string, nickname: string): void {
+    if (!this.memberships.has(userId) || this.sessionState === 'summary') return;
+    const now = this.deps.clock.now();
+    const firstSeenAt = this.sightings.get(userId)?.firstSeenAt ?? now;
+    this.sightings.set(userId, { nickname, firstSeenAt, lastSeenAt: now });
   }
 
   snapshot(): GameSnapshot {
     return {
-      cats: this.deps.cats.map(({ id, name, color }) => ({ id, name, color })),
+      cats: this.deps.cats.map(({ id, name, color }) => ({
+        id,
+        name,
+        color,
+        level: this.catProgress[id].level,
+      })),
       teams: this.teams(),
       viewers: this.viewers,
       bridge: this.bridge,
@@ -302,7 +353,10 @@ export class GameEngine {
       id: `round-${this.roundNumber}`,
       number: this.roundNumber,
       question: pick.question,
+      openedAt: now,
       endsAt: now + this.deps.game.round.answeringSeconds * 1000,
+      closedAt: null,
+      attempts: [],
       answers: new Map(),
       guesses: new Map(),
       correctCount: 0,
@@ -344,14 +398,17 @@ export class GameEngine {
     }
 
     const before = this.answeredByTeam(round);
+    const points = correct ? pointsForCorrectAnswer(round.correctCount++, this.deps.game.scoring) : 0;
     // Re-inserting moves the player to the end, so the map follows arrival order.
     round.answers.delete(userId);
-    round.answers.set(userId, {
+    round.answers.set(userId, { userId, nickname, catId: membership.catId, correct, points });
+    round.attempts.push({
       userId,
-      nickname,
       catId: membership.catId,
+      text,
       correct,
-      points: correct ? pointsForCorrectAnswer(round.correctCount++, this.deps.game.scoring) : 0,
+      points,
+      latencyMs: this.deps.clock.now() - round.openedAt,
     });
     const answeredByTeam = this.answeredByTeam(round);
     if (CAT_IDS.every((catId) => answeredByTeam[catId] === before[catId])) return true;
@@ -390,6 +447,7 @@ export class GameEngine {
   private closeRound(): void {
     const round = this.round;
     if (!round) return;
+    round.closedAt = this.deps.clock.now();
     round.result = this.scoreRound(round);
     round.before = {
       sessionScores: { ...this.sessionScores },
@@ -469,6 +527,15 @@ export class GameEngine {
   }
 
   private finishRound(): void {
+    const round = this.round;
+    if (round?.result && round.closedAt !== null) {
+      this.completedRounds.push({
+        number: round.number,
+        closedAt: round.closedAt,
+        winnerCatId: round.result.winnerCatId,
+        answers: round.attempts,
+      });
+    }
     this.round = null;
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.publishLeaderboard();
@@ -489,10 +556,13 @@ export class GameEngine {
 
   /**
    * The host pressed End: an unfinished round is discarded without scoring,
-   * then the session result is published for `summary`.
+   * the session result is published for `summary`, and the session is stored
+   * with its cat and player EXP.
    */
   private endSession(): void {
+    const discardedRounds: number[] = [];
     if (this.round) {
+      discardedRounds.push(this.round.number);
       // No points, no round winner, session scores as they were before the round.
       const { before } = this.round;
       if (before) {
@@ -512,6 +582,52 @@ export class GameEngine {
       rounds: outcome.rounds,
     };
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
+    this.applyProgression(outcome, discardedRounds);
+  }
+
+  /** The session's progress as the store keeps it; End adds the ending. */
+  private sessionProgress(discardedRounds: number[] = []): SessionProgress {
+    if (this.sessionId === null) throw new Error('no session is running');
+    return {
+      sessionId: this.sessionId,
+      rounds: [...this.completedRounds],
+      discardedRounds,
+      memberships: [...this.memberships].map(([userId, m]) => ({
+        userId,
+        catId: m.catId,
+        switches: m.switches,
+        joinedAt: this.joinedAt.get(userId) ?? this.sessionStartedAt,
+      })),
+      players: [...this.sightings].map(([userId, seen]) => ({ userId, ...seen })),
+    };
+  }
+
+  /**
+   * Stores the ended session, grows each cat's EXP by its team's session
+   * score (with the session winner bonus) and each player's EXP by their
+   * session points, then shows every cat that reached a new level.
+   */
+  private applyProgression(outcome: SessionOutcome, discardedRounds: number[]): void {
+    const rules = this.deps.game.progression;
+    const gains = catExpGains(outcome.sessionScores, outcome.winnerCatIds, rules.sessionWinnerBonus);
+    const cats = CAT_IDS.map((id): CatProgress => {
+      const xp = this.catProgress[id].xp + gains[id];
+      return { id, xp, level: levelForExp(xp, rules) };
+    });
+
+    this.deps.store.saveSession(this.sessionProgress(discardedRounds), {
+      endedAt: this.deps.clock.now(),
+      winnerCatIds: outcome.winnerCatIds,
+      cats,
+      playerExp: outcome.players.map((p) => ({ userId: p.userId, gain: p.points })),
+      weekKey: weekKey(this.sessionStartedAt, rules.weeklyResetUtcOffsetHours),
+    });
+
+    for (const cat of cats) {
+      const before = this.catProgress[cat.id].level;
+      this.catProgress[cat.id] = cat;
+      if (cat.level > before) this.deps.emit({ type: 'cat.levelup', catId: cat.id, level: cat.level });
+    }
   }
 
   /** The finished session's result from completed rounds; progression builds on it. */
@@ -531,6 +647,9 @@ export class GameEngine {
   private resetSession(): void {
     this.sessionId = null;
     this.sessionResult = null;
+    this.completedRounds = [];
+    this.joinedAt.clear();
+    this.sightings.clear();
     this.roundNumber = 0;
     this.memberships.clear();
     this.sessionScores = zeroByTeam();
@@ -586,6 +705,7 @@ export class GameEngine {
     if (result.kind !== 'joined' && result.kind !== 'switched') return;
 
     this.memberships.set(userId, result.membership);
+    if (!this.joinedAt.has(userId)) this.joinedAt.set(userId, this.deps.clock.now());
     const switched = result.kind === 'switched';
     this.deps.emit({ type: 'team.joined', userId, nickname, catId, switched });
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
