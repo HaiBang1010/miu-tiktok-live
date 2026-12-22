@@ -100,6 +100,10 @@ const stageConfigSchema = z.object({
     /** Top players on the session summary. */
     summaryPlayers: z.number().int().positive(),
   }),
+  catClips: z.object({
+    /** How long a level-up clip plays before the cat returns to its play state; match the clip's length. */
+    levelUpClipSeconds: z.number().positive(),
+  }),
   layout: layoutSchema,
 });
 export type StageConfig = z.infer<typeof stageConfigSchema>;

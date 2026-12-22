@@ -18,6 +18,12 @@ export interface CatView {
   color: string;
   /** The cat's level from its lifetime cat EXP; changes when a session ends. */
   level: number;
+  /** Lifetime cat EXP; grows when a session ends. */
+  exp: number;
+  /** The cat EXP at which its current level started (0 at level 1); the progress bar's start. */
+  levelStartExp: number;
+  /** The cat EXP at which its next level starts; the progress bar's end. */
+  nextLevelExp: number;
   /** The outfit the cat wears now; picks its clip folder. Always `default` until gift outfits arrive. */
   outfitId: string;
   /** Clip states the cat manifest has a clip for; any other play state shows the idle clip. */
@@ -178,12 +184,22 @@ export interface GameSnapshot {
   unfinishedSession: UnfinishedSessionView | null;
   /** Open host warnings, one per kind, oldest first. */
   warnings: AdminWarning[];
+  /** The host's audio settings; in core's memory only (a core restart returns to the config defaults). */
+  audio: AudioSettings;
+}
+
+/** The host's audio controls, set from admin and followed by the stage's audio player. */
+export interface AudioSettings {
+  /** The background music loop plays; SFX play either way. */
+  musicOn: boolean;
+  /** 0–1; multiplies the music's and every SFX cue's own volume. */
+  masterVolume: number;
 }
 
 export type ToastKind = 'follow' | 'gift' | 'info';
 
 /** Problems the host should act on, shown in the admin panel. */
-export type AdminWarningKind = 'questionBankExhausted' | 'streamEnded';
+export type AdminWarningKind = 'questionBankExhausted' | 'streamEnded' | 'audioBlocked';
 
 export interface AdminWarning {
   kind: AdminWarningKind;
@@ -213,6 +229,8 @@ export type StageEvent =
   | { type: 'admin.warning'; warning: AdminWarning }
   /** The problem behind a warning is gone (e.g. the host ended the session after the stream stopped). */
   | { type: 'admin.warningCleared'; kind: AdminWarningKind }
+  /** The host changed the music switch or the master volume. */
+  | { type: 'audio.settings'; audio: AudioSettings }
   /** The unfinished-session prompt appeared (on startup) or was resolved (null). */
   | { type: 'session.unfinished'; unfinished: UnfinishedSessionView | null }
   /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
@@ -221,6 +239,11 @@ export type StageEvent =
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */
   | { type: 'session.result'; result: SessionResultView }
+  /**
+   * Every cat with its cat EXP and level after the session that just ended; sent
+   * on entering `summary`, before any `cat.levelup`.
+   */
+  | { type: 'cats.updated'; cats: CatView[] }
   /** A cat reached a new level from the EXP of the session that just ended; `level` is the new level. */
   | { type: 'cat.levelup'; catId: CatId; level: number }
   /**

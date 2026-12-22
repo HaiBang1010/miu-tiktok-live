@@ -550,6 +550,7 @@ body {
 }
 
 .cat-tile {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -561,10 +562,25 @@ body {
   overflow: hidden;
 }
 
+/* While the level-up clip plays, the tile glows in its team colour. */
+.cat-tile-levelup {
+  animation: cat-tile-levelup 1s ease-in-out infinite alternate;
+}
+
+@keyframes cat-tile-levelup {
+  from {
+    box-shadow: inset 0 0 0 0 rgb(253 224 71 / 0%);
+  }
+  to {
+    box-shadow: inset 0 0 48px 0 rgb(253 224 71 / 60%);
+  }
+}
+
 .cat-clip {
   position: relative;
   flex: none;
-  height: 100%;
+  /* Smaller than the tile's height so the details column keeps room for 36px text. */
+  width: 212px;
   aspect-ratio: 1;
   border-radius: 24px;
   overflow: hidden;
@@ -605,11 +621,15 @@ body {
   box-shadow: inset 0 -16px 0 rgb(0 0 0 / 20%);
 }
 
+/* Team details, about 170px wide: every line viewers read is 36px. */
 .cat-details {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  font-size: 36px;
+  line-height: 1.1;
 }
 
 .cat-details > div {
@@ -619,20 +639,45 @@ body {
 }
 
 .cat-name {
-  font-size: 36px;
   font-weight: 800;
-  white-space: normal !important;
-  line-height: 1.1;
 }
 
 .cat-level {
-  font-size: 30px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.cat-exp-bar {
+  height: 14px;
+  margin: 4px 0;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 20%);
+}
+
+.cat-exp-fill {
+  height: 100%;
+  border-radius: 7px;
+  transition: width 600ms ease-out;
+}
+
+.cat-stat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 700;
 }
 
-.cat-members {
-  font-size: 26px;
+.cat-stat-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  fill: currentColor;
   opacity: 0.85;
+}
+
+.cat-round-score {
+  color: #86efac;
+  font-weight: 900;
 }
 
 /* `?guides=1`: TikTok-covered zones in red, zone outlines in cyan. */

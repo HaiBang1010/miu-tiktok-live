@@ -11,6 +11,8 @@ describe('audio config', () => {
     );
     for (const cue of Object.values(audio.cues)) expect(cue.volume).toBe(1);
     expect(audio.countdownTickSeconds).toBe(5);
+    // The host's switch and slider start here after every core start.
+    expect(audio.defaults).toEqual({ musicOn: true, masterVolume: 1 });
   });
 
   const valid = parseAudioConfig(shipped);
@@ -29,6 +31,9 @@ describe('audio config', () => {
     ['a file outside the sounds folder', withCue({ file: 'assets/cats/reveal.wav' })],
     ['a file that is not audio', withCue({ file: 'assets/sfx/reveal.txt' })],
     ['no countdown ticks', { ...valid, countdownTickSeconds: 0 }],
+    ['no audio defaults', { ...valid, defaults: undefined }],
+    ['a master volume above 1', { ...valid, defaults: { ...valid.defaults, masterVolume: 1.2 } }],
+    ['a music switch that is not a boolean', { ...valid, defaults: { ...valid.defaults, musicOn: 'yes' } }],
   ])('rejects %s', (_name, input) => {
     expect(() => parseAudioConfig(input)).toThrow(/Invalid config audio\.json/);
   });

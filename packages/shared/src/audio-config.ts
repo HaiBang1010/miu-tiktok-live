@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AudioSettings } from './stage-events.js';
 
 /**
  * The audio config (`config/audio.json`): the looping background music and the
@@ -26,6 +27,11 @@ const soundSchema = z.object({
 });
 export type SoundConfig = z.infer<typeof soundSchema>;
 
+const audioSettingsSchema = z.object({
+  musicOn: z.boolean(),
+  masterVolume: z.number().min(0).max(1),
+}) satisfies z.ZodType<AudioSettings>;
+
 const audioConfigSchema = z.object({
   /** Looping background music. */
   music: soundSchema,
@@ -35,6 +41,8 @@ const audioConfigSchema = z.object({
   ),
   /** The countdown ticks once per second during this many last seconds of the answer window. */
   countdownTickSeconds: z.number().int().positive(),
+  /** The host's music switch and master volume whenever core starts; admin changes them live. */
+  defaults: audioSettingsSchema,
 });
 export type AudioConfig = z.infer<typeof audioConfigSchema>;
 

@@ -114,7 +114,10 @@ function StreamEndedBanner({ text, send }: { text: string; send: Send }) {
   );
 }
 
-/** Warnings core raised for the host, e.g. an exhausted question bank or a stopped stream. */
+/**
+ * Warnings core raised for the host, e.g. an exhausted question bank, a stopped
+ * stream or blocked overlay audio. Each text says what to do.
+ */
 function Warnings({ send }: { send: Send }) {
   const { warnings, dismissWarning } = useAdmin();
   if (warnings.length === 0) return null;
@@ -206,6 +209,38 @@ function Session({ send }: { send: Send }) {
           onChange={(e) => host({ type: 'setAutoAdvance', enabled: e.target.checked })}
         />
         Auto-advance to the next round after intermission
+      </label>
+    </Panel>
+  );
+}
+
+/** Music on/off and master volume; core keeps them, so a reloaded overlay follows them too. */
+function Audio({ send }: { send: Send }) {
+  const audio = useAdmin((s) => s.snapshot?.audio);
+  if (!audio) return null;
+  const host = (command: HostCommand) => send({ type: 'host.command', command });
+  return (
+    <Panel title={vi.audioControls.title}>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={audio.musicOn}
+          onChange={(e) => host({ type: 'setMusic', enabled: e.target.checked })}
+        />
+        {vi.audioControls.music}
+      </label>
+      <label className="mt-3 flex items-center gap-3 text-sm">
+        <span className="shrink-0">{vi.audioControls.masterVolume}</span>
+        <input
+          type="range"
+          className="flex-1 accent-sky-500"
+          min={0}
+          max={1}
+          step={0.05}
+          value={audio.masterVolume}
+          onChange={(e) => host({ type: 'setMasterVolume', volume: Number(e.target.value) })}
+        />
+        <span className="w-10 text-right font-mono">{vi.audioControls.percent(audio.masterVolume)}</span>
       </label>
     </Panel>
   );
@@ -378,6 +413,7 @@ export function App({ send }: { send: Send }) {
         <Warnings send={send} />
         <Status />
         <Session send={send} />
+        <Audio send={send} />
         <Teams />
         <Simulator send={send} enabled={mode === 'mock'} />
       </div>

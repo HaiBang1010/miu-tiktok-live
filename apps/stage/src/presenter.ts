@@ -2,11 +2,12 @@ import {
   applyStageEvent,
   catClipPath,
   clipUrl,
+  levelupClipPath,
   type AudioConfig,
   type BridgeView,
+  type CatId,
   type CatPlayState,
   CHOICE_LETTERS,
-  type CatId,
   type CatView,
   type ChoiceLetter,
   type GameSnapshot,
@@ -150,8 +151,19 @@ export interface CatTileView {
   cat: CatView;
   members: number;
   play: CatPlayState;
-  /** URL of the clip the tile plays: the cat's outfit and play state, from the cat manifest. */
+  /**
+   * URL of the clip the tile plays, from the cat manifest: the level-up clip
+   * while it plays, otherwise the clip for the cat's outfit and play state.
+   */
   clip: string;
+  /** The cat's level-up clip is playing (once, not looped). */
+  levelUp: boolean;
+  /** How far the cat is from its level's start (0) to its next level (1). */
+  levelProgress: number;
+  /** Team members who have answered, while the round's answer window is open; null otherwise. */
+  answered: number | null;
+  /** The team's round score once the round result is in (reveal, celebrate); null otherwise. */
+  roundScore: number | null;
 }
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
@@ -168,6 +180,8 @@ export interface PresenterState {
   lastEventType: StageEventType | null;
   /** When `takeCues` last ran; null before its first call. */
   cuedUntil: number | null;
+  /** The latest batch of level-ups: these cats play their level-up clip together from `startedAt`. */
+  levelUps: { catIds: CatId[]; startedAt: number } | null;
 }
 
 /**
@@ -178,9 +192,11 @@ export interface PresenterState {
 export function createStagePresenter(
   toastConfig: StageConfig['toasts'],
   audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
+  catClipConfig: StageConfig['catClips'],
   contentConfig: StageConfig['content'],
 ) {
   const toastMs = toastConfig.seconds * 1000;
+  const levelUpMs = catClipConfig.levelUpClipSeconds * 1000;
   const cut = (nickname: string) => truncateNickname(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
     snapshot: undefined,
@@ -191,6 +207,7 @@ export function createStagePresenter(
     pendingCues: [],
     lastEventType: null,
     cuedUntil: null,
+    levelUps: null,
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -210,6 +227,7 @@ export function createStagePresenter(
       pendingCues,
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
+      levelUps: levelUpsAfter(state, event, now, levelUpMs),
     };
     const notice = noticeFor(event, snapshot, cut);
     if (!notice) return next;
@@ -232,7 +250,7 @@ export function createStagePresenter(
         roundNumber: snapshot?.session.roundNumber || null,
       },
       contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
-      catTiles: snapshot ? catTiles(snapshot) : [],
+      catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
       toasts: {
         visible: state.notices.filter((n) => n.shownAt <= now && now < n.shownAt + toastMs).map(toView),
         queued: state.notices.filter((n) => n.shownAt > now).map(toView),
@@ -350,6 +368,12 @@ export function createStagePresenter(
     };
   }
 
+  /** The cats whose level-up clip plays at `now`. */
+  function levelUpPlaying({ levelUps }: PresenterState, now: number): ReadonlySet<CatId> {
+    const playing = levelUps && levelUps.startedAt <= now && now < levelUps.startedAt + levelUpMs;
+    return new Set(playing ? levelUps.catIds : []);
+  }
+
   /**
    * The SFX cues due at `now`, each returned once: the ones events set off
    * since the last call. Call it after every `receive` and on every redraw.
@@ -381,6 +405,25 @@ export function createStagePresenter(
   return { initial, receive, present, takeCues };
 }
 
+/**
+ * Core sends every level-up of an ended session back to back: they form one
+ * batch whose clips all start with the first, so the cats play together. A
+ * level-up after the batch's clips have ended starts a new batch.
+ */
+function levelUpsAfter(
+  state: PresenterState,
+  event: StageEvent,
+  now: number,
+  levelUpMs: number,
+): PresenterState['levelUps'] {
+  if (event.type !== 'cat.levelup') return state.levelUps;
+  const batch = state.levelUps;
+  if (state.lastEventType === 'cat.levelup' && batch && now < batch.startedAt + levelUpMs) {
+    return { ...batch, catIds: [...batch.catIds, event.catId] };
+  }
+  return { catIds: [event.catId], startedAt: now };
+}
+
 /** The SFX cues an event sets off, judged against the state before it. */
 function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
   const before = state.snapshot;
@@ -406,11 +449,12 @@ function cuesFor(event: StageEvent, state: PresenterState): SfxCue[] {
 }
 
 /**
- * Music plays once the stage is connected to core. This is the one place the
- * host's music switch and master volume will be read from the snapshot.
+ * Music plays once the stage is connected to core and while the host has it on.
+ * This is the one place the host's music switch and master volume are read.
  */
 function audioView(snapshot: GameSnapshot | undefined): AudioView {
-  return { music: snapshot !== undefined, masterVolume: 1 };
+  if (!snapshot) return { music: false, masterVolume: 1 };
+  return { music: snapshot.audio.musicOn, masterVolume: snapshot.audio.masterVolume };
 }
 
 /** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */
@@ -437,17 +481,31 @@ export function truncateNickname(nickname: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : nickname;
 }
 
-function catTiles(snapshot: GameSnapshot): CatTileView[] {
+function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
+  const { round } = snapshot;
   return snapshot.cats.map((cat) => {
     // While the host pauses, every cat shows idle whatever clip core asked for.
-    const play = snapshot.session.paused ? 'idle' : snapshot.catPlay[cat.id];
+    const { paused } = snapshot.session;
+    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
+    const levelUp = !paused && levelingUp.has(cat.id);
     return {
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
       play,
-      clip: clipFor(cat, play),
+      clip: levelUp ? clipUrl(levelupClipPath(cat.id)) : clipFor(cat, play),
+      levelUp,
+      levelProgress: levelProgress(cat),
+      // Until round.closed arrives the round is still in its answer window, as in the content zone.
+      answered: round && !round.result ? round.answeredByTeam[cat.id] : null,
+      roundScore: round?.result ? round.result.teamScores[cat.id] : null,
     };
   });
+}
+
+function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {
+  const span = nextLevelExp - levelStartExp;
+  if (span <= 0) return 0;
+  return Math.min(1, Math.max(0, (exp - levelStartExp) / span));
 }
 
 /** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */

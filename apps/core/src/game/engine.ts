@@ -4,10 +4,12 @@ import {
   byTeam,
   type AdminWarning,
   type AdminWarningKind,
+  type AudioSettings,
   type BridgeMode,
   type BridgeView,
   type CatId,
   type CatPlayState,
+  type CatView,
   type GameSnapshot,
   type HostCommand,
   type LeaderboardView,
@@ -39,6 +41,7 @@ import type {
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
+import { levelStartExp } from './progression.js';
 import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
@@ -67,6 +70,8 @@ export interface GameEngineDeps {
   game: GameConfig;
   cats: CatConfig[];
   bridgeMode: BridgeMode;
+  /** The music switch and master volume until the host changes them (from the audio config). */
+  audio: AudioSettings;
   sanitize: Sanitize;
   emit: (event: StageEvent) => void;
   /** Time and timers for the round phases; `systemClock` in production. */
@@ -116,7 +121,10 @@ interface OpenRound {
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
-type SessionCommand = Exclude<HostCommand, { type: 'resolveUnfinishedSession' }>;
+type SessionCommand = Exclude<
+  HostCommand,
+  { type: 'resolveUnfinishedSession' | 'setMusic' | 'setMasterVolume' }
+>;
 
 function toMachineEvent(command: SessionCommand): SessionMachineEvent {
   switch (command.type) {
@@ -194,9 +202,14 @@ export class GameEngine {
   private unfinished: SessionCheckpoint | null;
   /** Rounds lost in a crash of the session being ended after a restart; End marks them discarded. */
   private lostRounds: number[] = [];
+  /** The host's music switch and master volume; kept in memory only. */
+  private audio: AudioSettings;
+  /** Stages whose browser currently blocks their audio. */
+  private readonly blockedStages = new Set<string>();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
+    this.audio = { ...deps.audio };
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
     const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, exp: 0, level: 1 };
     this.catProgress = byTeam(progressOf);
@@ -247,6 +260,11 @@ export class GameEngine {
   /** Applies a host command from the admin panel. */
   command(command: HostCommand): HostCommandResult {
     if (command.type === 'resolveUnfinishedSession') return this.resolveUnfinished(command.choice);
+    // Audio settings are independent of the session and apply in every state.
+    if (command.type === 'setMusic') return this.setAudio({ ...this.audio, musicOn: command.enabled });
+    if (command.type === 'setMasterVolume') {
+      return this.setAudio({ ...this.audio, masterVolume: command.volume });
+    }
     if (command.type === 'startSession' && this.unfinished) {
       return { ok: false, error: 'resume or end the unfinished session first' };
     }
@@ -325,16 +343,31 @@ export class GameEngine {
     this.sightings.set(userId, { nickname, firstSeenAt, lastSeenAt: now });
   }
 
+  /**
+   * A stage (one overlay connection, by an id the server gives it) reports whether
+   * the browser lets it play audio. While any stage is blocked the host sees a
+   * warning (admin shows it, the overlay never does).
+   */
+  stageAudio(stageId: string, status: 'blocked' | 'resumed'): void {
+    if (status === 'blocked') {
+      if (this.blockedStages.size === 0) {
+        this.raiseWarning({ kind: 'audioBlocked', text: vi.adminWarning.audioBlocked });
+      }
+      this.blockedStages.add(stageId);
+    } else {
+      this.stageLeft(stageId);
+    }
+  }
+
+  /** A stage disconnected (closed or reloaded); its audio block no longer counts. */
+  stageLeft(stageId: string): void {
+    if (!this.blockedStages.delete(stageId)) return;
+    if (this.blockedStages.size === 0) this.clearWarning('audioBlocked');
+  }
+
   snapshot(): GameSnapshot {
     return {
-      cats: this.deps.cats.map(({ id, name, color, states }) => ({
-        id,
-        name,
-        color,
-        level: this.catProgress[id].level,
-        outfitId: this.outfits[id],
-        states: [...states],
-      })),
+      cats: this.catViews(),
       teams: this.teams(),
       viewers: this.viewers,
       bridge: this.bridge,
@@ -345,6 +378,7 @@ export class GameEngine {
       sessionResult: this.sessionResult,
       unfinishedSession: this.unfinishedView(),
       warnings: [...this.warnings.values()],
+      audio: { ...this.audio },
     };
   }
 
@@ -364,6 +398,12 @@ export class GameEngine {
     if (!this.unfinished) return null;
     const { sessionId, startedAt, rounds } = this.unfinished;
     return { sessionId, startedAt, rounds: rounds.length };
+  }
+
+  private setAudio(audio: AudioSettings): HostCommandResult {
+    this.audio = audio;
+    this.deps.emit({ type: 'audio.settings', audio: { ...audio } });
+    return { ok: true };
   }
 
   private raiseWarning(warning: AdminWarning): void {
@@ -652,6 +692,7 @@ export class GameEngine {
       levelUps,
     };
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
+    this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
     for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
   }
 
@@ -690,6 +731,25 @@ export class GameEngine {
     );
     this.catProgress = cats;
     return { catExpGained, levelUps };
+  }
+
+  /** Every cat as the overlay shows it: its look, level and progress towards the next level. */
+  private catViews(): CatView[] {
+    const rules = this.deps.game.progression;
+    return this.deps.cats.map(({ id, name, color, states }) => {
+      const { exp, level } = this.catProgress[id];
+      return {
+        id,
+        name,
+        color,
+        level,
+        exp,
+        levelStartExp: levelStartExp(level, rules),
+        nextLevelExp: levelStartExp(level + 1, rules),
+        outfitId: this.outfits[id],
+        states: [...states],
+      };
+    });
   }
 
   /** The finished session's result from completed rounds; progression builds on it. */

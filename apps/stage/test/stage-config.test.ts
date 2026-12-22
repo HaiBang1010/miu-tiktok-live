@@ -7,11 +7,17 @@ describe('stage config', () => {
     expect(parseStageConfig(shipped).toasts).toEqual({ maxVisible: 3, seconds: 3 });
   });
 
+  it('plays a level-up clip for as long as the 4-second placeholder clip', () => {
+    expect(parseStageConfig(shipped).catClips).toEqual({ levelUpClipSeconds: 4 });
+  });
+
   it.each([
     ['a missing toasts section', { ...shipped, toasts: undefined }],
     ['no visible toasts', { ...shipped, toasts: { maxVisible: 0, seconds: 3 } }],
     ['a fractional toast cap', { ...shipped, toasts: { maxVisible: 2.5, seconds: 3 } }],
     ['a zero toast time', { ...shipped, toasts: { maxVisible: 3, seconds: 0 } }],
+    ['a missing catClips section', { ...shipped, catClips: undefined }],
+    ['a zero level-up clip time', { ...shipped, catClips: { levelUpClipSeconds: 0 } }],
   ])('rejects %s', (_name, input) => {
     expect(() => parseStageConfig(input)).toThrow(/Invalid config stage\.json/);
   });
