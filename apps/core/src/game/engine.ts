@@ -304,7 +304,7 @@ export class GameEngine {
         break;
       }
       case 'follow':
-        this.deps.emit({ type: 'toast', kind: 'follow', text: vi.toast.follow(event.nickname) });
+        this.deps.emit({ type: 'viewer.followed', userId: event.userId, nickname: event.nickname });
         break;
       case 'viewers':
         this.viewers = event.count;

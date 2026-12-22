@@ -245,7 +245,8 @@ type LiveEvent =
 | `cat.outfit` | `catId`, `outfitId`, `byNickname` | Đổi trang phục + tên người tặng |
 | `cat.levelup` | `catId`, `level`, `unlocked` (thêm khi có phần thưởng cấp) | Phát clip lên cấp một lần rồi về clip cũ, toast lên cấp; SFX một lần cho cả đợt |
 | `leaderboard` | `teams`, `players` (top 5) | Bảng xếp hạng trượt vào lúc `intermission` |
-| `toast` | `kind`, `text` | Thông báo ngắn (follow, quà lớn) |
+| `viewer.followed` | `userId`, `nickname` | Toast follow; overlay tự viết dòng chữ và cắt nickname như mọi toast có nickname |
+| `toast` | `kind`, `text` | Thông báo ngắn core viết sẵn chữ, không chứa nickname (quà lớn, thông báo khác) |
 
 Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới. Snapshot có thêm `audio` (`musicOn`, `masterVolume`) và với mỗi mèo: `exp`, `levelStartExp`, `nextLevelExp`, `outfitId` (luôn `default` cho tới khi có trang phục từ quà) và `states` (các trạng thái có clip).
 

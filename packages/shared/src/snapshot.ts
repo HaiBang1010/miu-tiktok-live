@@ -67,6 +67,7 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       return { ...snapshot, unfinishedSession: event.unfinished };
     case 'team.reminder':
     case 'player.score':
+    case 'viewer.followed':
       // Transient overlay lines; a reconnecting client does not need them.
       return snapshot;
     default:

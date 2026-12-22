@@ -196,7 +196,8 @@ export interface AudioSettings {
   masterVolume: number;
 }
 
-export type ToastKind = 'follow' | 'gift' | 'info';
+/** Kinds of toast core sends with its text already written; nickname-bearing notices have their own events. */
+export type ToastKind = 'gift' | 'info';
 
 /** Problems the host should act on, shown in the admin panel. */
 export type AdminWarningKind = 'questionBankExhausted' | 'streamEnded' | 'audioBlocked';
@@ -218,6 +219,11 @@ export type StageEvent =
   | { type: 'viewers.updated'; count: number }
   | { type: 'bridge.status'; bridge: BridgeView }
   | { type: 'toast'; kind: ToastKind; text: string }
+  /**
+   * A viewer followed the channel. `nickname` is sanitized; the overlay writes
+   * the toast and cuts the nickname. Transient: not in the snapshot.
+   */
+  | { type: 'viewer.followed'; userId: string; nickname: string }
   | { type: 'session.state'; session: SessionView }
   /** A round's answer window opened. `round.result` is null. */
   | { type: 'round.opened'; round: RoundView }

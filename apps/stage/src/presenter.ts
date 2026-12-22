@@ -527,6 +527,8 @@ function noticeFor(
       return event.switched
         ? { kind: 'switch', text: vi.toast.switched(cut(event.nickname), name(event.catId)) }
         : { kind: 'join', text: vi.toast.joined(cut(event.nickname), name(event.catId)) };
+    case 'viewer.followed':
+      return { kind: 'follow', text: vi.toast.follow(cut(event.nickname)) };
     case 'toast':
       return { kind: event.kind, text: event.text };
     case 'player.score':

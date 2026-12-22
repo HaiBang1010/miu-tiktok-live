@@ -182,6 +182,15 @@ describe('GameEngine', () => {
     expect(ofType('team.joined')[0]?.nickname).toBe('*******');
   });
 
+  it('tells the overlay about a follow with the sanitized nickname, so the overlay builds the toast', () => {
+    const { engine, ofType } = setup();
+    engine.handle({ type: 'follow', userId: 'u9', nickname: 'badname', ts: 0 });
+    expect(ofType('viewer.followed')).toEqual([
+      { type: 'viewer.followed', userId: 'u9', nickname: '*******' },
+    ]);
+    expect(ofType('toast')).toEqual([]);
+  });
+
   it('tracks viewers and bridge status in the snapshot', () => {
     const { engine } = setup();
     engine.handle({ type: 'viewers', count: 42, ts: 0 });

@@ -680,7 +680,7 @@ describe('stage presenter: toasts', () => {
     ['team switch', joined('Lan', 2, true), 'switch', 'Lan chuyển sang đội Xam'],
     [
       'follow',
-      { type: 'toast', kind: 'follow', text: 'Lan vừa theo dõi kênh' },
+      { type: 'viewer.followed', userId: 'u1', nickname: 'Lan' },
       'follow',
       'Lan vừa theo dõi kênh',
     ],
@@ -722,6 +722,11 @@ describe('stage presenter: toasts', () => {
       'team reminder',
       { type: 'team.reminder', nicknames: [LONG_NAME, 'An'], others: 0 },
       `${LONG_NAME_CUT}, An: comment 1–4 để vào đội nhé`,
+    ],
+    [
+      'follow',
+      { type: 'viewer.followed', userId: 'u1', nickname: LONG_NAME },
+      `${LONG_NAME_CUT} vừa theo dõi kênh`,
     ],
   ])('cuts long nicknames to 16 characters plus "…" in a %s', (_name, event, text) => {
     const state = feed([event], T0, withSession('lobby'));
