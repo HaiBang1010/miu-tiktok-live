@@ -38,6 +38,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
+    audio: { musicOn: true, masterVolume: 1 },
     ...overrides,
   };
 }
