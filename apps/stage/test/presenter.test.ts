@@ -365,7 +365,9 @@ describe('stage presenter: paused', () => {
       T0,
       withSession('celebrate', { round: round({ result }) }, true),
     );
-    expect(presenter.present(state, T0).catTiles.map((t) => t.play)).toEqual(['idle', 'idle', 'idle', 'idle']);
+    const tiles = presenter.present(state, T0).catTiles;
+    expect(tiles.map((t) => t.play)).toEqual(['idle', 'idle', 'idle', 'idle']);
+    expect(tiles[1]?.clip).toBe('/assets/cats/2/default/idle.webm');
   });
 
   it('returns to the session state and the cats to their clips when the host resumes', () => {

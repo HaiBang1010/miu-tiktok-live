@@ -43,7 +43,6 @@ export const vi = {
     noWinner: 'Vòng này không có đội thắng',
   },
   leaderboard: {
-    title: 'Bảng xếp hạng',
     /** Team session score or player points; the panel title says they are points. */
     points: (score: number) => formatScore(score),
     roundsWon: (n: number) => `🏆 ${n}`,

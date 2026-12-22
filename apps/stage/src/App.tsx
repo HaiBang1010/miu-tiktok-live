@@ -4,12 +4,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
-import type {
-  ChoiceView,
-  ContentZone,
-  CountdownView,
-  PlayerRowView,
-} from './presenter';
+import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
 import { presenter, useStage } from './store';
 
 const { layout } = stageConfig;
@@ -164,16 +159,16 @@ function ResultPanel({ zone }: { zone: ZoneOf<'result'> }) {
         {winner ? vi.round.winner(winner.name) : vi.round.noWinner}
       </div>
       {zone.fastest.length > 0 && (
-        <div className="chips">
-          <span className="chips-label">{vi.round.fastest}</span>
+        <div className="player-grid">
+          <div className="player-grid-label">
+            {vi.round.fastest}
+            {zone.moreCorrect > 0 && <span> {vi.round.moreCorrect(zone.moreCorrect)}</span>}
+          </div>
           {zone.fastest.map((name, i) => (
-            <b key={i} className="chip">
-              {name}
-            </b>
+            <div key={i} className="chip">
+              <span className="name">{name}</span>
+            </div>
           ))}
-          {zone.moreCorrect > 0 && (
-            <span className="chips-more">{vi.round.moreCorrect(zone.moreCorrect)}</span>
-          )}
         </div>
       )}
     </section>
@@ -191,11 +186,13 @@ function PlayerRow({ player, rank }: { player: PlayerRowView; rank: number }) {
   );
 }
 
-/** Team session scores, rounds won and the top players; slides in at intermission. */
+/**
+ * Team session scores, rounds won and the top players, one per row so long
+ * nicknames stay whole; slides in at intermission.
+ */
 function LeaderboardPanel({ zone }: { zone: ZoneOf<'leaderboard'> }) {
   return (
     <section className="panel leaderboard">
-      <div className="panel-title">{vi.leaderboard.title}</div>
       <ol className="leaderboard-teams">
         {zone.teams.map((team) => (
           <li key={team.cat.id} style={{ borderColor: team.cat.color }}>
@@ -236,14 +233,13 @@ function SummaryPanel({ zone }: { zone: ZoneOf<'summary'> }) {
         ))}
       </ol>
       {zone.players.length > 0 && (
-        <div className="chips">
-          <span className="chips-label">{vi.summary.playersTitle}</span>
+        <div className="player-grid">
+          <div className="player-grid-label">{vi.summary.playersTitle}</div>
           {zone.players.map((player) => (
-            <b key={player.userId} className="chip">
-              <span className="dot" style={{ background: player.cat.color }} />
+            <div key={player.userId} className="chip team" style={{ borderColor: player.cat.color }}>
               <span className="name">{player.nickname}</span>
-              {vi.leaderboard.points(player.points)}
-            </b>
+              <b>{vi.leaderboard.points(player.points)}</b>
+            </div>
           ))}
         </div>
       )}
