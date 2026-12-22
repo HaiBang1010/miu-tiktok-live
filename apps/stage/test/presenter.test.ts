@@ -52,7 +52,7 @@ function round(overrides: Partial<RoundView> = {}): RoundView {
   };
 }
 
-const presenter = createStagePresenter(toastConfig);
+const presenter = createStagePresenter(toastConfig, { countdownTickSeconds: 5 });
 
 /** Feeds `events` to a fresh presenter, all at `now`. */
 function feed(events: StageEvent[], now = T0, state: PresenterState = presenter.initial): PresenterState {
