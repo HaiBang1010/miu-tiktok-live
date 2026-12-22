@@ -20,13 +20,13 @@ Component code names: `miu-bridge` (reads the live), `miu-core` (game engine), `
 pnpm monorepo, TypeScript everywhere, Node.js 22 LTS.
 
 - `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm` (xstate and SQLite land in week 2). Contains the bridge adapters in `src/bridge/` (`tiktok.ts`, `mock.ts`).
-- `apps/stage`: Vite + React + PixiJS + `zustand`, 1080×1920 transparent overlay.
+- `apps/stage`: Vite + React + `zustand`, 1080×1920 overlay with its own background (`?transparent=1` drops it). Cat clips play in DOM `<video>` elements; PixiJS arrives with the prop images feature. Layout, safe area and toasts live in `config/stage.json`, music and SFX in `config/audio.json`; dev aids are `?guides=1`, `?debug=1`, `?transparent=1`, never on the live URL.
 - `apps/admin`: Vite + React + Tailwind.
 - `packages/shared`: event types (`LiveEvent`, `StageEvent`) and shared constants.
-- `tools/studio`: ffmpeg scripts, clip checks, placeholder clip generator.
+- `tools/studio`: placeholder clip and sound generator and clip checker, driven by the cat manifest (`config/cats.json`); needs ffmpeg.
 - Tests: Vitest.
 
-Ports: core `4000` (HTTP + WS, also serves the stage build at `/stage`), stage `5173`, admin `5174`.
+Ports: core `4000` (HTTP + WS, also serves the stage build at `/stage` and cat clips and sounds at `/assets/cats` and `/assets/sfx`; the dev stage proxies `/assets` to core), stage `5173`, admin `5174`.
 
 ## Commands
 
@@ -36,6 +36,8 @@ pnpm dev        # core + stage + admin in watch mode
 pnpm test       # Vitest
 pnpm typecheck
 pnpm lint
+pnpm studio:placeholders  # generate placeholder cat clips and sounds (gitignored; run once after cloning)
+pnpm studio:check         # confirm every clip in the cat manifest exists at 720×720, 30fps
 ```
 
 ## Architecture rules
