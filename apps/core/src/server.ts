@@ -6,12 +6,21 @@ import { clientMessageSchema, WS_PATH } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
+import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
 import { createSanitizer } from './moderation.js';
+import { createQuestionBank, loadQuestionFiles } from './questions/index.js';
+import { systemRandom } from './random.js';
+import { openStore, resolveDbPath } from './store/index.js';
 import { StageHub } from './ws/hub.js';
 
 const config = loadConfig();
+const store = openStore(resolveDbPath(config.env.DB_PATH, ROOT_DIR));
+// Approved question files are validated at startup (an invalid file stops core
+// with a readable error) and become the playable set in the question bank.
+const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
+store.syncQuestions(questions);
 const isDev = config.env.NODE_ENV !== 'production';
 
 const app = Fastify({
@@ -27,8 +36,20 @@ const engine = new GameEngine({
   bridgeMode: config.env.BRIDGE_MODE,
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
+  clock: systemClock,
+  store,
+  random: systemRandom,
+  questions: createQuestionBank({
+    store,
+    clock: systemClock,
+    random: systemRandom,
+    repeatWindowDays: config.game.questions.repeatWindowDays,
+  }),
 });
 const bridge = createBridge(config.env);
+
+/** Simulated answers all arrive at least this long before the answer window closes. */
+const SIMULATED_ANSWER_MARGIN_MS = 1000;
 
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
@@ -57,8 +78,19 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
     case 'snapshot.request':
       hub.sendSnapshot(socket);
       return;
+    case 'host.command': {
+      // Host commands drive the real game, so they work with every bridge mode.
+      if (hub.roleOf(socket) !== 'admin') {
+        sendError(socket, 'host commands require role admin');
+        return;
+      }
+      const result = engine.command(message.command);
+      if (!result.ok) sendError(socket, result.error);
+      return;
+    }
     case 'admin.simulate':
-    case 'admin.simulateViewers': {
+    case 'admin.simulateViewers':
+    case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
         return;
@@ -68,8 +100,25 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
         sendError(socket, 'simulation is only available with BRIDGE_MODE=mock');
         return;
       }
-      if (message.type === 'admin.simulate') bridge.inject(message.event);
-      else bridge.simulateViewers(message.count);
+      switch (message.type) {
+        case 'admin.simulate':
+          bridge.inject(message.event);
+          return;
+        case 'admin.simulateViewers':
+          bridge.simulateViewers(message.count);
+          return;
+        case 'admin.simulateAnswers': {
+          const open = engine.openQuestion();
+          if (!open) {
+            sendError(socket, 'no question is open for answers');
+            return;
+          }
+          // Leave a margin so the last answer still lands inside the answer window.
+          const withinMs = Math.max(0, open.endsAt - systemClock.now() - SIMULATED_ANSWER_MARGIN_MS);
+          bridge.simulateAnswers(open.question, withinMs);
+          return;
+        }
+      }
       return;
     }
   }
@@ -93,6 +142,7 @@ if (existsSync(stageDist)) {
   app.log.warn('apps/stage/dist not found; run `pnpm build` to serve the overlay at /stage');
 }
 
+app.log.info(`loaded ${questions.length} approved questions into the question bank`);
 await bridge.start((event) => engine.handle(event));
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 
@@ -100,6 +150,7 @@ const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);
   await bridge.stop();
   await app.close();
+  store.close();
   process.exit(0);
 };
 process.once('SIGINT', () => void shutdown('SIGINT'));

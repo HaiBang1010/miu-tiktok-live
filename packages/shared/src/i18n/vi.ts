@@ -1,3 +1,5 @@
+const formatScore = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+
 /**
  * Viewer-facing Vietnamese strings. Code references keys only; never put
  * Vietnamese text directly in logic.
@@ -5,11 +7,73 @@
 export const vi = {
   aiLabel: 'Mèo do AI tạo',
   joinHint: 'Comment 1, 2, 3 hoặc 4 để vào đội',
+  /** Chat commands viewers type; matched without regard to case or surrounding spaces. */
+  commands: {
+    score: '!diem',
+    menu: '!thucdon',
+  },
   members: (n: number) => `${n} thành viên`,
+  catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
+  session: {
+    lobby: 'Sắp bắt đầu! Comment 1, 2, 3 hoặc 4 để vào đội',
+    paused: 'Tạm dừng',
+    summaryTitle: 'Tổng kết buổi live',
+    /** One or more session winners (a tie is shared). */
+    winners: (catNames: string[]) =>
+      catNames.length > 1
+        ? `Đồng vô địch: ${catNames.join(', ')}!`
+        : `${catNames.join('')} vô địch buổi live!`,
+    noWinner: 'Buổi live này chưa có đội vô địch',
+  },
+  round: {
+    title: (n: number) => `Câu ${n}`,
+    answerHint: 'Comment A, B, C hoặc D để trả lời',
+    fillInHint: (guesses: number) =>
+      `Comment đáp án để trả lời · mỗi người đoán tối đa ${guesses} lần`,
+    answered: (n: number) => `${n} đã trả lời`,
+    correctAnswer: (letter: string) => `Đáp án đúng: ${letter}`,
+    correctPlayers: (names: string[], others: number) =>
+      others > 0
+        ? `Trả lời đúng: ${names.join(', ')} và ${others} bạn khác`
+        : `Trả lời đúng: ${names.join(', ')}`,
+    nobodyCorrect: 'Chưa ai trả lời đúng câu này',
+    teamScore: (score: number) => `+${formatScore(score)}`,
+    comeback: 'Lội ngược dòng',
+    winner: (catName: string) => `${catName} thắng vòng này!`,
+    noWinner: 'Vòng này không có đội thắng',
+  },
+  leaderboard: {
+    title: 'Bảng xếp hạng',
+    teamScore: (score: number) => `${formatScore(score)} điểm`,
+    playersTitle: 'Top người chơi',
+    playerPoints: (points: number) => `${points} điểm`,
+  },
+  adminWarning: {
+    streamEnded: 'Live đã dừng, bấm End để lưu EXP',
+    questionBankExhausted: (days: number) =>
+      `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
+  /** The startup prompt for a session that was never ended (admin panel). */
+  unfinishedSession: {
+    title: 'Còn phiên chưa End',
+    detail: (startedAt: number, rounds: number) =>
+      `Phiên bắt đầu lúc ${new Date(startedAt).toLocaleString('vi-VN')}, đã lưu ${rounds} vòng. Các vòng sau lần lưu cuối bị mất.`,
+    resume: 'Tiếp tục',
+    end: 'End và tính EXP',
+  },
+  /** Grouped reminder for viewers who answered without joining a team. */
+  teamReminder: (names: string[], others: number) =>
+    others > 0
+      ? `${names.join(', ')} và ${others} bạn khác: comment 1–4 để vào đội nhé`
+      : `${names.join(', ')}: comment 1–4 để vào đội nhé`,
+  /** The `!diem` card: e.g. "Lan · Đội Miu Cam · 45 điểm · hạng 3". */
+  scoreCard: (nickname: string, catName: string, points: number, rank: number) =>
+    `${nickname} · Đội ${catName} · ${points} điểm · hạng ${rank}`,
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
     switched: (nickname: string, catName: string) => `${nickname} chuyển sang đội ${catName}`,
+    levelUp: (catName: string, level: number) => `${catName} lên cấp ${level}!`,
   },
 } as const;

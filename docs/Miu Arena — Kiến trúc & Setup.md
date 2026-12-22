@@ -27,32 +27,44 @@ Miu Arena là game livestream TikTok chạy trên máy Mac cá nhân: 4 chú mè
 
 ## 2. Luật chơi
 
-Mỗi phiên live là một chuỗi vòng câu hỏi 30–45 giây; đội thắng vòng cho mèo nhảy, điểm cả phiên đổi thành EXP lúc kết thúc.
+Mỗi phiên là một chuỗi vòng câu hỏi 30–45 giây; đội thắng vòng cho mèo nhảy, điểm cả phiên đổi thành EXP lúc kết thúc. Thuật ngữ tiếng Anh dùng trong code (Session, Round, Points, Round score…) định nghĩa trong `GLOSSARY.md`.
+
+**Phiên (Session):** bắt đầu khi bạn bấm Start và chỉ kết thúc khi bạn bấm End trong admin. Mất kết nối bridge hay phải Go LIVE lại không kết thúc phiên. Xem mục 5 về cách xử lý khi live dừng hoặc máy crash.
 
 **Lệnh comment:**
 
 | Comment | Tác dụng | Ghi chú |
 | --- | --- | --- |
 | `1` `2` `3` `4` | Vào đội tương ứng | Được đổi đội tối đa 1 lần mỗi phiên |
-| `A` `B` `C` `D`, hoặc chữ với câu tự điền | Trả lời câu hỏi đang mở | Chỉ tính lần trả lời đầu tiên mỗi câu. Câu tự điền không được có đáp án là số, để không trùng lệnh vào đội |
-| `!diem` | Overlay hiện điểm + đội của người đó vài giây | Giới hạn 1 lần/30 giây/người |
+| `A` `B` `C` `D` | Trả lời câu trắc nghiệm đang mở | Comment phải đúng một chữ A–D (hoa hay thường đều được); comment khác là chat thường. Chỉ tính lần trả lời đầu tiên mỗi câu |
+| Chữ, với câu tự điền | Trả lời câu tự điền đang mở | Mỗi người đoán tối đa 3 lần, lần đúng đầu tiên được tính, đoán sai không bị trừ. Câu tự điền không được có đáp án là số, để không trùng lệnh vào đội |
+| `!diem` | Overlay hiện vài giây: tên đội, điểm trong phiên hiện tại và hạng của người đó trong đội (vd "Lan · Đội Miu Cam · 45 điểm · hạng 3") | Giới hạn 1 lần/30 giây/người. Không hiện EXP cá nhân |
 | `!thucdon` | Overlay hiện sổ thực đơn của mèo đội người đó | Giới hạn 1 lần/60 giây cho cả phòng |
+
+**Vào đội:**
+
+- Không giới hạn số người mỗi đội; overlay luôn hiện số thành viên từng đội để người mới tự chọn. Cân bằng đội đông/đội ít nhờ cách tính điểm bên dưới, không chặn người vào.
+- Người đến sau vào đội được bất cứ lúc nào trừ lúc tổng kết (`summary`). Chỉ tính điểm từ câu trả lời sau khi vào đội, không bù điểm các vòng đã qua. Vào đội khi câu hỏi đang mở thì vẫn trả lời được câu đó.
+- Điểm của một câu trả lời thuộc về đội của người đó **tại lúc trả lời**; đổi đội sau đó không chuyển điểm sang đội mới.
 
 **Một vòng câu hỏi:**
 
 1. Hiện câu hỏi + 4 lựa chọn A–D (hoặc câu tự điền), đếm ngược 20 giây. Câu hỏi hiện chữ lớn kèm âm báo bắt đầu.
-2. Nhận đáp án từ comment; người chưa có đội trả lời đúng thì tự vào đội ít người nhất.
+2. Nhận đáp án từ comment của người đã có đội. Người chưa có đội mà trả lời thì câu đó không được tính (không cộng điểm, không tự xếp đội); overlay hiện một dòng chữ nhắc người đó comment `1`–`4` để vào đội. Chống ngập chữ: mỗi người được nhắc tối đa 1 lần mỗi phiên, và mỗi vòng overlay hiện tối đa 1 dòng nhắc gộp tên (vd "Lan, Minh và 12 bạn khác: comment 1–4 để vào đội nhé").
 3. Hết giờ: khóa đáp án, hiện đáp án đúng, cộng điểm.
-4. Mèo đội thắng vòng nhảy 5–8 giây; ba đội còn lại diễn trạng thái buồn hoặc idle.
+4. Mèo đội thắng vòng nhảy 5–8 giây; ba đội còn lại diễn trạng thái buồn hoặc idle. Nếu không ai trả lời đúng thì vòng đó không có đội thắng: bỏ bước ăn mừng, cả 4 mèo idle (không buồn), overlay vẫn hiện đáp án đúng.
 5. Nghỉ 10–15 giây (overlay hiện tên người tặng quà và bảng xếp hạng), rồi sang câu tiếp.
 
 **Tính điểm (chống đội đông thắng mãi):**
 
 - Mỗi người trả lời đúng: 10 điểm cá nhân.
-- Thưởng tốc độ: 3 người đúng nhanh nhất cả phòng được thêm 5/3/2.
+- Thưởng tốc độ: 3 người đúng nhanh nhất cả phòng được thêm 5/3/2. "Nhanh nhất" xếp theo thứ tự core nhận được comment, không theo timestamp của TikTok (để không phụ thuộc thư viện đọc live).
 - Điểm đội của vòng = tổng điểm cá nhân đúng ÷ √(số thành viên đội đang hoạt động). Căn bậc hai giúp đội đông vẫn có lợi một chút nhưng không áp đảo.
-- Đội xếp cuối bảng phiên được nhân 1,2 điểm vòng (cơ chế lội ngược dòng).
+- **Thành viên đang hoạt động** = thành viên của đội có chat thường hoặc gõ lệnh vào đội (`1`–`4`) trong 3 phút gần nhất (số phút đặt trong `config/game.json`); comment trả lời (chữ cái A–D, lượt đoán điền từ) không tính. Người trả lời đúng trong vòng luôn được tính là đang hoạt động cho đội mà họ trả lời. Mỗi người chỉ được tính cho tối đa một đội trong một vòng: ai đã trả lời đúng thì chỉ tính cho đội họ trả lời, kể cả khi đổi đội sau đó trong cùng vòng. Người đã rời live không kéo điểm đội xuống, và trả lời sai cũng không làm giảm điểm đội.
+- Lội ngược dòng: mọi đội đang cùng thấp nhất theo điểm phiên **trước** vòng này được nhân 1,2 điểm vòng. Không áp dụng khi cả 4 đội bằng điểm (vd ở vòng đầu).
 - Hòa vòng: đội có người trả lời đúng sớm nhất thắng.
+- Đội thắng phiên = đội có tổng điểm phiên cao nhất lúc End. Hòa thì đội thắng nhiều vòng hơn thắng; vẫn hòa thì các đội đó cùng là đội thắng phiên.
+- Phiên mà không đội nào ghi điểm (cả 4 đội 0 điểm) thì không có đội thắng phiên.
 
 **Quà = vật phẩm chăm mèo (không cộng điểm):**
 
@@ -87,12 +99,15 @@ Khi có quà, overlay hiện một dòng chữ theo mẫu như đang chăm mèo 
 
 **EXP và cấp độ (lưu vĩnh viễn):**
 
-- Kết thúc phiên: EXP của mỗi mèo += tổng điểm đội trong phiên; đội thắng phiên thêm 20%.
+- Kết thúc phiên: EXP của mỗi mèo += tổng điểm đội trong phiên; đội thắng phiên thêm 20% (khi hòa, mọi đội thắng phiên đều được thêm 20%).
 - Ngưỡng lên cấp n = 500 × n^1,5 EXP (cấp 2 ≈ 1.414, cấp 5 ≈ 5.590).
 - Mỗi cấp mở thêm một thứ: điệu nhảy mới, phụ kiện, khung tên, hiệu ứng ăn mừng.
-- Người chơi cũng có EXP cá nhân để xếp hạng tuần; reset bảng tuần vào thứ Hai 00:00.
+- Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
+- Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
 
 **Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live.
+
+**Chọn câu tiếp theo:** chọn ngẫu nhiên trong các câu đã duyệt và chưa dùng trong 7 ngày qua; không lặp chủ đề hai vòng liên tiếp nếu còn chủ đề khác. Nếu hết câu thì lấy câu lâu chưa dùng nhất và admin hiện cảnh báo. Bản đầu chưa xét độ khó.
 
 ## 3. Kiến trúc tổng thể
 
@@ -117,7 +132,7 @@ Toàn bộ dùng TypeScript trong một monorepo pnpm, chạy bằng một lện
 | Game engine (`miu-core`) | Fastify + `ws` (WebSocket), `xstate` cho state machine, `zod` để kiểm dữ liệu | Logic rõ ràng, dễ test |
 | Lưu trữ | SQLite qua `better-sqlite3` + `drizzle-orm` | Một file `.db`, không cần cài server |
 | Overlay (`miu-stage`) | Vite + React + PixiJS (WebGL) để phát video mèo, `zustand` cho state | Mượt 60 fps, nền trong suốt |
-| Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, giả lập quà, xem log |
+| Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, giả lập người xem (vào đội, trả lời), comment và quà, xem log |
 | Clip mèo | WebM VP9 có kênh alpha (nền trong suốt), `ffmpeg` để chuyển đổi | Ghép 4 mèo lên một sân khấu |
 | Kiểm thử | Vitest | Test luật chấm điểm, EXP |
 | Phát live | TikTok LIVE Studio (macOS) hoặc OBS + stream key | Nhận overlay qua Browser Source |
@@ -174,12 +189,13 @@ Core là nguồn sự thật duy nhất: mọi sự kiện TikTok được chu�
 
 | Bảng | Cột chính | Ghi chú |
 | --- | --- | --- |
-| `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được) |
+| `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `xp_week_key`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được). `xp_week_key` là ngày thứ Hai của tuần mà `xp_week` thuộc về |
 | `cats` | `id` (1–4), `name`, `level`, `xp`, `outfit_id`, `outfit_by_user`, `full`, `fun`, `clean` | Trạng thái lâu dài của 4 mèo, kể cả 3 thanh nhu cầu |
-| `sessions` | `id`, `started_at`, `ended_at`, `winner_cat_id` | Mỗi lần live = 1 phiên |
+| `sessions` | `id`, `started_at`, `ended_at` | Mỗi lần live = 1 phiên; `ended_at` trống nghĩa là phiên chưa End (core hỏi Tiếp tục hay End khi khởi động lại) |
+| `session_winners` | `session_id`, `cat_id` | Đội thắng phiên; nhiều dòng khi hòa |
 | `memberships` | `session_id`, `user_id`, `cat_id`, `switches`, `joined_at` | Đội của người chơi trong phiên |
-| `questions` | `id`, `topic`, `prompt`, `choices` (JSON), `answer`, `aliases` (JSON), `difficulty`, `approved`, `times_used` | Chỉ lấy câu `approved = 1` |
-| `rounds` | `id`, `session_id`, `question_id`, `opened_at`, `closed_at`, `winner_cat_id` |  |
+| `questions` | `id`, `topic`, `kind`, `prompt`, `choices` (JSON), `answer`, `aliases` (JSON), `difficulty`, `approved`, `times_used`, `last_used_at` | Chỉ lấy câu `approved = 1`; `last_used_at` dùng cho luật không lặp câu trong 7 ngày |
+| `rounds` | `id`, `session_id`, `number`, `question_id`, `opened_at`, `closed_at`, `winner_cat_id`, `team_scores` (JSON), `discarded` | `discarded` = vòng bị bỏ vì bấm End giữa vòng hoặc mất do crash sau checkpoint cuối |
 | `answers` | `round_id`, `user_id`, `cat_id`, `text`, `correct`, `points`, `latency_ms` | Dùng để xem lại và cân chỉnh luật |
 | `gifts` | `id`, `session_id`, `user_id`, `gift_name`, `gift_id`, `repeat_count`, `diamonds`, `cat_id`, `item_id`, `created_at` | Ghi cả quà không có vật phẩm; dùng để tính "Sen chính" và "Đại gia của mèo" |
 | `home_items` | `cat_id`, `item_id`, `by_user_id`, `created_at` | Đồ trang trí nhà của đội, lưu lâu dài |
@@ -195,9 +211,10 @@ type LiveEvent =
       diamonds: number; repeatCount: number; streakEnded: boolean; ts: number }
   | { type: 'like';   userId: string; count: number; ts: number }
   | { type: 'follow'; userId: string; nickname: string; ts: number }
-  | { type: 'member'; userId: string; nickname: string; ts: number }
+  | { type: 'roomJoin'; userId: string; nickname: string; ts: number }
   | { type: 'viewers'; count: number; ts: number }
-  | { type: 'connection'; status: 'connected' | 'disconnected' | 'error'; detail?: string };
+  | { type: 'connection'; status: 'connected' | 'disconnected' | 'error'; detail?: string }
+  | { type: 'streamEnd'; ts: number };   // live đã dừng: chỉ cảnh báo, không kết thúc phiên
 ```
 
 **Sự kiện ra (core → stage/admin qua WebSocket):**
@@ -205,10 +222,16 @@ type LiveEvent =
 | Sự kiện | Dữ liệu | Overlay làm gì |
 | --- | --- | --- |
 | `state.snapshot` | Toàn bộ trạng thái | Vẽ lại từ đầu (khi overlay vừa mở hoặc kết nối lại) |
-| `team.joined` | `userId`, `nickname`, `catId` | Hiện avatar bay vào đội |
-| `round.opened` | `roundId`, `prompt`, `choices`, `endsAt` | Hiện câu hỏi + đồng hồ |
+| `session.state` | `state`, `roundNumber`, `autoAdvance`, `paused` | Biết phiên đang ở bước nào |
+| `team.joined` | `userId`, `nickname`, `catId`, `switched` | Hiện avatar bay vào đội |
+| `round.opened` | `roundId`, `number`, `prompt`, `choices` (trống với câu tự điền), `guessLimit`, `endsAt` | Hiện câu hỏi + đồng hồ; phát lại với `endsAt` mới sau khi resume |
 | `round.tick` | `answeredByTeam` | Thanh tiến độ mỗi đội |
-| `round.closed` | `answer`, `teamScores`, `winnerCatId`, `topPlayers` | Hiện đáp án, bảng điểm vòng |
+| `round.closed` | `answer`, `teamScores`, `comebackCatIds`, `winnerCatId`, `topPlayers` | Hiện đáp án, bảng điểm vòng |
+| `team.reminder` | `nicknames`, `others` | Dòng nhắc gộp cho người chưa có đội (tối đa 1 dòng mỗi vòng) |
+| `player.score` | `nickname`, `catId`, `points`, `rank` | Thẻ `!diem` |
+| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds` | Màn tổng kết khi bấm End |
+| `admin.warning` | `kind`, `text` | Chỉ admin: live đã dừng, hết câu hỏi chưa dùng trong 7 ngày |
+| `session.unfinished` | `sessionId`, `startedAt`, `rounds` | Chỉ admin: hỏi Tiếp tục hay End phiên chưa End |
 | `cat.play` | `catId`, `state` (idle, happy, dance, sad, levelup), `outfitId` | Phát clip tương ứng |
 | `cat.action` | `catId`, `action` (eat, play, groom), `itemId`, `byNickname` | Phát clip chăm + ảnh đạo cụ + dòng chữ người tặng |
 | `cat.needs` | `catId`, `full`, `fun`, `clean`, `happy` | Cập nhật 3 thanh nhu cầu, hào quang |
@@ -224,7 +247,7 @@ Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `s
 **State machine của phiên (`xstate`):**
 
 ```
-idle ──start──▶ lobby ──nextRound──▶ question ──timeout──▶ reveal ──▶ celebrate ──▶ intermission
+idle ──start──▶ lobby ──nextRound──▶ answering ──timeout──▶ reveal ──▶ celebrate ──▶ intermission
                  ▲                                                                 │
                  └──────────────────── auto / nextRound ───────────────────────┘
 (mọi trạng thái) ──pause──▶ paused ──resume──▶ trạng thái cũ
@@ -232,11 +255,20 @@ idle ──start──▶ lobby ──nextRound──▶ question ──timeout�
 ```
 
 - `lobby`: chỉ nhận vào đội, mèo idle; bạn chào người xem.
-- `question`: nhận đáp án 20 giây. `reveal`: 4 giây. `celebrate`: độ dài clip dance (5–8 giây). `intermission`: 10–15 giây.
+- `answering`: nhận đáp án 20 giây (tên trạng thái không dùng `question` để khỏi trùng với "câu hỏi" trong ngân hàng). `reveal`: 4 giây. `celebrate`: độ dài clip dance (5–8 giây), bỏ qua khi vòng không có đội thắng. `intermission`: 10–15 giây.
 - Quà và vào đội được xử lý ở mọi trạng thái trừ `summary`.
 - Chế độ tự động sang vòng mới bật mặc định (bạn chỉ trông máy qua admin); có thể tắt để bấm tay.
+- `paused` giữa lúc nhận đáp án: đồng hồ dừng, comment đến trong lúc dừng không tính là câu trả lời; `resume` chạy tiếp thời gian còn lại. Vào đội vẫn hoạt động khi dừng.
+- Bấm End khi vòng đang dở: bỏ vòng đó, không tính điểm, rồi mới sang `summary`.
 
-**Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1).
+**Kết thúc phiên và an toàn dữ liệu:**
+
+- Phiên chỉ kết thúc khi bạn bấm End; không tự kết thúc theo thời gian.
+- Khi thư viện đọc live báo live đã dừng mà phiên chưa End, admin hiện cảnh báo lớn "Live đã dừng, bấm End để lưu EXP".
+- Điểm được lưu xuống DB sau mỗi 3 vòng (số vòng đặt trong `config/game.json`). Nếu crash, mất tối đa phần điểm của các vòng chưa lưu.
+- Core khởi động lại mà còn phiên chưa End: admin hỏi **Tiếp tục** hay **End và tính EXP**.
+
+**Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1; số ký tự đặt ở `round.fillInTypoMinLength` trong `config/game.json`).
 
 ## 6. Pipeline tạo mèo bằng AI
 
@@ -349,9 +381,10 @@ DB_PATH=./data/miu.db
 **Bước 4 — Chạy thử không cần live:**
 
 1. `pnpm dev` → core, stage, admin cùng chạy.
-2. Mở `localhost:5174` (admin), bấm "Giả lập 20 người xem", "Gửi comment", "Gửi quà".
-3. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng.
-4. Khi ổn, đổi `BRIDGE_MODE=tiktok` và đặt `TIKTOK_USERNAME` là một kênh đang live bất kỳ để thử với dữ liệu thật (chỉ đọc).
+2. Mở `localhost:5174` (admin), bấm "+20 viewers" (người xem giả vào đội ngẫu nhiên), thử "Comment" và "Gift".
+3. Chạy thử một phiên: bấm Start, rồi Next round; tick "Answer every round" để người xem giả tự trả lời mỗi vòng (khoảng 60% đúng), hoặc bấm "Viewers answer" từng vòng. Các vòng tự chuyển tiếp; bấm End để tính và lưu EXP.
+4. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng.
+5. Khi ổn, đổi `BRIDGE_MODE=tiktok` và đặt `TIKTOK_USERNAME` là một kênh đang live bất kỳ để thử với dữ liệu thật (chỉ đọc).
 
 **Bước 5 — Cấu hình TikTok LIVE Studio:**
 

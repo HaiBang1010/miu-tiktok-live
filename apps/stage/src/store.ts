@@ -1,7 +1,8 @@
-import type { GameSnapshot, LiveEvent, StageEvent, ToastKind } from '@miu/shared';
+import { applyStageEvent, type GameSnapshot, type LiveEvent, type StageEvent, type ToastKind } from '@miu/shared';
 import type { SocketStatus } from '@miu/shared/ws-client';
 import { vi } from '@miu/shared/i18n/vi';
 import { create } from 'zustand';
+import { catName } from './cats';
 
 const TOAST_MS = 4000;
 const MAX_TOASTS = 4;
@@ -34,10 +35,6 @@ export const useStage = create<StageState>((set, get) => {
     );
   };
 
-  const patch = (fn: (snapshot: GameSnapshot) => GameSnapshot) => {
-    const { snapshot } = get();
-    if (snapshot) set({ snapshot: fn(snapshot) });
-  };
 
   return {
     socket: 'connecting',
@@ -46,22 +43,13 @@ export const useStage = create<StageState>((set, get) => {
     debug: [],
     setSocket: (socket) => set({ socket }),
     apply: (event) => {
+      const { snapshot } = get();
+      if (event.type === 'state.snapshot') set({ snapshot: event.snapshot });
+      else if (snapshot) set({ snapshot: applyStageEvent(snapshot, event) });
+
       switch (event.type) {
-        case 'state.snapshot':
-          set({ snapshot: event.snapshot });
-          break;
-        case 'teams.updated':
-          patch((s) => ({ ...s, teams: event.teams }));
-          break;
-        case 'viewers.updated':
-          patch((s) => ({ ...s, viewers: event.count }));
-          break;
-        case 'bridge.status':
-          patch((s) => ({ ...s, bridge: event.bridge }));
-          break;
         case 'team.joined': {
-          const cat = get().snapshot?.cats.find((c) => c.id === event.catId);
-          const name = cat?.name ?? String(event.catId);
+          const name = catName(get().snapshot?.cats ?? [], event.catId);
           const text = event.switched
             ? vi.toast.switched(event.nickname, name)
             : vi.toast.joined(event.nickname, name);
@@ -71,6 +59,19 @@ export const useStage = create<StageState>((set, get) => {
         case 'toast':
           pushToast(event.kind, event.text);
           break;
+        case 'cat.levelup': {
+          const name = catName(get().snapshot?.cats ?? [], event.catId);
+          pushToast('info', vi.toast.levelUp(name, event.level));
+          break;
+        }
+        case 'team.reminder':
+          pushToast('info', vi.teamReminder(event.nicknames, event.others));
+          break;
+        case 'player.score': {
+          const name = catName(get().snapshot?.cats ?? [], event.catId);
+          pushToast('info', vi.scoreCard(event.nickname, name, event.points, event.rank));
+          break;
+        }
         case 'debug.event':
           set((s) => ({ debug: [event.event, ...s.debug].slice(0, MAX_DEBUG) }));
           break;

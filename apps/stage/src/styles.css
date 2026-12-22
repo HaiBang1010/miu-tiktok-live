@@ -83,9 +83,195 @@ body {
   font-weight: 800;
 }
 
+.cat-level {
+  font-size: 32px;
+  font-weight: 700;
+}
+
 .cat-members {
   font-size: 32px;
   opacity: 0.85;
+}
+
+/* Placeholder round layout; final styling comes in week 3. */
+.round-panel {
+  position: absolute;
+  top: 240px;
+  left: 48px;
+  right: 160px;
+  z-index: 1;
+  padding: 32px;
+  border-radius: 40px;
+  background: rgb(15 23 42 / 92%);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.round-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.round-countdown {
+  min-width: 96px;
+  padding: 4px 24px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #111;
+  text-align: center;
+}
+
+.round-prompt {
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* A fill-in question has no choices, so its prompt gets the extra room. */
+.round-prompt.fill-in {
+  font-size: 64px;
+  padding: 24px 0;
+}
+
+.round-choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.round-choice {
+  font-size: 40px;
+  padding: 16px 24px;
+  border-radius: 24px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.round-choice.correct {
+  background: #16a34a;
+}
+
+.round-choice.wrong {
+  opacity: 0.4;
+}
+
+.round-answered {
+  display: flex;
+  gap: 12px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.round-answered span {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 16px;
+  text-align: center;
+}
+
+.round-footer {
+  font-size: 34px;
+  font-weight: 700;
+}
+
+/* Placeholder cat states until the clips exist (week 3). */
+.cat-play-dance .cat-placeholder {
+  animation: cat-dance 0.5s ease-in-out infinite alternate;
+}
+
+.cat-play-sad .cat-placeholder {
+  filter: grayscale(0.8) brightness(0.7);
+}
+
+@keyframes cat-dance {
+  from {
+    transform: rotate(-8deg) translateY(0);
+  }
+  to {
+    transform: rotate(8deg) translateY(-24px);
+  }
+}
+
+.round-answered span.round-winner {
+  outline: 6px solid #fde047;
+}
+
+.round-comeback {
+  display: block;
+  font-size: 20px;
+}
+
+.round-result-winner {
+  font-size: 44px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+/* Placeholder leaderboard layout; final styling comes in week 3. */
+.leaderboard {
+  position: absolute;
+  top: 240px;
+  left: 48px;
+  right: 160px;
+  z-index: 1;
+  padding: 32px;
+  border-radius: 40px;
+  background: rgb(15 23 42 / 92%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 36px;
+}
+
+.leaderboard-title {
+  font-size: 52px;
+  font-weight: 900;
+}
+
+.leaderboard-subtitle {
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.leaderboard-teams,
+.leaderboard-players {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.leaderboard-teams li,
+.leaderboard-players li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.leaderboard-teams li {
+  border-left: 12px solid;
+}
+
+.leaderboard-teams b,
+.leaderboard-players b {
+  margin-left: auto;
+}
+
+.leaderboard-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
 }
 
 .toasts {

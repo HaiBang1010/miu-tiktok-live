@@ -1,4 +1,4 @@
-import { CAT_IDS, type CatId } from '@miu/shared';
+import { byTeam, type CatId } from '@miu/shared';
 
 export interface Membership {
   catId: CatId;
@@ -30,12 +30,7 @@ export function joinTeam(
 }
 
 export function countMembers(memberships: Iterable<Membership>): Record<CatId, number> {
-  const counts: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const counts = byTeam(() => 0);
   for (const m of memberships) counts[m.catId] += 1;
   return counts;
-}
-
-/** Team with the fewest members; ties go to the lowest cat id. Used for auto-assignment. */
-export function smallestTeam(counts: Record<CatId, number>): CatId {
-  return CAT_IDS.reduce((best, id) => (counts[id] < counts[best] ? id : best));
 }

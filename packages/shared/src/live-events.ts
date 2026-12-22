@@ -38,7 +38,8 @@ export const likeEventSchema = z.object({
 
 export const followEventSchema = z.object({ type: z.literal('follow'), ...userFields });
 
-export const memberEventSchema = z.object({ type: z.literal('member'), ...userFields });
+/** A viewer entering the live room (glossary: room join). It does not make them a player. */
+export const roomJoinEventSchema = z.object({ type: z.literal('roomJoin'), ...userFields });
 
 export const viewersEventSchema = z.object({
   type: z.literal('viewers'),
@@ -54,14 +55,24 @@ export const connectionEventSchema = z.object({
   detail: z.string().optional(),
 });
 
+/**
+ * The live stream itself has stopped (the host ended it on TikTok). It never
+ * ends a session: core only warns the host to press End.
+ */
+export const streamEndEventSchema = z.object({
+  type: z.literal('streamEnd'),
+  ts: z.number().int().nonnegative(),
+});
+
 export const liveEventSchema = z.discriminatedUnion('type', [
   chatEventSchema,
   giftEventSchema,
   likeEventSchema,
   followEventSchema,
-  memberEventSchema,
+  roomJoinEventSchema,
   viewersEventSchema,
   connectionEventSchema,
+  streamEndEventSchema,
 ]);
 
 export type LiveEvent = z.infer<typeof liveEventSchema>;

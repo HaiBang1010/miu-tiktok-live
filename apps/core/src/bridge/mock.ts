@@ -1,11 +1,26 @@
-import type { LiveEvent } from '@miu/shared';
+import { CHOICE_LETTERS, type LiveEvent } from '@miu/shared';
 import type { LiveBridge } from './types.js';
 
 const MAX_JOIN_DELAY_MS = 3000;
+/** Share of simulated viewers who answer a question right. */
+const CORRECT_SHARE = 0.6;
+/** What a simulated viewer comments on a fill-in question when guessing wrong. */
+const WRONG_GUESS = 'not sure';
+
+/** What the simulation needs to know about the open question to answer it. */
+export type SimulatedQuestion =
+  | { kind: 'multipleChoice'; answer: string }
+  | { kind: 'fillIn'; answer: string };
+
+interface FakeViewer {
+  userId: string;
+  nickname: string;
+}
 
 /**
  * Bridge for development without a live stream. Events come only from the
- * admin panel: single injected events or a batch of fake viewers.
+ * admin panel: single injected events, a batch of fake viewers, or those
+ * viewers answering the open question.
  */
 export class MockBridge implements LiveBridge {
   readonly mode = 'mock' as const;
@@ -13,6 +28,8 @@ export class MockBridge implements LiveBridge {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private nextViewerId = 1;
   private viewers = 0;
+  /** Every fake viewer spawned so far, in spawn order. */
+  private readonly fakeViewers: FakeViewer[] = [];
 
   constructor(private readonly random: () => number = Math.random) {}
 
@@ -43,12 +60,46 @@ export class MockBridge implements LiveBridge {
       const nickname = `viewer_${String(n).padStart(3, '0')}`;
       const team = String(1 + Math.floor(this.random() * 4));
       const delay = Math.floor(this.random() * MAX_JOIN_DELAY_MS);
+      this.fakeViewers.push({ userId, nickname });
 
-      this.emit({ type: 'member', userId, nickname, ts: Date.now() });
+      this.emit({ type: 'roomJoin', userId, nickname, ts: Date.now() });
       this.later(delay, () =>
         this.emit({ type: 'chat', userId, nickname, avatar: '', text: team, ts: Date.now() }),
       );
     }
+  }
+
+  /**
+   * Every fake viewer comments one answer to the open question at a random
+   * moment within `withinMs`: 60% of them (picked at random) answer right, the
+   * rest pick a wrong letter or a wrong guess. A viewer whose team comment has
+   * not arrived yet answers without a team, as a real late viewer might.
+   */
+  simulateAnswers(question: SimulatedQuestion, withinMs: number): void {
+    const order = this.shuffled(this.fakeViewers);
+    const correctCount = Math.round(order.length * CORRECT_SHARE);
+    order.forEach(({ userId, nickname }, i) => {
+      const text = i < correctCount ? question.answer : this.wrongAnswer(question);
+      const delay = Math.floor(this.random() * withinMs);
+      this.later(delay, () =>
+        this.emit({ type: 'chat', userId, nickname, avatar: '', text, ts: Date.now() }),
+      );
+    });
+  }
+
+  private wrongAnswer(question: SimulatedQuestion): string {
+    if (question.kind === 'fillIn') return WRONG_GUESS;
+    const wrong = CHOICE_LETTERS.filter((letter) => letter !== question.answer);
+    return wrong[Math.floor(this.random() * wrong.length)] ?? 'A';
+  }
+
+  private shuffled<T>(items: readonly T[]): T[] {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j] as T, copy[i] as T];
+    }
+    return copy;
   }
 
   private emit(event: LiveEvent): void {

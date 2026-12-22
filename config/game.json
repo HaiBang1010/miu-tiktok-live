@@ -1,12 +1,23 @@
 {
   "teams": {
-    "maxSwitchesPerSession": 1
+    "maxSwitchesPerSession": 1,
+    "activeTeamMemberWindowSeconds": 180
   },
   "round": {
-    "questionSeconds": 20,
+    "answeringSeconds": 20,
     "revealSeconds": 4,
+    "celebrateSeconds": 6,
     "intermissionSeconds": [10, 15],
-    "autoAdvance": true
+    "autoAdvance": true,
+    "fillInMaxGuesses": 3,
+    "fillInTypoMinLength": 6
+  },
+  "session": {
+    "checkpointIntervalRounds": 3,
+    "summarySeconds": 20
+  },
+  "questions": {
+    "repeatWindowDays": 7
   },
   "scoring": {
     "correctPoints": 10,
@@ -16,7 +27,8 @@
   "progression": {
     "levelBase": 500,
     "levelExponent": 1.5,
-    "sessionWinnerBonus": 0.2
+    "sessionWinnerBonus": 0.2,
+    "weeklyResetUtcOffsetHours": 7
   },
   "commands": {
     "scoreCooldownSeconds": 30,

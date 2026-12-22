@@ -1,0 +1,132 @@
+{
+  "questions": [
+    {
+      "id": "sample-001",
+      "topic": "vietnam",
+      "kind": "multipleChoice",
+      "prompt": "Thủ đô của Việt Nam là thành phố nào?",
+      "choices": ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng", "Huế"],
+      "answer": "B"
+    },
+    {
+      "id": "sample-002",
+      "topic": "animals",
+      "kind": "multipleChoice",
+      "prompt": "Con vật nào được gọi là \"chúa sơn lâm\"?",
+      "choices": ["Sư tử", "Voi", "Hổ", "Gấu"],
+      "answer": "C"
+    },
+    {
+      "id": "sample-003",
+      "topic": "general",
+      "kind": "multipleChoice",
+      "prompt": "Hành tinh nào gần Mặt Trời nhất?",
+      "choices": ["Sao Kim", "Trái Đất", "Sao Hỏa", "Sao Thủy"],
+      "answer": "D"
+    },
+    {
+      "id": "sample-004",
+      "topic": "riddles",
+      "kind": "multipleChoice",
+      "prompt": "Cái gì càng lau càng ướt?",
+      "choices": ["Cái khăn", "Cái bàn", "Cái gương", "Cái ghế"],
+      "answer": "A"
+    },
+    {
+      "id": "sample-005",
+      "topic": "vietnam",
+      "kind": "multipleChoice",
+      "prompt": "Vịnh Hạ Long nằm ở tỉnh nào?",
+      "choices": ["Quảng Ninh", "Thanh Hóa", "Nghệ An", "Quảng Bình"],
+      "answer": "A"
+    },
+    {
+      "id": "sample-006",
+      "topic": "animals",
+      "kind": "multipleChoice",
+      "prompt": "Con vật nào có vòi dài và đôi tai rất to?",
+      "choices": ["Hươu cao cổ", "Voi", "Tê giác", "Hà mã"],
+      "answer": "B"
+    },
+    {
+      "id": "sample-007",
+      "topic": "general",
+      "kind": "multipleChoice",
+      "prompt": "Ở mực nước biển, nước sôi ở bao nhiêu độ C?",
+      "choices": ["80 độ", "90 độ", "100 độ", "120 độ"],
+      "answer": "C"
+    },
+    {
+      "id": "sample-008",
+      "topic": "vietnam",
+      "kind": "multipleChoice",
+      "prompt": "Tết Nguyên Đán được tính theo lịch nào?",
+      "choices": ["Dương lịch", "Âm lịch", "Lịch Hồi giáo", "Lịch Do Thái"],
+      "answer": "B"
+    },
+    {
+      "id": "sample-009",
+      "topic": "animals",
+      "kind": "multipleChoice",
+      "prompt": "Mèo thường có bao nhiêu cái chân?",
+      "choices": ["2", "6", "8", "4"],
+      "answer": "D"
+    },
+    {
+      "id": "sample-010",
+      "topic": "general",
+      "kind": "multipleChoice",
+      "prompt": "Cầu vồng có bao nhiêu màu?",
+      "choices": ["5", "6", "7", "8"],
+      "answer": "C"
+    },
+    {
+      "id": "sample-fill-001",
+      "topic": "vietnam",
+      "kind": "fillIn",
+      "prompt": "Thành phố nào được gọi là \"thành phố ngàn hoa\"?",
+      "answer": "Đà Lạt",
+      "aliases": ["Da Lat", "Dalat"]
+    },
+    {
+      "id": "sample-fill-002",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Con vật nào có cái vòi dài nhất?",
+      "answer": "Con voi",
+      "aliases": ["Voi"]
+    },
+    {
+      "id": "sample-fill-003",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Mặt Trời mọc ở hướng nào?",
+      "answer": "Hướng đông",
+      "aliases": ["Đông"]
+    },
+    {
+      "id": "sample-fill-004",
+      "topic": "riddles",
+      "kind": "fillIn",
+      "prompt": "Con gì càng to càng nhỏ?",
+      "answer": "Con cua",
+      "aliases": ["Cua"]
+    },
+    {
+      "id": "sample-fill-005",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Hành tinh nào được gọi là \"hành tinh đỏ\"?",
+      "answer": "Sao Hỏa",
+      "aliases": ["Hỏa tinh", "Mars"]
+    },
+    {
+      "id": "sample-fill-006",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Loài chim nào bắt chước tiếng người giỏi nhất?",
+      "answer": "Con vẹt",
+      "aliases": ["Vẹt"]
+    }
+  ]
+}

@@ -56,3 +56,17 @@ pnpm lint
 - Validate every external input (TikTok events, WS messages, config files) with `zod` at the boundary.
 - Scoring, team assignment and progression are pure functions with Vitest tests; change a rule only together with its test.
 - Do not commit `.env`, `data/*.db` or raw AI clips.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/` (gitignored, kept off the public repo). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, each label string equal to its role name, recorded as a `Status:` line in the issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, plus the Vietnamese design doc. See `docs/agents/domain.md`.

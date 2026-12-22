@@ -7,17 +7,23 @@
     "dev": "tsx watch --clear-screen=false src/server.ts",
     "start": "NODE_ENV=production tsx src/server.ts",
     "build": "echo 'core runs from source with tsx; nothing to build'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
     "@miu/shared": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
+    "xstate": "^5.33.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/ws": "^8.18.2",
+    "drizzle-kit": "^0.31.11",
     "pino-pretty": "^13.2.0",
     "tsx": "^4.23.16"
   }

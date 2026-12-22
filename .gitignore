@@ -8,3 +8,6 @@ assets/cats/**/raw/
 .DS_Store
 .vite/
 coverage/
+
+# Local issue tracker (repo is public; keep plans off GitHub)
+.scratch/
