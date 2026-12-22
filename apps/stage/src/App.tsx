@@ -11,6 +11,7 @@ import {
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useState } from 'react';
+import { catName } from './cats';
 import { useStage } from './store';
 
 const STAGE_WIDTH = 1080;
@@ -118,7 +119,7 @@ function RoundPanel({
         <div className="round-result-winner">
           {result.winnerCatId === null
             ? vi.round.noWinner
-            : vi.round.winner(cats.find((c) => c.id === result.winnerCatId)?.name ?? '')}
+            : vi.round.winner(catName(cats, result.winnerCatId))}
         </div>
       )}
       <div className="round-footer">
@@ -158,7 +159,7 @@ function LeaderboardPanel({
           const cat = cats.find((c) => c.id === team.catId);
           return (
             <li key={team.catId} style={{ borderColor: cat?.color }}>
-              <span>{cat?.name}</span>
+              <span>{catName(cats, team.catId)}</span>
               <b>{vi.leaderboard.teamScore(team.sessionScore)}</b>
             </li>
           );
@@ -187,7 +188,7 @@ function LeaderboardPanel({
 
 /** The session result after the host pressed End. */
 function SummaryPanel({ result, cats }: { result: SessionResultView; cats: CatView[] }) {
-  const names = result.winnerCatIds.map((id) => cats.find((c) => c.id === id)?.name ?? String(id));
+  const names = result.winnerCatIds.map((id) => catName(cats, id));
   return (
     <LeaderboardPanel
       leaderboard={result}
