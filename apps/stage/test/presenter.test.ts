@@ -70,7 +70,7 @@ function round(overrides: Partial<RoundView> = {}): RoundView {
   };
 }
 
-const presenter = createStagePresenter(toastConfig, { countdownTickSeconds: 5 });
+const presenter = createStagePresenter(toastConfig, { countdownTickSeconds: 5 }, { levelUpClipSeconds: 4 });
 
 /** Feeds `events` to a fresh presenter, all at `now`. */
 function feed(events: StageEvent[], now = T0, state: PresenterState = presenter.initial): PresenterState {
@@ -313,6 +313,112 @@ describe('stage presenter: cat tiles', () => {
       withSession('celebrate'),
     );
     expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/ao-hoodie/dance.webm');
+  });
+
+  it("shows each cat's level and its progress from this level's start to the next", () => {
+    const state = withSession('idle', {
+      cats: [
+        cat({ id: 1, name: 'Cam', color: '#111111' }),
+        // Level 2 runs from 1415 to 2599 EXP: 2007 is halfway.
+        cat({ id: 2, name: 'Xam', color: '#222222', level: 2, exp: 2007, levelStartExp: 1415, nextLevelExp: 2599 }),
+        cat({ id: 3, name: 'Mun', color: '#333333', level: 3, exp: 2599, levelStartExp: 2599, nextLevelExp: 4000 }),
+        cat({ id: 4, name: 'Tam', color: '#444444', level: 3, exp: 3650, levelStartExp: 2600, nextLevelExp: 4000 }),
+      ],
+    });
+    expect(presenter.present(state, T0).catTiles.map((t) => [t.cat.level, t.levelProgress])).toEqual([
+      [1, 0],
+      [2, 0.5],
+      [3, 0],
+      [3, 0.75],
+    ]);
+  });
+
+  it('shows how many team members answered during the answer window, and no round score', () => {
+    const state = feed(
+      [{ type: 'round.tick', roundId: 'r1', answeredByTeam: { 1: 3, 2: 0, 3: 1, 4: 7 } }],
+      T0,
+      withSession('answering', { round: round() }),
+    );
+    expect(presenter.present(state, T0).catTiles.map((t) => [t.answered, t.roundScore])).toEqual([
+      [3, null],
+      [0, null],
+      [1, null],
+      [7, null],
+    ]);
+  });
+
+  it.each(['reveal', 'celebrate'] as const)(
+    "shows each team's round score in %s instead of the answered count",
+    (session) => {
+      const scored = { ...result, teamScores: { 1: 15, 2: 0, 3: 4.5, 4: 0 } };
+      const state = withSession(session, { round: round({ result: scored }) });
+      expect(presenter.present(state, T0).catTiles.map((t) => [t.answered, t.roundScore])).toEqual([
+        [null, 15],
+        [null, 0],
+        [null, 4.5],
+        [null, 0],
+      ]);
+    },
+  );
+
+  it.each(['idle', 'lobby', 'intermission', 'summary'] as const)(
+    'shows neither answered counts nor round scores in %s',
+    (session) => {
+      const tiles = presenter.present(withSession(session), T0).catTiles;
+      expect(tiles.map((t) => [t.answered, t.roundScore])).toEqual(CAT_IDS.map(() => [null, null]));
+    },
+  );
+});
+
+describe('stage presenter: level-up clips', () => {
+  /** The host ended the session: cat 1 (still dancing from the last round) and cat 3 level up. */
+  function sessionEndedWithLevelUps(): PresenterState {
+    const inSummary = feed([
+      {
+        type: 'state.snapshot',
+        snapshot: snapshot({
+          session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: false },
+          catPlay: { 1: 'dance', 2: 'sad', 3: 'idle', 4: 'idle' },
+        }),
+      },
+    ]);
+    // Core sends the level-ups back to back; the second can land a moment after the first.
+    const first = feed([{ type: 'cat.levelup', catId: 1, level: 2 }], T0, inSummary);
+    return feed([{ type: 'cat.levelup', catId: 3, level: 4 }], T0 + 5, first);
+  }
+
+  const clips = (state: PresenterState, now: number) =>
+    presenter.present(state, now).catTiles.map((t) => [t.levelUp, t.clip]);
+
+  it('plays the level-up clip of every cat that levelled up, all starting together', () => {
+    expect(clips(sessionEndedWithLevelUps(), T0 + 10)).toEqual([
+      [true, '/assets/cats/1/levelup.webm'],
+      [false, '/assets/cats/2/default/sad.webm'],
+      [true, '/assets/cats/3/levelup.webm'],
+      [false, '/assets/cats/4/default/idle.webm'],
+    ]);
+  });
+
+  it('plays the level-up clip once, then every cat returns to its play state at the same moment', () => {
+    const state = sessionEndedWithLevelUps();
+    expect(clips(state, T0 + 3_999).map(([levelUp]) => levelUp)).toEqual([true, false, true, false]);
+    expect(clips(state, T0 + 4_000)).toEqual([
+      [false, '/assets/cats/1/default/dance.webm'],
+      [false, '/assets/cats/2/default/sad.webm'],
+      [false, '/assets/cats/3/default/idle.webm'],
+      [false, '/assets/cats/4/default/idle.webm'],
+    ]);
+  });
+
+  it('plays the level-up clip again for the level-ups of a later session', () => {
+    const later = feed([{ type: 'cat.levelup', catId: 3, level: 5 }], T0 + 60_000, sessionEndedWithLevelUps());
+    expect(clips(later, T0 + 61_000).map(([levelUp]) => levelUp)).toEqual([false, false, true, false]);
+    expect(clips(later, T0 + 64_000).map(([levelUp]) => levelUp)).toEqual([false, false, false, false]);
+  });
+
+  it('plays no level-up clip before any cat levels up', () => {
+    const tiles = presenter.present(withSession('summary'), T0).catTiles;
+    expect(tiles.map((t) => t.levelUp)).toEqual([false, false, false, false]);
   });
 });
 

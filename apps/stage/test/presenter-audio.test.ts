@@ -16,6 +16,7 @@ const T0 = 1_000_000;
 const presenter = createStagePresenter(
   { maxVisible: 3, seconds: 3 },
   { countdownTickSeconds: 5 },
+  { levelUpClipSeconds: 4 },
 );
 
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
