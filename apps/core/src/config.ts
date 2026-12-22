@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { catManifestSchema, parseAudioConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
@@ -14,8 +15,6 @@ const envSchema = z.object({
   DB_PATH: z.string().default('./data/miu.db'),
 });
 export type Env = z.infer<typeof envSchema>;
-
-const catIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 
 const gameConfigSchema = z.object({
   teams: z.object({
@@ -51,6 +50,11 @@ const gameConfigSchema = z.object({
     .object({
       /** A question used within this many days is not picked again while others remain. */
       repeatWindowDays: z.number().int().nonnegative().default(7),
+      /**
+       * Longest prompt (characters) that fits three lines at the smallest question size:
+       * the 830px content zone holds about 30 characters per 44px line.
+       */
+      maxPromptLength: z.number().int().positive().default(90),
     })
     .prefault({}),
   scoring: z.object({
@@ -72,26 +76,16 @@ const gameConfigSchema = z.object({
 });
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 
-const catsConfigSchema = z.object({
-  cats: z
-    .array(
-      z.object({
-        id: catIdSchema,
-        name: z.string().min(1),
-        color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-      }),
-    )
-    .length(4)
-    .refine((cats) => new Set(cats.map((c) => c.id)).size === 4, 'cat ids must be unique'),
-});
-export type CatConfig = z.infer<typeof catsConfigSchema>['cats'][number];
+/** The fields the game engine needs from a cat manifest entry. */
+export type CatConfig = Pick<CatManifestEntry, 'id' | 'name' | 'color' | 'states'>;
 
 const bannedWordsSchema = z.object({ words: z.array(z.string().min(1)) });
 
 export interface AppConfig {
   env: Env;
   game: GameConfig;
-  cats: CatConfig[];
+  cats: CatManifestEntry[];
+  audio: AudioConfig;
   bannedWords: string[];
 }
 
@@ -103,15 +97,18 @@ function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown, source: string): 
   return parsed.data;
 }
 
-function readJson<T>(file: string, schema: z.ZodType<T>): T {
-  const path = join(CONFIG_DIR, file);
-  let json: unknown;
+/** Reads a config file as JSON, not yet validated. */
+function readRawJson(path: string): unknown {
   try {
-    json = JSON.parse(readFileSync(path, 'utf8'));
+    return JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
     throw new Error(`Invalid config ${path}: ${(error as Error).message}`, { cause: error });
   }
-  return parseOrThrow(schema, json, path);
+}
+
+function readJson<T>(file: string, schema: z.ZodType<T>): T {
+  const path = join(CONFIG_DIR, file);
+  return parseOrThrow(schema, readRawJson(path), path);
 }
 
 /** Validates game rules; throws a readable error naming every invalid key. */
@@ -121,6 +118,21 @@ export function parseGameConfig(input: unknown, source = 'game.json'): GameConfi
 
 export function readGameConfig(): GameConfig {
   return readJson('game.json', gameConfigSchema);
+}
+
+/** Validates the cat manifest; throws a readable error naming every invalid key. */
+export function parseCatsConfig(input: unknown, source = 'cats.json'): CatManifestEntry[] {
+  return parseOrThrow(catManifestSchema, input, source).cats;
+}
+
+export function readCatsConfig(): CatManifestEntry[] {
+  return readJson('cats.json', catManifestSchema).cats;
+}
+
+/** The audio config; core only uses its defaults for the host's music switch and master volume. */
+export function readAudioConfig(): AudioConfig {
+  const path = join(CONFIG_DIR, 'audio.json');
+  return parseAudioConfig(readRawJson(path), path);
 }
 
 export function loadConfig(): AppConfig {
@@ -133,7 +145,8 @@ export function loadConfig(): AppConfig {
   return {
     env,
     game: readGameConfig(),
-    cats: readJson('cats.json', catsConfigSchema).cats,
+    cats: readCatsConfig(),
+    audio: readAudioConfig(),
     bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
   };
 }

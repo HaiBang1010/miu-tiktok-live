@@ -33,6 +33,11 @@ export function levelForExp(exp: number, rules: LevelRules): number {
   return level;
 }
 
+/** The first whole EXP at which a cat is at `level`: 0 for level 1, its threshold rounded up after that. */
+export function levelStartExp(level: number, rules: LevelRules): number {
+  return level <= 1 ? 0 : Math.ceil(levelThreshold(level, rules));
+}
+
 /**
  * The weekly leaderboard week a moment belongs to: the date (YYYY-MM-DD) of
  * the Monday that starts it, with weeks starting Monday 00:00 at

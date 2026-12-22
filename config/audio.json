@@ -1,0 +1,12 @@
+{
+  "music": { "file": "assets/sfx/music-loop.wav", "volume": 0.4 },
+  "cues": {
+    "questionOpen": { "file": "assets/sfx/question-open.wav", "volume": 1 },
+    "countdownTick": { "file": "assets/sfx/countdown-tick.wav", "volume": 1 },
+    "reveal": { "file": "assets/sfx/reveal.wav", "volume": 1 },
+    "roundWinner": { "file": "assets/sfx/round-winner.wav", "volume": 1 },
+    "levelUp": { "file": "assets/sfx/level-up.wav", "volume": 1 }
+  },
+  "countdownTickSeconds": 5,
+  "defaults": { "musicOn": true, "masterVolume": 1 }
+}
