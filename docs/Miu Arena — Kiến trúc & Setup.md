@@ -27,32 +27,43 @@ Miu Arena là game livestream TikTok chạy trên máy Mac cá nhân: 4 chú mè
 
 ## 2. Luật chơi
 
-Mỗi phiên live là một chuỗi vòng câu hỏi 30–45 giây; đội thắng vòng cho mèo nhảy, điểm cả phiên đổi thành EXP lúc kết thúc.
+Mỗi phiên là một chuỗi vòng câu hỏi 30–45 giây; đội thắng vòng cho mèo nhảy, điểm cả phiên đổi thành EXP lúc kết thúc. Thuật ngữ tiếng Anh dùng trong code (Session, Round, Points, Round score…) định nghĩa trong `GLOSSARY.md`.
+
+**Phiên (Session):** bắt đầu khi bạn bấm Start và chỉ kết thúc khi bạn bấm End trong admin. Mất kết nối bridge hay phải Go LIVE lại không kết thúc phiên. Xem mục 5 về cách xử lý khi live dừng hoặc máy crash.
 
 **Lệnh comment:**
 
 | Comment | Tác dụng | Ghi chú |
 | --- | --- | --- |
 | `1` `2` `3` `4` | Vào đội tương ứng | Được đổi đội tối đa 1 lần mỗi phiên |
-| `A` `B` `C` `D`, hoặc chữ với câu tự điền | Trả lời câu hỏi đang mở | Chỉ tính lần trả lời đầu tiên mỗi câu. Câu tự điền không được có đáp án là số, để không trùng lệnh vào đội |
-| `!diem` | Overlay hiện điểm + đội của người đó vài giây | Giới hạn 1 lần/30 giây/người |
+| `A` `B` `C` `D` | Trả lời câu trắc nghiệm đang mở | Comment phải đúng một chữ A–D (hoa hay thường đều được); comment khác là chat thường. Chỉ tính lần trả lời đầu tiên mỗi câu |
+| Chữ, với câu tự điền | Trả lời câu tự điền đang mở | Mỗi người đoán tối đa 3 lần, lần đúng đầu tiên được tính, đoán sai không bị trừ. Câu tự điền không được có đáp án là số, để không trùng lệnh vào đội |
+| `!diem` | Overlay hiện vài giây: tên đội, điểm trong phiên hiện tại và hạng của người đó trong đội (vd "Lan · Đội Miu Cam · 45 điểm · hạng 3") | Giới hạn 1 lần/30 giây/người. Không hiện EXP cá nhân |
 | `!thucdon` | Overlay hiện sổ thực đơn của mèo đội người đó | Giới hạn 1 lần/60 giây cho cả phòng |
+
+**Vào đội:**
+
+- Không giới hạn số người mỗi đội; overlay luôn hiện số thành viên từng đội để người mới tự chọn. Cân bằng đội đông/đội ít nhờ cách tính điểm bên dưới, không chặn người vào.
+- Người đến sau vào đội được bất cứ lúc nào trừ lúc tổng kết (`summary`). Chỉ tính điểm từ câu trả lời sau khi vào đội, không bù điểm các vòng đã qua. Vào đội khi câu hỏi đang mở thì vẫn trả lời được câu đó.
+- Điểm của một câu trả lời thuộc về đội của người đó **tại lúc trả lời**; đổi đội sau đó không chuyển điểm sang đội mới.
 
 **Một vòng câu hỏi:**
 
 1. Hiện câu hỏi + 4 lựa chọn A–D (hoặc câu tự điền), đếm ngược 20 giây. Câu hỏi hiện chữ lớn kèm âm báo bắt đầu.
-2. Nhận đáp án từ comment; người chưa có đội trả lời đúng thì tự vào đội ít người nhất.
+2. Nhận đáp án từ comment của người đã có đội. Người chưa có đội mà trả lời thì câu đó không được tính (không cộng điểm, không tự xếp đội); overlay hiện một dòng chữ nhắc người đó comment `1`–`4` để vào đội. Chống ngập chữ: mỗi người được nhắc tối đa 1 lần mỗi phiên, và mỗi vòng overlay hiện tối đa 1 dòng nhắc gộp tên (vd "Lan, Minh và 12 bạn khác: comment 1–4 để vào đội nhé").
 3. Hết giờ: khóa đáp án, hiện đáp án đúng, cộng điểm.
-4. Mèo đội thắng vòng nhảy 5–8 giây; ba đội còn lại diễn trạng thái buồn hoặc idle.
+4. Mèo đội thắng vòng nhảy 5–8 giây; ba đội còn lại diễn trạng thái buồn hoặc idle. Nếu không ai trả lời đúng thì vòng đó không có đội thắng: bỏ bước ăn mừng, cả 4 mèo idle (không buồn), overlay vẫn hiện đáp án đúng.
 5. Nghỉ 10–15 giây (overlay hiện tên người tặng quà và bảng xếp hạng), rồi sang câu tiếp.
 
 **Tính điểm (chống đội đông thắng mãi):**
 
 - Mỗi người trả lời đúng: 10 điểm cá nhân.
-- Thưởng tốc độ: 3 người đúng nhanh nhất cả phòng được thêm 5/3/2.
+- Thưởng tốc độ: 3 người đúng nhanh nhất cả phòng được thêm 5/3/2. "Nhanh nhất" xếp theo thứ tự core nhận được comment, không theo timestamp của TikTok (để không phụ thuộc thư viện đọc live).
 - Điểm đội của vòng = tổng điểm cá nhân đúng ÷ √(số thành viên đội đang hoạt động). Căn bậc hai giúp đội đông vẫn có lợi một chút nhưng không áp đảo.
-- Đội xếp cuối bảng phiên được nhân 1,2 điểm vòng (cơ chế lội ngược dòng).
+- **Thành viên đang hoạt động** = thành viên của đội có comment bất kỳ trong 3 phút gần nhất (số phút đặt trong `config/game.json`). Người đã rời live không kéo điểm đội xuống, và trả lời sai cũng không làm giảm điểm đội.
+- Lội ngược dòng: mọi đội đang cùng thấp nhất theo điểm phiên **trước** vòng này được nhân 1,2 điểm vòng. Không áp dụng khi cả 4 đội bằng điểm (vd ở vòng đầu).
 - Hòa vòng: đội có người trả lời đúng sớm nhất thắng.
+- Đội thắng phiên = đội có tổng điểm phiên cao nhất lúc End. Hòa thì đội thắng nhiều vòng hơn thắng; vẫn hòa thì các đội đó cùng là đội thắng phiên.
 
 **Quà = vật phẩm chăm mèo (không cộng điểm):**
 
@@ -87,12 +98,15 @@ Khi có quà, overlay hiện một dòng chữ theo mẫu như đang chăm mèo 
 
 **EXP và cấp độ (lưu vĩnh viễn):**
 
-- Kết thúc phiên: EXP của mỗi mèo += tổng điểm đội trong phiên; đội thắng phiên thêm 20%.
+- Kết thúc phiên: EXP của mỗi mèo += tổng điểm đội trong phiên; đội thắng phiên thêm 20% (khi hòa, mọi đội thắng phiên đều được thêm 20%).
 - Ngưỡng lên cấp n = 500 × n^1,5 EXP (cấp 2 ≈ 1.414, cấp 5 ≈ 5.590).
 - Mỗi cấp mở thêm một thứ: điệu nhảy mới, phụ kiện, khung tên, hiệu ứng ăn mừng.
-- Người chơi cũng có EXP cá nhân để xếp hạng tuần; reset bảng tuần vào thứ Hai 00:00.
+- Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
+- Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
 
 **Ngân hàng câu hỏi:** AI sinh sẵn theo chủ đề (kiến thức chung, động vật, Việt Nam, đố vui), bạn duyệt rồi nạp vào DB. Không gọi AI trong lúc live.
+
+**Chọn câu tiếp theo:** chọn ngẫu nhiên trong các câu đã duyệt và chưa dùng trong 7 ngày qua; không lặp chủ đề hai vòng liên tiếp nếu còn chủ đề khác. Nếu hết câu thì lấy câu lâu chưa dùng nhất và admin hiện cảnh báo. Bản đầu chưa xét độ khó.
 
 ## 3. Kiến trúc tổng thể
 
@@ -224,7 +238,7 @@ Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `s
 **State machine của phiên (`xstate`):**
 
 ```
-idle ──start──▶ lobby ──nextRound──▶ question ──timeout──▶ reveal ──▶ celebrate ──▶ intermission
+idle ──start──▶ lobby ──nextRound──▶ answering ──timeout──▶ reveal ──▶ celebrate ──▶ intermission
                  ▲                                                                 │
                  └──────────────────── auto / nextRound ───────────────────────┘
 (mọi trạng thái) ──pause──▶ paused ──resume──▶ trạng thái cũ
@@ -232,9 +246,18 @@ idle ──start──▶ lobby ──nextRound──▶ question ──timeout�
 ```
 
 - `lobby`: chỉ nhận vào đội, mèo idle; bạn chào người xem.
-- `question`: nhận đáp án 20 giây. `reveal`: 4 giây. `celebrate`: độ dài clip dance (5–8 giây). `intermission`: 10–15 giây.
+- `answering`: nhận đáp án 20 giây (tên trạng thái không dùng `question` để khỏi trùng với "câu hỏi" trong ngân hàng). `reveal`: 4 giây. `celebrate`: độ dài clip dance (5–8 giây), bỏ qua khi vòng không có đội thắng. `intermission`: 10–15 giây.
 - Quà và vào đội được xử lý ở mọi trạng thái trừ `summary`.
 - Chế độ tự động sang vòng mới bật mặc định (bạn chỉ trông máy qua admin); có thể tắt để bấm tay.
+- `paused` giữa lúc nhận đáp án: đồng hồ dừng, comment đến trong lúc dừng không tính là câu trả lời; `resume` chạy tiếp thời gian còn lại. Vào đội vẫn hoạt động khi dừng.
+- Bấm End khi vòng đang dở: bỏ vòng đó, không tính điểm, rồi mới sang `summary`.
+
+**Kết thúc phiên và an toàn dữ liệu:**
+
+- Phiên chỉ kết thúc khi bạn bấm End; không tự kết thúc theo thời gian.
+- Khi thư viện đọc live báo live đã dừng mà phiên chưa End, admin hiện cảnh báo lớn "Live đã dừng, bấm End để lưu EXP".
+- Điểm được lưu xuống DB sau mỗi 3 vòng (số vòng đặt trong `config/game.json`). Nếu crash, mất tối đa phần điểm của các vòng chưa lưu.
+- Core khởi động lại mà còn phiên chưa End: admin hỏi **Tiếp tục** hay **End và tính EXP**.
 
 **Chấm đáp án:** chuẩn hóa bỏ dấu, chữ thường, bỏ khoảng trắng và emoji; khớp với `answer` hoặc `aliases`; câu trả lời chữ cho phép sai 1 ký tự khi đáp án dài từ 6 ký tự (khoảng cách Levenshtein ≤ 1).
 
