@@ -29,7 +29,10 @@ const gameConfigSchema = z.object({
     revealSeconds: z.number().positive(),
     /** Length of the `celebrate` state: the round winner's dance clip. */
     celebrateSeconds: z.number().positive().default(6),
-    intermissionSeconds: z.tuple([z.number().positive(), z.number().positive()]),
+    /** Shortest and longest intermission; each intermission picks a length in between. */
+    intermissionSeconds: z
+      .tuple([z.number().positive(), z.number().positive()])
+      .refine(([min, max]) => min <= max, 'the shortest intermission must not exceed the longest'),
     autoAdvance: z.boolean(),
     /** Guesses a team member gets on a fill-in question. */
     fillInMaxGuesses: z.number().int().positive().default(3),
@@ -38,6 +41,8 @@ const gameConfigSchema = z.object({
     .object({
       /** Session progress is written to the database every N rounds (and at End). */
       checkpointIntervalRounds: z.number().int().positive().default(3),
+      /** How long the session result stays on screen after End before returning to idle. */
+      summarySeconds: z.number().positive().default(20),
     })
     .prefault({}),
   questions: z

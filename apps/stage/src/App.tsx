@@ -6,6 +6,7 @@ import {
   type LeaderboardView,
   type LiveEvent,
   type RoundView,
+  type SessionResultView,
   type TeamView,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
@@ -61,7 +62,15 @@ function useSecondsLeft(endsAt: number): number {
 }
 
 /** Question, countdown, answered counts and, after the answer window, the result. */
-function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
+function RoundPanel({
+  round,
+  cats,
+  paused,
+}: {
+  round: RoundView;
+  cats: CatView[];
+  paused: boolean;
+}) {
   const secondsLeft = useSecondsLeft(round.endsAt);
   const { result } = round;
   const names = result?.correctPlayers.map((p) => p.nickname) ?? [];
@@ -70,7 +79,9 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
     <section className="round-panel">
       <div className="round-head">
         <span className="round-title">{vi.round.title(round.number)}</span>
-        {!result && <span className="round-countdown">{secondsLeft}</span>}
+        {!result && (
+          <span className="round-countdown">{paused ? vi.session.paused : secondsLeft}</span>
+        )}
       </div>
       <div className={`round-prompt${round.choices ? '' : ' fill-in'}`}>{round.prompt}</div>
       {round.choices && (
@@ -125,11 +136,22 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
   );
 }
 
-/** Team session scores and the session's top players, shown during intermission. */
-function LeaderboardPanel({ leaderboard, cats }: { leaderboard: LeaderboardView; cats: CatView[] }) {
+/** Team session scores and the session's top players, shown during intermission and summary. */
+function LeaderboardPanel({
+  leaderboard,
+  cats,
+  title = vi.leaderboard.title,
+  headline,
+}: {
+  leaderboard: LeaderboardView;
+  cats: CatView[];
+  title?: string;
+  headline?: string;
+}) {
   return (
     <section className="leaderboard">
-      <div className="leaderboard-title">{vi.leaderboard.title}</div>
+      <div className="leaderboard-title">{title}</div>
+      {headline && <div className="round-result-winner">{headline}</div>}
       <ol className="leaderboard-teams">
         {leaderboard.teams.map((team) => {
           const cat = cats.find((c) => c.id === team.catId);
@@ -159,6 +181,19 @@ function LeaderboardPanel({ leaderboard, cats }: { leaderboard: LeaderboardView;
         </>
       )}
     </section>
+  );
+}
+
+/** The session result after the host pressed End. */
+function SummaryPanel({ result, cats }: { result: SessionResultView; cats: CatView[] }) {
+  const names = result.winnerCatIds.map((id) => cats.find((c) => c.id === id)?.name ?? String(id));
+  return (
+    <LeaderboardPanel
+      leaderboard={result}
+      cats={cats}
+      title={vi.session.summaryTitle}
+      headline={names.length === 0 ? vi.session.noWinner : vi.session.winners(names)}
+    />
   );
 }
 
@@ -211,10 +246,21 @@ export function App() {
         </section>
       )}
 
-      {snapshot && round && <RoundPanel key={round.roundId} round={round} cats={snapshot.cats} />}
+      {snapshot && round && (
+        <RoundPanel
+          key={round.roundId}
+          round={round}
+          cats={snapshot.cats}
+          paused={snapshot.session.paused}
+        />
+      )}
 
       {snapshot?.session.state === 'intermission' && (
         <LeaderboardPanel leaderboard={snapshot.leaderboard} cats={snapshot.cats} />
+      )}
+
+      {snapshot?.sessionResult && (
+        <SummaryPanel result={snapshot.sessionResult} cats={snapshot.cats} />
       )}
 
       <section className="toasts">

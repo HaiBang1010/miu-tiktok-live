@@ -29,9 +29,11 @@ const game = {
     revealSeconds: 4,
     celebrateSeconds: 6,
     intermissionSeconds: [10, 15],
-    autoAdvance: true,
+    // Most tests drive rounds by hand; the host-control tests turn this on.
+    autoAdvance: false,
     fillInMaxGuesses: 3,
   },
+  session: { checkpointIntervalRounds: 3, summarySeconds: 20 },
   questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
   commands: { scoreCooldownSeconds: 30 },
@@ -65,19 +67,25 @@ const questions: MultipleChoiceQuestion[] = [
 function setup(
   roundQuestions: readonly Question[] = questions,
   scoring: Partial<GameConfig['scoring']> = {},
-  options: { store?: Store } = {},
+  options: { store?: Store; round?: Partial<GameConfig['round']> } = {},
 ) {
   const store = options.store ?? openStore(':memory:');
   if (!options.store) store.syncQuestions(roundQuestions);
   const events: StageEvent[] = [];
   const engine = new GameEngine({
-    game: { ...game, scoring: { ...game.scoring, ...scoring } },
+    game: {
+      ...game,
+      round: { ...game.round, ...options.round },
+      scoring: { ...game.scoring, ...scoring },
+    },
     cats,
     bridgeMode: 'mock',
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
     clock: systemClock,
     store,
+    // The shortest intermission in the configured range.
+    random: () => 0,
     questions: createQuestionBank({
       store,
       clock: systemClock,
@@ -205,6 +213,8 @@ describe('GameEngine session', () => {
     expect(ofType('session.state').at(-1)?.session).toEqual({
       state: 'answering',
       roundNumber: 1,
+      autoAdvance: false,
+      paused: false,
     });
     // A client that connects now renders the open round.
     expect(engine.snapshot().session.state).toBe('answering');
@@ -466,6 +476,366 @@ describe('GameEngine session', () => {
     expect(client()).toEqual(engine.snapshot());
     vi.advanceTimersByTime(6_000);
     expect(engine.snapshot().session.state).toBe('intermission');
+    expect(client()).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine host controls', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Joins u1 to team 1 and u2 to team 2, then starts a session with auto-advance on. */
+  function startSession(round: Partial<GameConfig['round']> = {}) {
+    const ctx = setup(questions, {}, { round: { autoAdvance: true, ...round } });
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.command({ type: 'startSession' });
+    const state = () => ctx.engine.snapshot().session.state;
+    return { ...ctx, state };
+  }
+
+  it('advances from intermission to the next round on its own after the intermission', () => {
+    const { engine, chat, ofType, state } = startSession();
+    expect(engine.snapshot().session.autoAdvance).toBe(true);
+    engine.command({ type: 'nextRound' });
+
+    // Round 1 has a winner (answer B): answering 20 s, reveal 4 s, celebrate 6 s.
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(20_000 + 4_000 + 6_000);
+    expect(state()).toBe('intermission');
+    vi.advanceTimersByTime(9_999);
+    expect(ofType('round.opened')).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(state()).toBe('answering');
+    expect(ofType('round.opened')[1]?.round.number).toBe(2);
+
+    // Round 2 has no winner: answering, reveal, then intermission.
+    vi.advanceTimersByTime(20_000 + 4_000 + 10_000);
+    expect(state()).toBe('answering');
+    expect(ofType('round.opened')[2]?.round.number).toBe(3);
+
+    vi.advanceTimersByTime(20_000 + 4_000 + 10_000);
+    expect(ofType('round.opened').map((e) => e.round.number)).toEqual([1, 2, 3, 4]);
+    expect(ofType('round.closed')).toHaveLength(3);
+    // The first round still waits for the host.
+    expect(ofType('session.state').map((e) => e.session.state).slice(0, 2)).toEqual([
+      'lobby',
+      'answering',
+    ]);
+  });
+
+  it('waits in intermission for Next round when auto-advance is off', () => {
+    const { engine, ofType, state } = startSession();
+    expect(engine.command({ type: 'setAutoAdvance', enabled: false })).toEqual({ ok: true });
+    expect(ofType('session.state').at(-1)?.session.autoAdvance).toBe(false);
+    engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(20_000 + 4_000 + 60_000);
+    expect(state()).toBe('intermission');
+    expect(ofType('round.opened')).toHaveLength(1);
+
+    engine.command({ type: 'nextRound' });
+    expect(ofType('round.opened')).toHaveLength(2);
+  });
+
+  it('starts the intermission countdown when auto-advance is turned back on', () => {
+    const { engine, ofType, state } = startSession({ autoAdvance: false });
+    engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(20_000 + 4_000 + 30_000);
+    expect(state()).toBe('intermission');
+
+    engine.command({ type: 'setAutoAdvance', enabled: true });
+    vi.advanceTimersByTime(9_999);
+    expect(state()).toBe('intermission');
+    vi.advanceTimersByTime(1);
+    expect(state()).toBe('answering');
+    expect(ofType('round.opened')).toHaveLength(2);
+  });
+
+  it('pause mid-answer-window freezes the countdown and resume continues from the time left', () => {
+    const { engine, chat, ofType, state } = startSession();
+    engine.command({ type: 'nextRound' });
+    expect(ofType('round.opened')[0]?.round.endsAt).toBe(1_000_000 + 20_000);
+
+    vi.advanceTimersByTime(8_000);
+    expect(engine.command({ type: 'pause' })).toEqual({ ok: true });
+    expect(ofType('session.state').at(-1)?.session).toMatchObject({ state: 'answering', paused: true });
+    expect(engine.snapshot().session.paused).toBe(true);
+    // A paused round still shows on the overlay.
+    expect(engine.snapshot().round?.number).toBe(1);
+
+    vi.advanceTimersByTime(120_000);
+    expect(state()).toBe('answering');
+    expect(ofType('round.closed')).toHaveLength(0);
+
+    expect(engine.command({ type: 'resume' })).toEqual({ ok: true });
+    expect(engine.snapshot().session.paused).toBe(false);
+    const reopened = ofType('round.opened');
+    expect(reopened).toHaveLength(2);
+    // 12 s were left when the host paused.
+    expect(reopened[1]?.round).toMatchObject({ roundId: 'round-1', endsAt: 1_128_000 + 12_000 });
+    expect(engine.snapshot().round?.endsAt).toBe(1_128_000 + 12_000);
+
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(11_999);
+    expect(ofType('round.closed')).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(state()).toBe('reveal');
+    expect(ofType('round.closed')[0]?.result.correctPlayers.map((p) => p.userId)).toEqual(['u1']);
+  });
+
+  it('ignores answers sent while paused, but still lets viewers join a team', () => {
+    const { engine, chat, ofType } = startSession();
+    engine.command({ type: 'nextRound' });
+    engine.command({ type: 'pause' });
+
+    engine.handle(chat('u1', 'B'));
+    engine.handle(chat('u3', '3'));
+    engine.handle(chat('u4', 'B'));
+    expect(ofType('round.tick')).toHaveLength(0);
+    expect(ofType('team.joined').at(-1)).toMatchObject({ userId: 'u3', catId: 3 });
+
+    engine.command({ type: 'resume' });
+    engine.handle(chat('u3', 'B'));
+    vi.advanceTimersByTime(20_000);
+    expect(ofType('round.closed')[0]?.result.correctPlayers.map((p) => p.userId)).toEqual(['u3']);
+    // u4 has no team and tried to answer only while paused: no reminder.
+    expect(ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('pauses reveal, celebrate and intermission, and rejects Next round while paused', () => {
+    const { engine, chat, state } = startSession();
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(20_000 + 1_000);
+    engine.command({ type: 'pause' });
+    vi.advanceTimersByTime(60_000);
+    expect(state()).toBe('reveal');
+    engine.command({ type: 'resume' });
+    vi.advanceTimersByTime(3_000);
+    expect(state()).toBe('celebrate');
+
+    vi.advanceTimersByTime(6_000 + 2_000);
+    expect(state()).toBe('intermission');
+    engine.command({ type: 'pause' });
+    expect(engine.command({ type: 'nextRound' })).toMatchObject({ ok: false });
+    vi.advanceTimersByTime(60_000);
+    expect(state()).toBe('intermission');
+    engine.command({ type: 'resume' });
+    vi.advanceTimersByTime(7_999);
+    expect(state()).toBe('intermission');
+    vi.advanceTimersByTime(1);
+    expect(state()).toBe('answering');
+  });
+
+  it('rejects Pause when idle or already paused, and Resume when not paused', () => {
+    const { engine } = setup();
+    expect(engine.command({ type: 'pause' })).toMatchObject({ ok: false });
+    engine.command({ type: 'startSession' });
+    expect(engine.command({ type: 'resume' })).toMatchObject({ ok: false });
+    expect(engine.command({ type: 'pause' })).toEqual({ ok: true });
+    expect(engine.command({ type: 'pause' })).toMatchObject({ ok: false });
+  });
+
+  it('turning auto-advance off during intermission stops the countdown', () => {
+    const { engine, state } = startSession();
+    engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(20_000 + 4_000 + 5_000);
+    engine.command({ type: 'setAutoAdvance', enabled: false });
+    vi.advanceTimersByTime(60_000);
+    expect(state()).toBe('intermission');
+  });
+});
+
+describe('GameEngine end session', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** u1 on team 1, u2 on team 2; round 1 (answer B) is won by team 1 (u1 15 points), then intermission. */
+  function afterOneRound() {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(20_000 + 4_000 + 6_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+    return ctx;
+  }
+
+  const roundOneResult = {
+    teams: [
+      { catId: 1, sessionScore: 15, roundsWon: 1 },
+      { catId: 2, sessionScore: 0, roundsWon: 0 },
+      { catId: 3, sessionScore: 0, roundsWon: 0 },
+      { catId: 4, sessionScore: 0, roundsWon: 0 },
+    ],
+    winnerCatIds: [1],
+    players: [{ userId: 'u1', nickname: 'Lan', catId: 1, points: 15 }],
+    rounds: 1,
+  };
+
+  it('End in intermission goes to summary and publishes the session result', () => {
+    const { engine, ofType } = afterOneRound();
+    expect(engine.command({ type: 'endSession' })).toEqual({ ok: true });
+
+    expect(engine.snapshot().session).toMatchObject({ state: 'summary', roundNumber: 1 });
+    expect(ofType('session.result')).toEqual([{ type: 'session.result', result: roundOneResult }]);
+    expect(engine.snapshot().sessionResult).toEqual(roundOneResult);
+  });
+
+  it.each([
+    ['answering', 0],
+    ['reveal', 20_000],
+    ['celebrate', 20_000 + 4_000],
+  ] as const)('End during %s discards that round', (phase, elapsed) => {
+    const { engine, chat, ofType } = afterOneRound();
+    // Round 2 (answer D): u2 answers correctly, so team 2 would win it.
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u2', 'D', 'Minh'));
+    vi.advanceTimersByTime(elapsed);
+    expect(engine.snapshot().session.state).toBe(phase);
+
+    engine.command({ type: 'endSession' });
+
+    expect(engine.snapshot().session).toMatchObject({ state: 'summary', roundNumber: 1 });
+    expect(ofType('session.result').at(-1)?.result).toEqual(roundOneResult);
+    expect(engine.snapshot().round).toBeNull();
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+    // The discarded round never reaches reveal or celebrate afterwards.
+    const closedBefore = ofType('round.closed').length;
+    vi.advanceTimersByTime(30_000);
+    expect(ofType('round.closed')).toHaveLength(closedBefore);
+  });
+
+  it('End while paused discards the paused round', () => {
+    const { engine, chat, ofType } = afterOneRound();
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u2', 'D'));
+    engine.command({ type: 'pause' });
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session).toMatchObject({ state: 'summary', paused: false });
+    expect(ofType('session.result').at(-1)?.result).toEqual(roundOneResult);
+  });
+
+  it('rejects team joins during summary, then returns to idle with a fresh session', () => {
+    const { engine, chat, ofType } = afterOneRound();
+    engine.command({ type: 'endSession' });
+    const joins = ofType('team.joined').length;
+    engine.handle(chat('u3', '3'));
+    expect(ofType('team.joined')).toHaveLength(joins);
+    expect(engine.command({ type: 'startSession' })).toMatchObject({ ok: false });
+    expect(engine.command({ type: 'endSession' })).toMatchObject({ ok: false });
+
+    vi.advanceTimersByTime(19_999);
+    expect(engine.snapshot().session.state).toBe('summary');
+    vi.advanceTimersByTime(1);
+
+    const snapshot = engine.snapshot();
+    expect(snapshot.session).toMatchObject({ state: 'idle', roundNumber: 0 });
+    expect(snapshot.sessionResult).toBeNull();
+    expect(snapshot.teams.every((t) => t.members === 0)).toBe(true);
+    expect(snapshot.leaderboard.teams.every((t) => t.sessionScore === 0 && t.roundsWon === 0)).toBe(true);
+    expect(snapshot.leaderboard.players).toEqual([]);
+
+    // Joins work again, and a new session starts from zero.
+    engine.handle(chat('u3', '3'));
+    expect(ofType('team.joined').at(-1)).toMatchObject({ userId: 'u3', catId: 3, switched: false });
+    expect(engine.command({ type: 'startSession' })).toEqual({ ok: true });
+    engine.command({ type: 'nextRound' });
+    expect(ofType('round.opened').at(-1)?.round.number).toBe(1);
+  });
+
+  it('gives every player a fresh team switch, reminder and !diem cooldown in the next session', () => {
+    const { engine, chat, ofType } = afterOneRound();
+    // u1 switches (their one switch), u9 without a team is reminded, u2 uses !diem.
+    engine.handle(chat('u1', '3'));
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u9', 'A'));
+    engine.handle(chat('u2', '!diem'));
+    vi.advanceTimersByTime(20_000);
+    expect(ofType('team.reminder')).toHaveLength(1);
+    engine.command({ type: 'endSession' });
+    vi.advanceTimersByTime(20_000);
+
+    engine.handle(chat('u1', '1'));
+    engine.handle(chat('u1', '2'));
+    expect(ofType('team.joined').slice(-2).map((j) => [j.catId, j.switched])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+    engine.handle(chat('u2', '4'));
+    engine.handle(chat('u2', '!diem'));
+    expect(ofType('player.score')).toHaveLength(2);
+
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u9', 'A'));
+    vi.advanceTimersByTime(20_000);
+    expect(ofType('team.reminder')).toHaveLength(2);
+  });
+
+  it('names every tied team as session winner', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.command({ type: 'startSession' });
+    // Round 1 (B): both answer correctly; u1 first. Team 1 wins on the tie-break.
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    ctx.engine.handle(ctx.chat('u2', 'B'));
+    vi.advanceTimersByTime(30_000);
+    // Round 2 (D): team 2 comes back level, on 28 each with one round won each.
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u2', 'D'));
+    ctx.engine.handle(ctx.chat('u1', 'D'));
+    vi.advanceTimersByTime(30_000);
+    ctx.engine.command({ type: 'endSession' });
+
+    const result = ctx.ofType('session.result')[0]?.result;
+    expect(result?.teams.slice(0, 2)).toEqual([
+      { catId: 1, sessionScore: 28, roundsWon: 1 },
+      { catId: 2, sessionScore: 28, roundsWon: 1 },
+    ]);
+    expect(result?.winnerCatIds).toEqual([1, 2]);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot through pause and End', () => {
+    const { engine, events, chat } = setup([...questions], {}, { round: { autoAdvance: true } });
+    const initial = engine.snapshot();
+    const client = () => events.reduce(applyStageEvent, initial);
+
+    engine.handle(chat('u1', '1'));
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'setAutoAdvance', enabled: false });
+    expect(client()).toEqual(engine.snapshot());
+    engine.command({ type: 'setAutoAdvance', enabled: true });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(5_000);
+    engine.command({ type: 'pause' });
+    expect(client()).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(5_000);
+    engine.command({ type: 'resume' });
+    expect(client()).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(15_000 + 4_000);
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session.state).toBe('summary');
+    expect(client()).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(20_000);
+    expect(engine.snapshot().session.state).toBe('idle');
     expect(client()).toEqual(engine.snapshot());
   });
 });

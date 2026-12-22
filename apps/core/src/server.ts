@@ -38,6 +38,7 @@ const engine = new GameEngine({
   emit: (event) => hub.broadcast(event),
   clock: systemClock,
   store,
+  random: systemRandom,
   questions: createQuestionBank({
     store,
     clock: systemClock,

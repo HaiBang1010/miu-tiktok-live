@@ -8,6 +8,10 @@ import { liveEventSchema } from './live-events.js';
 export const hostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('startSession') }),
   z.object({ type: z.literal('nextRound') }),
+  z.object({ type: z.literal('setAutoAdvance'), enabled: z.boolean() }),
+  z.object({ type: z.literal('pause') }),
+  z.object({ type: z.literal('resume') }),
+  z.object({ type: z.literal('endSession') }),
 ]);
 export type HostCommand = z.infer<typeof hostCommandSchema>;
 

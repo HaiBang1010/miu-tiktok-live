@@ -1,4 +1,4 @@
-import type { ClientMessage, LiveEvent, StageEvent } from '@miu/shared';
+import type { ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAdmin } from './store';
 
@@ -91,28 +91,66 @@ function Warnings() {
 function Session({ send }: { send: Send }) {
   const snapshot = useAdmin((s) => s.snapshot);
   if (!snapshot) return null;
-  const { session, round } = snapshot;
-  const host = (type: 'startSession' | 'nextRound') =>
-    send({ type: 'host.command', command: { type } });
-  const canNext = session.state === 'lobby' || session.state === 'intermission';
+  const { session, round, sessionResult } = snapshot;
+  const host = (command: HostCommand) => send({ type: 'host.command', command });
+  const running = session.state !== 'idle' && session.state !== 'summary';
+  const canNext =
+    !session.paused && (session.state === 'lobby' || session.state === 'intermission');
 
   return (
     <Panel title="Session">
       <div className="mb-3 space-y-1 text-sm">
         <div>
           State: <span className="font-mono text-sky-300">{session.state}</span>
+          {session.paused && <span className="ml-2 font-semibold text-amber-300">PAUSED</span>}
         </div>
         <div>Round: {session.roundNumber}</div>
         {round && <div className="truncate text-slate-400">{round.prompt}</div>}
+        {sessionResult && (
+          <div className="text-slate-300">
+            Session winner:{' '}
+            {sessionResult.winnerCatIds.length === 0
+              ? 'none'
+              : sessionResult.winnerCatIds
+                  .map((id) => snapshot.cats.find((c) => c.id === id)?.name ?? id)
+                  .join(', ')}
+          </div>
+        )}
       </div>
-      <div className="flex gap-2">
-        <button className={buttonClass} disabled={session.state !== 'idle'} onClick={() => host('startSession')}>
+      <div className="flex flex-wrap gap-2">
+        <button
+          className={buttonClass}
+          disabled={session.state !== 'idle'}
+          onClick={() => host({ type: 'startSession' })}
+        >
           Start
         </button>
-        <button className={buttonClass} disabled={!canNext} onClick={() => host('nextRound')}>
+        <button className={buttonClass} disabled={!canNext} onClick={() => host({ type: 'nextRound' })}>
           Next round
         </button>
+        <button
+          className={buttonClass}
+          disabled={!running}
+          onClick={() => host({ type: session.paused ? 'resume' : 'pause' })}
+        >
+          {session.paused ? 'Resume' : 'Pause'}
+        </button>
+        <button
+          className="rounded-md bg-rose-600 px-3 py-2 text-sm font-semibold hover:bg-rose-500 disabled:opacity-40"
+          disabled={!running}
+          onClick={() => host({ type: 'endSession' })}
+        >
+          End
+        </button>
       </div>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={session.autoAdvance}
+          onChange={(e) => host({ type: 'setAutoAdvance', enabled: e.target.checked })}
+        />
+        Auto-advance to the next round after intermission
+      </label>
     </Panel>
   );
 }

@@ -12,7 +12,8 @@
     "fillInMaxGuesses": 3
   },
   "session": {
-    "checkpointIntervalRounds": 3
+    "checkpointIntervalRounds": 3,
+    "summarySeconds": 20
   },
   "questions": {
     "repeatWindowDays": 7

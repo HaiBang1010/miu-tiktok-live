@@ -22,7 +22,10 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
         ...snapshot,
         session: event.session,
         round: ROUND_STATES.includes(event.session.state) ? snapshot.round : null,
+        sessionResult: event.session.state === 'summary' ? snapshot.sessionResult : null,
       };
+    case 'session.result':
+      return { ...snapshot, sessionResult: event.result };
     case 'round.opened':
       return { ...snapshot, round: event.round };
     case 'round.tick':
