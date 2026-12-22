@@ -20,7 +20,14 @@ const presenter = createStagePresenter(
 
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
   return {
-    cats: CAT_IDS.map((id) => ({ id, name: `Cat ${id}`, color: '#111111', level: 1 })),
+    cats: CAT_IDS.map((id) => ({
+      id,
+      name: `Cat ${id}`,
+      color: '#111111',
+      level: 1,
+      outfitId: 'default',
+      states: ['idle', 'dance', 'sad'],
+    })),
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
     viewers: 0,
     bridge: { mode: 'mock', status: 'connected' },
