@@ -2,6 +2,7 @@ import {
   byTeam,
   CAT_IDS,
   type CatClipState,
+  type CatView,
   type GameSnapshot,
   type RoundView,
   type SessionState,
@@ -16,14 +17,27 @@ const toastConfig = { maxVisible: 3, seconds: 3 };
 
 const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
 
+/** A level 1 cat with no EXP yet; level 2 starts at 1415 EXP. */
+function cat(view: Pick<CatView, 'id' | 'name' | 'color'> & Partial<CatView>): CatView {
+  return {
+    level: 1,
+    exp: 0,
+    levelStartExp: 0,
+    nextLevelExp: 1415,
+    outfitId: 'default',
+    states: ALL_STATES,
+    ...view,
+  };
+}
+
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
   return {
     cats: [
-      { id: 1, name: 'Cam', color: '#111111', level: 1, outfitId: 'default', states: ALL_STATES },
-      { id: 2, name: 'Xam', color: '#222222', level: 1, outfitId: 'default', states: ALL_STATES },
-      { id: 3, name: 'Mun', color: '#333333', level: 1, outfitId: 'default', states: ALL_STATES },
+      cat({ id: 1, name: 'Cam', color: '#111111' }),
+      cat({ id: 2, name: 'Xam', color: '#222222' }),
+      cat({ id: 3, name: 'Mun', color: '#333333' }),
       // Tam's manifest has no sad clip yet.
-      { id: 4, name: 'Tam', color: '#444444', level: 1, outfitId: 'default', states: ['idle', 'dance'] },
+      cat({ id: 4, name: 'Tam', color: '#444444', states: ['idle', 'dance'] }),
     ],
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
     viewers: 0,

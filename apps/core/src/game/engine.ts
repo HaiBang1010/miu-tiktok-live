@@ -8,6 +8,7 @@ import {
   type BridgeView,
   type CatId,
   type CatPlayState,
+  type CatView,
   type GameSnapshot,
   type HostCommand,
   type LeaderboardView,
@@ -39,6 +40,7 @@ import type {
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
+import { levelStartExp } from './progression.js';
 import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
@@ -327,14 +329,7 @@ export class GameEngine {
 
   snapshot(): GameSnapshot {
     return {
-      cats: this.deps.cats.map(({ id, name, color, states }) => ({
-        id,
-        name,
-        color,
-        level: this.catProgress[id].level,
-        outfitId: this.outfits[id],
-        states: [...states],
-      })),
+      cats: this.catViews(),
       teams: this.teams(),
       viewers: this.viewers,
       bridge: this.bridge,
@@ -683,7 +678,27 @@ export class GameEngine {
       this.catProgress,
     );
     this.catProgress = cats;
+    this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
     for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
+  }
+
+  /** Every cat as the overlay shows it: its look, level and progress towards the next level. */
+  private catViews(): CatView[] {
+    const rules = this.deps.game.progression;
+    return this.deps.cats.map(({ id, name, color, states }) => {
+      const { exp, level } = this.catProgress[id];
+      return {
+        id,
+        name,
+        color,
+        level,
+        exp,
+        levelStartExp: levelStartExp(level, rules),
+        nextLevelExp: levelStartExp(level + 1, rules),
+        outfitId: this.outfits[id],
+        states: [...states],
+      };
+    });
   }
 
   /** The finished session's result from completed rounds; progression builds on it. */

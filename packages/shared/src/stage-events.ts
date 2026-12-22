@@ -18,6 +18,12 @@ export interface CatView {
   color: string;
   /** The cat's level from its lifetime cat EXP; changes when a session ends. */
   level: number;
+  /** Lifetime cat EXP; grows when a session ends. */
+  exp: number;
+  /** The cat EXP at which its current level started (0 at level 1); the progress bar's start. */
+  levelStartExp: number;
+  /** The cat EXP at which its next level starts; the progress bar's end. */
+  nextLevelExp: number;
   /** The outfit the cat wears now; picks its clip folder. Always `default` until gift outfits arrive. */
   outfitId: string;
   /** Clip states the cat manifest has a clip for; any other play state shows the idle clip. */
@@ -212,6 +218,11 @@ export type StageEvent =
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */
   | { type: 'session.result'; result: SessionResultView }
+  /**
+   * Every cat with its cat EXP and level after the session that just ended; sent
+   * on entering `summary`, before any `cat.levelup`.
+   */
+  | { type: 'cats.updated'; cats: CatView[] }
   /** A cat reached a new level from the EXP of the session that just ended; `level` is the new level. */
   | { type: 'cat.levelup'; catId: CatId; level: number }
   /**
