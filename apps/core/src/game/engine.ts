@@ -34,14 +34,25 @@ import type {
   CompletedRound,
   GameStore,
   SessionCheckpoint,
-  SessionProgress,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
-import { catExpGains, levelForExp, weekKey } from './progression.js';
+import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
-import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
+import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
+import {
+  saveEndedSession,
+  sessionProgress,
+  type SessionRecord,
+  type Sighting,
+} from './session-persistence.js';
+import {
+  addRoundToTotals,
+  copySessionTotals,
+  emptySessionTotals,
+  type SessionTotals,
+} from './session-totals.js';
 import {
   createSessionMachine,
   describeSession,
@@ -98,25 +109,9 @@ interface OpenRound {
   correctCount: number;
   /** Set when the answer window closes. */
   result: RoundResultView | null;
-  /** The session totals before this round's result was added; End restores them. */
-  before: SessionTotals | null;
+  /** The session totals from before this round's result was added; End restores them. */
+  totalsBeforeRound: SessionTotals | null;
 }
-
-/** A player as seen in this session: raw nickname (stored, never shown) and when. */
-interface Sighting {
-  nickname: string;
-  firstSeenAt: number;
-  lastSeenAt: number;
-}
-
-/** What a round adds to: restored when End discards a revealed round. */
-interface SessionTotals {
-  sessionScores: Record<CatId, number>;
-  roundsWon: Record<CatId, number>;
-  playerPoints: Map<string, PlayerResultView>;
-}
-
-const zeroByTeam = (): Record<CatId, number> => byTeam(() => 0);
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
@@ -143,9 +138,7 @@ function toMachineEvent(command: SessionCommand): SessionMachineEvent {
  * What a finished session leaves behind, built on entering `summary` from
  * completed rounds only (an unfinished round is discarded first).
  */
-export interface SessionOutcome {
-  /** Database id of the session. */
-  sessionId: number;
+interface SessionOutcome {
   sessionScores: Record<CatId, number>;
   roundsWon: Record<CatId, number>;
   winnerCatIds: CatId[];
@@ -178,14 +171,12 @@ export class GameEngine {
   /** Team members seen this session, stored as players at End. */
   private readonly sightings = new Map<string, Sighting>();
   /** Every cat's lifetime EXP and level, as stored. */
-  private readonly catProgress: Record<CatId, CatProgress>;
+  private catProgress: Record<CatId, CatProgress>;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
-  private sessionScores = zeroByTeam();
-  private roundsWon = zeroByTeam();
-  /** Session points per player, in the order players first scored. */
-  private playerPoints = new Map<string, PlayerResultView>();
+  /** Session scores, rounds won and player points of the session's revealed rounds. */
+  private totals: SessionTotals = emptySessionTotals();
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
@@ -382,56 +373,31 @@ export class GameEngine {
     this.deps.emit({ type: 'admin.warningCleared', kind });
   }
 
-  /**
-   * The host's answer to the startup prompt. Both choices first restore the
-   * session from its last checkpoint. Resume forgets the rounds lost since
-   * then and carries on in the lobby or intermission; End ends the session
-   * at once, saving EXP from the checkpoint.
-   */
-  private resolveUnfinished(choice: 'resume' | 'end'): HostCommandResult {
+  /** The host's answer to the startup prompt; see `planRecovery`. */
+  private resolveUnfinished(choice: RecoveryChoice): HostCommandResult {
     const checkpoint = this.unfinished;
     if (!checkpoint) return { ok: false, error: 'there is no unfinished session to resolve' };
     this.unfinished = null;
     this.deps.emit({ type: 'session.unfinished', unfinished: null });
-    if (choice === 'resume') {
-      this.deps.store.dropRounds(checkpoint.sessionId, checkpoint.lostRounds);
-    } else {
-      this.lostRounds = [...checkpoint.lostRounds];
-    }
-    this.restore(checkpoint);
-    const into = choice === 'end' ? 'summary' : checkpoint.rounds.length > 0 ? 'intermission' : 'lobby';
-    this.session.send({ type: 'RECOVER', into });
-    return { ok: true };
-  }
+    const plan = planRecovery(checkpoint, choice, this.deps.sanitize);
+    this.deps.store.dropRounds(checkpoint.sessionId, plan.dropRounds);
+    this.lostRounds = plan.lostRounds;
 
-  /** Brings back a session's teams, session scores, player points and round count from its checkpoint. */
-  private restore(checkpoint: SessionCheckpoint): void {
-    this.sessionId = checkpoint.sessionId;
-    this.sessionStartedAt = checkpoint.startedAt;
+    const restored = plan.session;
+    this.sessionId = restored.sessionId;
+    this.sessionStartedAt = restored.startedAt;
     this.memberships.clear();
+    for (const [userId, m] of restored.memberships) this.memberships.set(userId, m);
     this.joinedAt.clear();
-    for (const m of checkpoint.memberships) {
-      this.memberships.set(m.userId, { catId: m.catId, switches: m.switches });
-      this.joinedAt.set(m.userId, m.joinedAt);
-    }
-    this.completedRounds = [...checkpoint.rounds];
-    this.roundNumber = Math.max(0, ...checkpoint.rounds.map((r) => r.number));
-    this.sessionScores = zeroByTeam();
-    this.roundsWon = zeroByTeam();
-    this.playerPoints = new Map();
-    for (const round of checkpoint.rounds) {
-      const correctPlayers = round.answers
-        .filter((a) => a.correct)
-        .map(({ userId, catId, points }) => ({
-          userId,
-          nickname: this.deps.sanitize(checkpoint.nicknames.get(userId) ?? userId),
-          catId,
-          points,
-        }));
-      this.commitRound({ teamScores: round.teamScores, winnerCatId: round.winnerCatId, correctPlayers });
-    }
+    for (const [userId, at] of restored.joinedAt) this.joinedAt.set(userId, at);
+    this.completedRounds = restored.completedRounds;
+    this.roundNumber = restored.roundNumber;
+    this.totals = restored.totals;
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
     this.publishLeaderboard();
+
+    this.session.send({ type: 'RECOVER', into: plan.into });
+    return { ok: true };
   }
 
   private sessionView(): SessionView {
@@ -473,7 +439,7 @@ export class GameEngine {
       guesses: new Map(),
       correctCount: 0,
       result: null,
-      before: null,
+      totalsBeforeRound: null,
     };
     this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
   }
@@ -509,8 +475,12 @@ export class GameEngine {
       correct = judgeFillIn(text, question, this.deps.game.round.fillInTypoMinLength);
     }
 
-    const before = this.answeredByTeam(round);
-    const points = correct ? pointsForCorrectAnswer(round.correctCount++, this.deps.game.scoring) : 0;
+    const answeredBefore = this.answeredByTeam(round);
+    let points = 0;
+    if (correct) {
+      points = pointsForCorrectAnswer(round.correctCount, this.deps.game.scoring);
+      round.correctCount += 1;
+    }
     // Re-inserting moves the player to the end, so the map follows arrival order.
     round.answers.delete(userId);
     round.answers.set(userId, { userId, nickname, catId: membership.catId, correct, points });
@@ -523,7 +493,7 @@ export class GameEngine {
       latencyMs: this.deps.clock.now() - round.openedAt,
     });
     const answeredByTeam = this.answeredByTeam(round);
-    if (CAT_IDS.every((catId) => answeredByTeam[catId] === before[catId])) return true;
+    if (CAT_IDS.every((catId) => answeredByTeam[catId] === answeredBefore[catId])) return true;
     this.deps.emit({ type: 'round.tick', roundId: round.id, answeredByTeam });
     return true;
   }
@@ -541,7 +511,7 @@ export class GameEngine {
     if (last !== undefined && now - last < this.deps.game.commands.scoreCooldownSeconds * 1000) return;
     this.lastScoreCardAt.set(userId, now);
 
-    const pointsOf = (id: string) => this.playerPoints.get(id)?.points ?? 0;
+    const pointsOf = (id: string) => this.totals.playerPoints.get(id)?.points ?? 0;
     const teammatePoints = [...this.memberships]
       .filter(([id, m]) => id !== userId && m.catId === membership.catId)
       .map(([id]) => pointsOf(id));
@@ -561,12 +531,8 @@ export class GameEngine {
     if (!round) return;
     round.closedAt = this.deps.clock.now();
     round.result = this.scoreRound(round);
-    round.before = {
-      sessionScores: { ...this.sessionScores },
-      roundsWon: { ...this.roundsWon },
-      playerPoints: new Map(this.playerPoints),
-    };
-    this.commitRound(round.result);
+    round.totalsBeforeRound = copySessionTotals(this.totals);
+    addRoundToTotals(this.totals, round.result);
     this.deps.emit({ type: 'round.closed', roundId: round.id, result: round.result });
     const reminder = this.reminders.flush((userId) => this.memberships.has(userId));
     if (reminder) this.deps.emit({ type: 'team.reminder', ...reminder });
@@ -583,7 +549,7 @@ export class GameEngine {
       points,
     }));
 
-    const points = zeroByTeam();
+    const points = byTeam(() => 0);
     for (const a of correct) points[a.catId] += a.points;
     const active = activeTeamMembers({
       members: [...this.memberships].map(([userId, m]) => [userId, m.catId] as const),
@@ -592,7 +558,7 @@ export class GameEngine {
       now: this.deps.clock.now(),
       windowMs: this.deps.game.teams.activeTeamMemberWindowSeconds * 1000,
     });
-    const comeback = comebackTeams(this.sessionScores);
+    const comeback = comebackTeams(this.totals.sessionScores);
     const teamScores = roundScores(
       byTeam((catId) => ({ points: points[catId], activeTeamMembers: active[catId] })),
       comeback,
@@ -619,22 +585,6 @@ export class GameEngine {
     for (const catId of CAT_IDS) this.playCat(catId, catId === winner ? 'dance' : 'sad');
   }
 
-  /** Adds a played round's scores, round winner and player points to the session. */
-  private commitRound(
-    result: Pick<RoundResultView, 'teamScores' | 'winnerCatId' | 'correctPlayers'>,
-  ): void {
-    for (const catId of CAT_IDS) {
-      this.sessionScores[catId] = roundToHundredths(
-        this.sessionScores[catId] + result.teamScores[catId],
-      );
-    }
-    if (result.winnerCatId !== null) this.roundsWon[result.winnerCatId] += 1;
-    for (const p of result.correctPlayers) {
-      const total = (this.playerPoints.get(p.userId)?.points ?? 0) + p.points;
-      this.playerPoints.set(p.userId, { ...p, points: total });
-    }
-  }
-
   private finishRound(): void {
     const round = this.round;
     if (round?.result && round.closedAt !== null) {
@@ -647,7 +597,7 @@ export class GameEngine {
       });
       // A crash loses at most the rounds since the last checkpoint.
       if (this.completedRounds.length % this.deps.game.session.checkpointIntervalRounds === 0) {
-        this.deps.store.saveSession(this.sessionProgress());
+        this.deps.store.saveSession(sessionProgress(this.sessionRecord()));
       }
     }
     this.round = null;
@@ -680,12 +630,8 @@ export class GameEngine {
     if (this.round) {
       discardedRounds.push(this.round.number);
       // No points, no round winner, session scores as they were before the round.
-      const { before } = this.round;
-      if (before) {
-        this.sessionScores = before.sessionScores;
-        this.roundsWon = before.roundsWon;
-        this.playerPoints = before.playerPoints;
-      }
+      const { totalsBeforeRound } = this.round;
+      if (totalsBeforeRound) this.totals = totalsBeforeRound;
       this.round = null;
       this.roundNumber -= 1;
     }
@@ -701,60 +647,48 @@ export class GameEngine {
     this.applyProgression(outcome, discardedRounds);
   }
 
-  /** The session's progress as the store keeps it; End adds the ending. */
-  private sessionProgress(discardedRounds: number[] = []): SessionProgress {
+  /** What the store keeps of the running session. */
+  private sessionRecord(): SessionRecord {
     if (this.sessionId === null) throw new Error('no session is running');
     return {
       sessionId: this.sessionId,
-      rounds: [...this.completedRounds],
-      discardedRounds,
-      memberships: [...this.memberships].map(([userId, m]) => ({
-        userId,
-        catId: m.catId,
-        switches: m.switches,
-        joinedAt: this.joinedAt.get(userId) ?? this.sessionStartedAt,
-      })),
-      players: [...this.sightings].map(([userId, seen]) => ({ userId, ...seen })),
+      startedAt: this.sessionStartedAt,
+      completedRounds: this.completedRounds,
+      memberships: this.memberships,
+      joinedAt: this.joinedAt,
+      sightings: this.sightings,
     };
   }
 
   /**
-   * Stores the ended session, grows each cat's EXP by its team's session
-   * score (with the session winner bonus) and each player's EXP by their
-   * session points, then shows every cat that reached a new level.
+   * Stores the ended session with its cat and player EXP, then shows every
+   * cat that reached a new level.
    */
   private applyProgression(outcome: SessionOutcome, discardedRounds: number[]): void {
-    const rules = this.deps.game.progression;
-    const gains = catExpGains(outcome.sessionScores, outcome.winnerCatIds, rules.sessionWinnerBonus);
-    const cats = CAT_IDS.map((id): CatProgress => {
-      const exp = this.catProgress[id].exp + gains[id];
-      return { id, exp, level: levelForExp(exp, rules) };
-    });
-
-    this.deps.store.saveSession(this.sessionProgress(discardedRounds), {
-      endedAt: this.deps.clock.now(),
-      winnerCatIds: outcome.winnerCatIds,
-      cats,
-      playerExp: outcome.players.map((p) => ({ userId: p.userId, gain: p.points })),
-      weekKey: weekKey(this.sessionStartedAt, rules.weeklyResetUtcOffsetHours),
-    });
-
-    for (const cat of cats) {
-      const before = this.catProgress[cat.id].level;
-      this.catProgress[cat.id] = cat;
-      if (cat.level > before) this.deps.emit({ type: 'cat.levelup', catId: cat.id, level: cat.level });
-    }
+    const { cats, levelUps } = saveEndedSession(
+      this.deps.store,
+      this.deps.game.progression,
+      this.sessionRecord(),
+      {
+        totals: this.totals,
+        winnerCatIds: outcome.winnerCatIds,
+        endedAt: this.deps.clock.now(),
+        discardedRounds,
+      },
+      this.catProgress,
+    );
+    this.catProgress = cats;
+    for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
   }
 
   /** The finished session's result from completed rounds; progression builds on it. */
   private sessionOutcome(): SessionOutcome {
-    if (this.sessionId === null) throw new Error('a session ended without starting');
+    const { sessionScores, roundsWon, playerPoints } = this.totals;
     return {
-      sessionId: this.sessionId,
-      sessionScores: { ...this.sessionScores },
-      roundsWon: { ...this.roundsWon },
-      winnerCatIds: sessionWinners(this.sessionScores, this.roundsWon),
-      players: [...this.playerPoints.values()],
+      sessionScores: { ...sessionScores },
+      roundsWon: { ...roundsWon },
+      winnerCatIds: sessionWinners(sessionScores, roundsWon),
+      players: [...playerPoints.values()],
       rounds: this.roundNumber,
     };
   }
@@ -769,9 +703,7 @@ export class GameEngine {
     this.sightings.clear();
     this.roundNumber = 0;
     this.memberships.clear();
-    this.sessionScores = zeroByTeam();
-    this.roundsWon = zeroByTeam();
-    this.playerPoints = new Map();
+    this.totals = emptySessionTotals();
     this.reminders = new TeamReminders();
     this.lastScoreCardAt.clear();
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
@@ -780,8 +712,8 @@ export class GameEngine {
 
   private buildLeaderboard(): LeaderboardView {
     return {
-      teams: rankTeams(this.sessionScores, this.roundsWon),
-      players: topPlayers(this.playerPoints.values(), TOP_PLAYERS_LIMIT),
+      teams: rankTeams(this.totals.sessionScores, this.totals.roundsWon),
+      players: topPlayers(this.totals.playerPoints.values(), TOP_PLAYERS_LIMIT),
     };
   }
 
@@ -806,7 +738,7 @@ export class GameEngine {
   }
 
   private answeredByTeam(round: OpenRound): Record<CatId, number> {
-    const counts = zeroByTeam();
+    const counts = byTeam(() => 0);
     for (const answer of round.answers.values()) counts[answer.catId] += 1;
     return counts;
   }
