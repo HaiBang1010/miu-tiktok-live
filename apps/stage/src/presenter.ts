@@ -2,6 +2,7 @@ import {
   applyStageEvent,
   catClipPath,
   clipUrl,
+  displayLength,
   levelupClipPath,
   type AudioConfig,
   type BridgeView,
@@ -18,6 +19,7 @@ import {
   type StageConfig,
   type StageEvent,
   type StageEventType,
+  truncateDisplay,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { catName } from './cats';
@@ -197,7 +199,8 @@ export function createStagePresenter(
 ) {
   const toastMs = toastConfig.seconds * 1000;
   const levelUpMs = catClipConfig.levelUpClipSeconds * 1000;
-  const cut = (nickname: string) => truncateNickname(nickname, contentConfig.nicknameMaxChars);
+  /** Cuts a nickname so one long name cannot break the layout. */
+  const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
     snapshot: undefined,
     notices: [],
@@ -350,7 +353,7 @@ export function createStagePresenter(
   }
 
   function promptSize(prompt: string): PromptSize {
-    return Array.from(prompt).length <= contentConfig.largePromptMaxChars ? 'large' : 'small';
+    return displayLength(prompt) <= contentConfig.largePromptMaxChars ? 'large' : 'small';
   }
 
   function countdownView(
@@ -473,12 +476,6 @@ function choices(round: RoundView): ChoiceView[] | null {
   return (
     round.choices?.map((text, i) => ({ letter: CHOICE_LETTERS[i] ?? CHOICE_LETTERS[0], text })) ?? null
   );
-}
-
-/** Cuts a nickname to `max` characters plus "…", so one long name cannot break the layout. */
-export function truncateNickname(nickname: string, max: number): string {
-  const chars = Array.from(nickname);
-  return chars.length > max ? `${chars.slice(0, max).join('')}…` : nickname;
 }
 
 function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
