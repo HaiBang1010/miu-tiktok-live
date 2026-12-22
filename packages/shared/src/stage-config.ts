@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
 
 const px = z.number().int().nonnegative();
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'expected a #rrggbb colour');
@@ -87,8 +88,11 @@ const stageConfigSchema = z.object({
     /** Longer nicknames are cut to this many characters plus "…". */
     nicknameMaxChars: z.number().int().positive(),
     /**
-     * A question up to this many characters is drawn at the large size (56px);
-     * a longer one at the small size (44px), so it stays within three lines.
+     * A question up to this many characters is drawn at the large size (56px):
+     * two 56px lines of 19 characters in the 688px question text box, so the
+     * choices and hint still fit below. A longer one is drawn at the small size
+     * (44px), within three lines; core rejects anything longer at load
+     * (`questions.maxPromptLength` in game.json).
      */
     largePromptMaxChars: z.number().int().positive(),
     /** The ring countdown pulses during the last this many seconds. */
@@ -111,9 +115,5 @@ export type StageLayout = StageConfig['layout'];
 
 /** Validates the overlay config; throws a readable error naming every invalid key. */
 export function parseStageConfig(input: unknown, source = 'stage.json'): StageConfig {
-  const parsed = stageConfigSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  return parseConfig(stageConfigSchema, input, source);
 }

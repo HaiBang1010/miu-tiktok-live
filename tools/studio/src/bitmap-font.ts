@@ -74,6 +74,18 @@ function bitmap(rows: string): boolean[][] {
   return rows.split(' ').map((row) => [...row].map((c) => c === '#'));
 }
 
+/** Letters and marks of `text` the font cannot draw (they would show as "?"), each listed once. */
+export function unsupportedChars(text: string): string[] {
+  const missing = new Set<string>();
+  for (const char of text.normalize('NFD').toUpperCase()) {
+    const known = /\p{M}/u.test(char)
+      ? char in MARKS_ABOVE || char === DOT_BELOW || char === HORN
+      : char in GLYPHS;
+    if (!known) missing.add(char);
+  }
+  return [...missing];
+}
+
 export interface TextBitmap {
   width: number;
   height: number;

@@ -5,7 +5,7 @@
   },
   "content": {
     "nicknameMaxChars": 16,
-    "largePromptMaxChars": 44,
+    "largePromptMaxChars": 38,
     "urgentSeconds": 5,
     "fastestPlayers": 3,
     "leaderboardPlayers": 5,

@@ -12,12 +12,17 @@ export interface CheckOptions extends FfmpegBinaries {
   /** Expected square frame size; the clip standard by default. */
   size?: number;
   fps?: number;
+  /** Expected length of each level-up clip: `catClips.levelUpClipSeconds` from config/stage.json. */
+  levelUpClipSeconds: number;
 }
+
+/** How far a level-up clip's length may be from the configured length (three frames at 30fps). */
+const LEVEL_UP_TOLERANCE_SECONDS = 0.1;
 
 export interface ClipFailure {
   /** Manifest path of the clip. */
   path: string;
-  problem: 'missing' | 'unreadable' | 'size' | 'fps';
+  problem: 'missing' | 'unreadable' | 'size' | 'fps' | 'duration';
   /** What was found against what the standard expects, for the report. */
   detail: string;
 }
@@ -39,6 +44,7 @@ const probeSchema = z.object({
       }),
     )
     .min(1),
+  format: z.object({ duration: z.coerce.number() }),
 });
 
 /** ffprobe gives frame rates as fractions like "30/1" or "30000/1001". */
@@ -49,7 +55,8 @@ function frameRate(fraction: string): number {
 
 /**
  * Checks that every clip the manifest expects exists at the expected size and
- * frame rate. Never stops at the first problem: the report lists them all.
+ * frame rate, and that every level-up clip lasts as long as the stage plays it.
+ * Never stops at the first problem: the report lists them all.
  */
 export async function checkClips(options: CheckOptions): Promise<CheckReport> {
   const size = options.size ?? CLIP_SIZE;
@@ -57,7 +64,7 @@ export async function checkClips(options: CheckOptions): Promise<CheckReport> {
   const clips = expectedClips(options.cats);
   const failures: ClipFailure[] = [];
 
-  for (const { path } of clips) {
+  for (const { path, state } of clips) {
     const file = join(options.rootDir, path);
     if (!existsSync(file)) {
       failures.push({ path, problem: 'missing', detail: 'file not found' });
@@ -65,14 +72,17 @@ export async function checkClips(options: CheckOptions): Promise<CheckReport> {
     }
 
     let stream: z.infer<typeof probeSchema>['streams'][number];
+    let seconds: number;
     try {
       const output = await runTool(ffprobePath(options), [
         ...['-v', 'error', '-select_streams', 'v:0'],
-        ...['-show_entries', 'stream=width,height,r_frame_rate', '-of', 'json', file],
+        ...['-show_entries', 'stream=width,height,r_frame_rate:format=duration', '-of', 'json', file],
       ]);
-      const [first] = probeSchema.parse(JSON.parse(output)).streams;
+      const probe = probeSchema.parse(JSON.parse(output));
+      const [first] = probe.streams;
       if (!first) throw new Error('no video stream');
       stream = first;
+      seconds = probe.format.duration;
     } catch (error) {
       failures.push({ path, problem: 'unreadable', detail: (error as Error).message.split('\n')[0] ?? '' });
       continue;
@@ -91,6 +101,14 @@ export async function checkClips(options: CheckOptions): Promise<CheckReport> {
         path,
         problem: 'fps',
         detail: `${Number(actualFps.toFixed(2))}fps, expected ${fps}fps`,
+      });
+    }
+    const expectedSeconds = options.levelUpClipSeconds;
+    if (state === 'levelUp' && Math.abs(seconds - expectedSeconds) > LEVEL_UP_TOLERANCE_SECONDS) {
+      failures.push({
+        path,
+        problem: 'duration',
+        detail: `${Number(seconds.toFixed(2))}s, expected ${expectedSeconds}s`,
       });
     }
   }

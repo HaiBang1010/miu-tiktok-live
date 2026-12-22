@@ -73,7 +73,7 @@ function round(overrides: Partial<RoundView> = {}): RoundView {
 
 const contentConfig = {
   nicknameMaxChars: 16,
-  largePromptMaxChars: 44,
+  largePromptMaxChars: 38,
   urgentSeconds: 5,
   fastestPlayers: 3,
   leaderboardPlayers: 5,
@@ -81,10 +81,8 @@ const contentConfig = {
 };
 
 const presenter = createStagePresenter(
-  toastConfig,
+  { toasts: toastConfig, content: contentConfig, catClips: { levelUpClipSeconds: 4 } },
   { countdownTickSeconds: 5 },
-  { levelUpClipSeconds: 4 },
-  contentConfig,
 );
 
 /** Feeds `events` to a fresh presenter, all at `now`. */
@@ -151,12 +149,12 @@ describe('stage presenter: answering', () => {
   });
 
   it('draws a question too long for the large size at the small size', () => {
-    const at44 = 'x'.repeat(44);
-    const at45 = 'x'.repeat(45);
+    const atLimit = 'x'.repeat(contentConfig.largePromptMaxChars);
+    const overLimit = 'x'.repeat(contentConfig.largePromptMaxChars + 1);
     const size = (prompt: string) =>
       presenter.present(withSession('answering', { round: round({ prompt }) }), T0).contentZone;
-    expect(size(at44)).toMatchObject({ promptSize: 'large' });
-    expect(size(at45)).toMatchObject({ promptSize: 'small' });
+    expect(size(atLimit)).toMatchObject({ promptSize: 'large' });
+    expect(size(overLimit)).toMatchObject({ promptSize: 'small' });
   });
 
   it('shows the fill-in hint data instead of choices for a fill-in question', () => {
@@ -680,7 +678,7 @@ describe('stage presenter: toasts', () => {
     ['team switch', joined('Lan', 2, true), 'switch', 'Lan chuyển sang đội Xam'],
     [
       'follow',
-      { type: 'toast', kind: 'follow', text: 'Lan vừa theo dõi kênh' },
+      { type: 'viewer.followed', userId: 'u1', nickname: 'Lan' },
       'follow',
       'Lan vừa theo dõi kênh',
     ],
@@ -690,7 +688,7 @@ describe('stage presenter: toasts', () => {
       'gift',
       'Lan tặng Rose x3',
     ],
-    ['other core notice', { type: 'toast', kind: 'info', text: 'Xin chào' }, 'info', 'Xin chào'],
+    ['other core toast', { type: 'toast', kind: 'info', text: 'Xin chào' }, 'info', 'Xin chào'],
     [
       '!diem reply',
       { type: 'player.score', userId: 'u1', nickname: 'Lan', catId: 2, points: 45, rank: 3 },
@@ -723,12 +721,17 @@ describe('stage presenter: toasts', () => {
       { type: 'team.reminder', nicknames: [LONG_NAME, 'An'], others: 0 },
       `${LONG_NAME_CUT}, An: comment 1–4 để vào đội nhé`,
     ],
+    [
+      'follow',
+      { type: 'viewer.followed', userId: 'u1', nickname: LONG_NAME },
+      `${LONG_NAME_CUT} vừa theo dõi kênh`,
+    ],
   ])('cuts long nicknames to 16 characters plus "…" in a %s', (_name, event, text) => {
     const state = feed([event], T0, withSession('lobby'));
     expect(texts(state, T0)).toEqual([text]);
   });
 
-  it('shows no toast for events that are not notices', () => {
+  it('shows no toast for events that carry no toast', () => {
     const state = feed(
       [
         { type: 'viewers.updated', count: 12 },

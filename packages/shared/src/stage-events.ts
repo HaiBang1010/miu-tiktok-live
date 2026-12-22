@@ -95,7 +95,7 @@ export interface RoundResultView {
   topPlayers: PlayerResultView[];
 }
 
-/** Which clip a cat plays. More states (happy, levelup) arrive with later milestones. */
+/** Which clip a cat plays. More states (happy, level-up) arrive with later milestones. */
 export type CatPlayState = 'idle' | 'dance' | 'sad';
 
 export interface TeamStandingView {
@@ -196,7 +196,8 @@ export interface AudioSettings {
   masterVolume: number;
 }
 
-export type ToastKind = 'follow' | 'gift' | 'info';
+/** Kinds of toast core sends with its text already written; nickname-bearing notices have their own events. */
+export type ToastKind = 'gift' | 'info';
 
 /** Problems the host should act on, shown in the admin panel. */
 export type AdminWarningKind = 'questionBankExhausted' | 'streamEnded' | 'audioBlocked';
@@ -218,6 +219,11 @@ export type StageEvent =
   | { type: 'viewers.updated'; count: number }
   | { type: 'bridge.status'; bridge: BridgeView }
   | { type: 'toast'; kind: ToastKind; text: string }
+  /**
+   * A viewer followed the channel. `nickname` is sanitized; the overlay writes
+   * the toast and cuts the nickname. Transient: not in the snapshot.
+   */
+  | { type: 'viewer.followed'; userId: string; nickname: string }
   | { type: 'session.state'; session: SessionView }
   /** A round's answer window opened. `round.result` is null. */
   | { type: 'round.opened'; round: RoundView }
@@ -233,7 +239,11 @@ export type StageEvent =
   | { type: 'audio.settings'; audio: AudioSettings }
   /** The unfinished-session prompt appeared (on startup) or was resolved (null). */
   | { type: 'session.unfinished'; unfinished: UnfinishedSessionView | null }
-  /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
+  /**
+   * A cat switches clip: at celebrate the round winner dances and the other cats
+   * look sad; through summary the session winners dance and the others look sad
+   * (all idle with no session winner); otherwise every cat is idle.
+   */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }

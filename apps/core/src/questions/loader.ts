@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { displayLength } from '@miu/shared';
 import { z } from 'zod';
 import { questionSchema, type Question } from './types.js';
 
@@ -9,11 +10,6 @@ const questionFileSchema = z.object({ questions: z.array(questionSchema).min(1) 
 export interface QuestionLimits {
   /** Longest prompt, in characters as shown on screen. */
   maxPromptLength: number;
-}
-
-/** On-screen characters: a Vietnamese letter with its diacritics counts once. */
-function displayLength(text: string): number {
-  return [...text.normalize('NFC')].length;
 }
 
 /** Validates one approved question file; throws a readable error naming the source. */

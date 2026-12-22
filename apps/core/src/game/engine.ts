@@ -304,7 +304,7 @@ export class GameEngine {
         break;
       }
       case 'follow':
-        this.deps.emit({ type: 'toast', kind: 'follow', text: vi.toast.follow(event.nickname) });
+        this.deps.emit({ type: 'viewer.followed', userId: event.userId, nickname: event.nickname });
         break;
       case 'viewers':
         this.viewers = event.count;
@@ -665,8 +665,8 @@ export class GameEngine {
 
   /**
    * The host pressed End: an unfinished round is discarded without scoring,
-   * the session result is published for `summary`, and the session is stored
-   * with its cat and player EXP.
+   * the session result is published for `summary`, the session winner cats
+   * dance, and the session is stored with its cat and player EXP.
    */
   private endSession(): void {
     // The host pressed End, which is what the stream-stopped warning asked for.
@@ -680,8 +680,8 @@ export class GameEngine {
       this.round = null;
       this.roundNumber -= 1;
     }
-    for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     const outcome = this.sessionOutcome();
+    this.showSessionWinners(outcome.winnerCatIds);
     const { catExpGained, levelUps } = this.applyProgression(outcome, discardedRounds);
     this.sessionResult = {
       teams: rankTeams(outcome.sessionScores, outcome.roundsWon),
@@ -694,6 +694,17 @@ export class GameEngine {
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
     this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
     for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
+  }
+
+  /**
+   * Through `summary` the session winner cats dance and the other cats look sad;
+   * with no session winner every cat stays idle. Level-up clips return to these.
+   */
+  private showSessionWinners(winnerCatIds: readonly CatId[]): void {
+    for (const catId of CAT_IDS) {
+      const state = winnerCatIds.length === 0 ? 'idle' : winnerCatIds.includes(catId) ? 'dance' : 'sad';
+      this.playCat(catId, state);
+    }
   }
 
   /** What the store keeps of the running session. */
@@ -777,6 +788,7 @@ export class GameEngine {
     this.totals = emptySessionTotals();
     this.reminders = new TeamReminders();
     this.lastScoreCardAt.clear();
+    for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
     this.publishLeaderboard();
   }

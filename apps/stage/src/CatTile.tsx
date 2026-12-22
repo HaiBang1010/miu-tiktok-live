@@ -89,7 +89,7 @@ function AnsweredIcon() {
 export function CatTile({ tile }: { tile: CatTileView }) {
   const { cat, members, levelProgress, answered, roundScore, levelUp } = tile;
   return (
-    <div className={levelUp ? 'cat-tile cat-tile-levelup' : 'cat-tile'} style={{ borderColor: cat.color }}>
+    <div className={levelUp ? 'cat-tile cat-tile-level-up' : 'cat-tile'} style={{ borderColor: cat.color }}>
       <CatClip tile={tile} />
       <div className="cat-details">
         <div className="cat-name">{cat.name}</div>

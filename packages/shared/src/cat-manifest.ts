@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
 import type { CatId } from './stage-events.js';
 
 /**
@@ -24,7 +25,7 @@ export function catClipPath(catId: CatId, outfitId: string, state: CatClipState)
 }
 
 /** The level-up clip, one per cat whatever its outfit: `assets/cats/<catId>/levelup.webm`. */
-export function levelupClipPath(catId: CatId): string {
+export function levelUpClipPath(catId: CatId): string {
   return `${CAT_CLIPS_DIR}/${catId}/levelup.webm`;
 }
 
@@ -62,13 +63,13 @@ const catEntrySchema = z
       .refine((states) => states.includes('idle'), 'states must include "idle"'),
     levelup: z.string(),
   })
-  .refine((cat) => cat.levelup === levelupClipPath(cat.id), {
+  .refine((cat) => cat.levelup === levelUpClipPath(cat.id), {
     path: ['levelup'],
     message: 'levelup must follow the clip path convention "assets/cats/<catId>/levelup.webm"',
   });
 export type CatManifestEntry = z.infer<typeof catEntrySchema>;
 
-export const catManifestSchema = z.object({
+const catManifestSchema = z.object({
   cats: z
     .array(catEntrySchema)
     .length(4)
@@ -78,11 +79,7 @@ export type CatManifest = z.infer<typeof catManifestSchema>;
 
 /** Validates the cat manifest; throws a readable error naming every invalid key. */
 export function parseCatManifest(input: unknown, source = 'cats.json'): CatManifest {
-  const parsed = catManifestSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  return parseConfig(catManifestSchema, input, source);
 }
 
 /** One clip the manifest expects to exist. */
@@ -90,7 +87,7 @@ export interface ExpectedClip {
   catId: CatId;
   /** `null` for the level-up clip, which is shared by every outfit. */
   outfitId: string | null;
-  state: CatClipState | 'levelup';
+  state: CatClipState | 'levelUp';
   /** Path relative to the repo root; also the served URL path without its leading `/`. */
   path: string;
 }
@@ -106,6 +103,6 @@ export function expectedClips(cats: readonly CatManifestEntry[]): ExpectedClip[]
         path: catClipPath(cat.id, outfit.id, state),
       })),
     ),
-    { catId: cat.id, outfitId: null, state: 'levelup' as const, path: levelupClipPath(cat.id) },
+    { catId: cat.id, outfitId: null, state: 'levelUp' as const, path: levelUpClipPath(cat.id) },
   ]);
 }

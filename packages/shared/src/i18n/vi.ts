@@ -83,6 +83,13 @@ export const vi = {
   /** The `!diem` card: e.g. "Lan · Đội Miu Cam · 45 điểm · hạng 3". */
   scoreCard: (nickname: string, catName: string, points: number, rank: number) =>
     `${nickname} · Đội ${catName} · ${points} điểm · hạng ${rank}`,
+  /** Written on each placeholder clip under the cat's name, per clip state (miu-studio). */
+  placeholderClip: {
+    idle: 'Nghỉ',
+    dance: 'Nhảy',
+    sad: 'Buồn',
+    levelUp: 'Lên cấp',
+  },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
