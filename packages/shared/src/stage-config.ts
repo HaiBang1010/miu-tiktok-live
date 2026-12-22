@@ -82,6 +82,10 @@ const stageConfigSchema = z.object({
     /** How long each toast stays on screen. */
     seconds: z.number().positive(),
   }),
+  catClips: z.object({
+    /** How long a level-up clip plays before the cat returns to its play state; match the clip's length. */
+    levelUpClipSeconds: z.number().positive(),
+  }),
   layout: layoutSchema,
 });
 export type StageConfig = z.infer<typeof stageConfigSchema>;

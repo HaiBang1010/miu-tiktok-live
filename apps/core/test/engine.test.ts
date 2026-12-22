@@ -1,7 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyStageEvent, type AudioSettings, type LiveEvent, type StageEvent } from '@miu/shared';
+import {
+  applyStageEvent,
+  type AudioSettings,
+  type GameSnapshot,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
@@ -1498,6 +1504,30 @@ describe('GameEngine progression', () => {
 
     expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
     expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('shows each cat EXP and the EXP its level and next level start at, updated at End', () => {
+    const ctx = setup(questions, {}, { progression: cheapLevels });
+    const initial = ctx.engine.snapshot();
+    const progress = (snap: GameSnapshot) =>
+      snap.cats.map((c) => [c.id, c.exp, c.level, c.levelStartExp, c.nextLevelExp]);
+    // Level 2 starts at 5 × 2^1.5 = 14.1 EXP, so at 15 whole EXP; level 3 at 26.
+    expect(progress(initial)).toEqual([
+      [1, 0, 1, 0, 15],
+      [2, 0, 1, 0, 15],
+      [3, 0, 1, 0, 15],
+      [4, 0, 1, 0, 15],
+    ]);
+
+    playOneRoundAndEnd(ctx);
+
+    expect(progress(ctx.engine.snapshot())).toEqual([
+      [1, 18, 2, 15, 26],
+      [2, 0, 1, 0, 15],
+      [3, 0, 1, 0, 15],
+      [4, 0, 1, 0, 15],
+    ]);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
   });
 

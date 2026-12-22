@@ -16,6 +16,7 @@ const T0 = 1_000_000;
 const presenter = createStagePresenter(
   { maxVisible: 3, seconds: 3 },
   { countdownTickSeconds: 5 },
+  { levelUpClipSeconds: 4 },
 );
 
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
@@ -25,6 +26,9 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       name: `Cat ${id}`,
       color: '#111111',
       level: 1,
+      exp: 0,
+      levelStartExp: 0,
+      nextLevelExp: 1415,
       outfitId: 'default',
       states: ['idle', 'dance', 'sad'],
     })),

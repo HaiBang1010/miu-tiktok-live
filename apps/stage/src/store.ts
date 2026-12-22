@@ -5,7 +5,7 @@ import { audioConfig } from './audio-config';
 import { stageConfig } from './config';
 import { createStagePresenter, type PresenterState } from './presenter';
 
-export const presenter = createStagePresenter(stageConfig.toasts, audioConfig);
+export const presenter = createStagePresenter(stageConfig.toasts, audioConfig, stageConfig.catClips);
 
 /** How often the overlay redraws for countdowns and toast expiry. */
 const TICK_MS = 250;

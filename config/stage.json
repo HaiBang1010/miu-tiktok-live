@@ -3,6 +3,9 @@
     "maxVisible": 3,
     "seconds": 3
   },
+  "catClips": {
+    "levelUpClipSeconds": 4
+  },
   "layout": {
     "stage": { "width": 1080, "height": 1920 },
     "safeArea": { "top": 160, "right": 160, "bottom": 480, "left": 48 },

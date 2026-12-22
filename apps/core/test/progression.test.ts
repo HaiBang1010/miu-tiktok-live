@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addPlayerExp, catExpGains, levelForExp, weekKey } from '../src/game/progression.js';
+import { addPlayerExp, catExpGains, levelForExp, levelStartExp, weekKey } from '../src/game/progression.js';
 
 describe('catExpGains', () => {
   it('grows each cat by its team session score, plus the bonus for the session winner', () => {
@@ -58,6 +58,27 @@ describe('levelForExp', () => {
     // 4 × 2^2 = 16 EXP for level 2, 4 × 3^2 = 36 for level 3.
     const square = { levelBase: 4, levelExponent: 2 };
     expect([15, 16, 35, 36].map((exp) => levelForExp(exp, square))).toEqual([1, 2, 2, 3]);
+  });
+});
+
+describe('levelStartExp', () => {
+  const rules = { levelBase: 500, levelExponent: 1.5 };
+
+  it.each([
+    [1, 0],
+    [2, 1415],
+    [3, 2599],
+    [4, 4000],
+    [5, 5591],
+  ])('level %i starts at %i whole EXP', (level, exp) => {
+    expect(levelStartExp(level, rules)).toBe(exp);
+  });
+
+  it('is the first EXP at which levelForExp gives the level', () => {
+    for (const level of [2, 3, 4, 5, 10, 34]) {
+      const start = levelStartExp(level, rules);
+      expect([levelForExp(start - 1, rules), levelForExp(start, rules)]).toEqual([level - 1, level]);
+    }
   });
 });
 
