@@ -20,13 +20,30 @@ const catIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal
 const gameConfigSchema = z.object({
   teams: z.object({
     maxSwitchesPerSession: z.number().int().nonnegative(),
+    /** A team member counts as active if they commented within this window. */
+    activeMemberWindowSeconds: z.number().positive().default(180),
   }),
   round: z.object({
-    questionSeconds: z.number().positive(),
+    /** Length of the answer window (the `answering` state). */
+    answeringSeconds: z.number().positive(),
     revealSeconds: z.number().positive(),
     intermissionSeconds: z.tuple([z.number().positive(), z.number().positive()]),
     autoAdvance: z.boolean(),
+    /** Guesses a team member gets on a fill-in question. */
+    fillInMaxGuesses: z.number().int().positive().default(3),
   }),
+  session: z
+    .object({
+      /** Session progress is written to the database every N rounds (and at End). */
+      checkpointIntervalRounds: z.number().int().positive().default(3),
+    })
+    .prefault({}),
+  questions: z
+    .object({
+      /** A question used within this many days is not picked again while others remain. */
+      repeatWindowDays: z.number().int().nonnegative().default(7),
+    })
+    .prefault({}),
   scoring: z.object({
     correctPoints: z.number().int().nonnegative(),
     speedBonus: z.array(z.number().int().nonnegative()),
@@ -36,6 +53,8 @@ const gameConfigSchema = z.object({
     levelBase: z.number().positive(),
     levelExponent: z.number().positive(),
     sessionWinnerBonus: z.number().nonnegative(),
+    /** UTC offset (hours) of the weekly leaderboard reset, Monday 00:00. Vietnam is +7. */
+    weeklyResetUtcOffsetHours: z.number().min(-12).max(14).default(7),
   }),
   commands: z.object({
     scoreCooldownSeconds: z.number().nonnegative(),
@@ -67,13 +86,32 @@ export interface AppConfig {
   bannedWords: string[];
 }
 
-function readJson<T>(file: string, schema: z.ZodType<T>): T {
-  const path = join(CONFIG_DIR, file);
-  const parsed = schema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown, source: string): T {
+  const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    throw new Error(`Invalid config ${path}:\n${z.prettifyError(parsed.error)}`);
+    throw new Error(`Invalid config ${source}:\n${z.prettifyError(parsed.error)}`);
   }
   return parsed.data;
+}
+
+function readJson<T>(file: string, schema: z.ZodType<T>): T {
+  const path = join(CONFIG_DIR, file);
+  let json: unknown;
+  try {
+    json = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new Error(`Invalid config ${path}: ${(error as Error).message}`, { cause: error });
+  }
+  return parseOrThrow(schema, json, path);
+}
+
+/** Validates game rules; throws a readable error naming every invalid key. */
+export function parseGameConfig(input: unknown, source = 'game.json'): GameConfig {
+  return parseOrThrow(gameConfigSchema, input, source);
+}
+
+export function readGameConfig(): GameConfig {
+  return readJson('game.json', gameConfigSchema);
 }
 
 export function loadConfig(): AppConfig {
@@ -85,7 +123,7 @@ export function loadConfig(): AppConfig {
   const env = envSchema.parse(process.env);
   return {
     env,
-    game: readJson('game.json', gameConfigSchema),
+    game: readGameConfig(),
     cats: readJson('cats.json', catsConfigSchema).cats,
     bannedWords: readJson('banned-words.json', bannedWordsSchema).words,
   };

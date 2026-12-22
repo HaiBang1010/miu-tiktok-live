@@ -38,7 +38,8 @@ export const likeEventSchema = z.object({
 
 export const followEventSchema = z.object({ type: z.literal('follow'), ...userFields });
 
-export const memberEventSchema = z.object({ type: z.literal('member'), ...userFields });
+/** A viewer entering the live room (glossary: room join). It does not make them a player. */
+export const roomJoinEventSchema = z.object({ type: z.literal('roomJoin'), ...userFields });
 
 export const viewersEventSchema = z.object({
   type: z.literal('viewers'),
@@ -59,7 +60,7 @@ export const liveEventSchema = z.discriminatedUnion('type', [
   giftEventSchema,
   likeEventSchema,
   followEventSchema,
-  memberEventSchema,
+  roomJoinEventSchema,
   viewersEventSchema,
   connectionEventSchema,
 ]);

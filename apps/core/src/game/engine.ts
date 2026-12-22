@@ -9,6 +9,7 @@ import {
   type TeamView,
 } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
+import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
@@ -19,6 +20,8 @@ export interface GameEngineDeps {
   bridgeMode: BridgeMode;
   sanitize: Sanitize;
   emit: (event: StageEvent) => void;
+  /** Time and timers for the round phases; `systemClock` in production. */
+  clock: Clock;
 }
 
 /**
@@ -58,7 +61,7 @@ export class GameEngine {
         break;
       case 'gift':
       case 'like':
-      case 'member':
+      case 'roomJoin':
         // Handled in later milestones (gifts → items, likes → petting).
         break;
     }
@@ -99,7 +102,7 @@ export class GameEngine {
         return { ...event, nickname: sanitize(event.nickname), text: sanitize(event.text) };
       case 'gift':
       case 'follow':
-      case 'member':
+      case 'roomJoin':
         return { ...event, nickname: sanitize(event.nickname) };
       default:
         return event;

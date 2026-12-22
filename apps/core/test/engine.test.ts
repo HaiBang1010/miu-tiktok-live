@@ -1,5 +1,6 @@
 import type { LiveEvent, StageEvent } from '@miu/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
@@ -23,6 +24,7 @@ function setup() {
     bridgeMode: 'mock',
     sanitize: createSanitizer(['badname']),
     emit: (e) => events.push(e),
+    clock: systemClock,
   });
   const chat = (userId: string, text: string, nickname = userId): LiveEvent => ({
     type: 'chat',
@@ -38,6 +40,14 @@ function setup() {
 }
 
 describe('GameEngine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('emits every live event to the debug feed', () => {
     const { engine, ofType } = setup();
     engine.handle({ type: 'like', userId: 'u1', count: 5, ts: 0 });

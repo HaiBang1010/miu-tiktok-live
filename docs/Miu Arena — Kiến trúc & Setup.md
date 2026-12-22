@@ -209,7 +209,7 @@ type LiveEvent =
       diamonds: number; repeatCount: number; streakEnded: boolean; ts: number }
   | { type: 'like';   userId: string; count: number; ts: number }
   | { type: 'follow'; userId: string; nickname: string; ts: number }
-  | { type: 'member'; userId: string; nickname: string; ts: number }
+  | { type: 'roomJoin'; userId: string; nickname: string; ts: number }
   | { type: 'viewers'; count: number; ts: number }
   | { type: 'connection'; status: 'connected' | 'disconnected' | 'error'; detail?: string };
 ```
