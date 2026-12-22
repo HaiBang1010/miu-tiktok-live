@@ -36,7 +36,8 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
     case 'cat.play':
       return { ...snapshot, catPlay: { ...snapshot.catPlay, [event.catId]: event.state } };
     case 'team.reminder':
-      // Transient overlay line; a reconnecting client does not need it.
+    case 'player.score':
+      // Transient overlay lines; a reconnecting client does not need them.
       return snapshot;
     default:
       return snapshot;

@@ -34,6 +34,7 @@ const game = {
   },
   questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
+  commands: { scoreCooldownSeconds: 30 },
 } as GameConfig;
 
 const questions: MultipleChoiceQuestion[] = [
@@ -926,6 +927,91 @@ describe('GameEngine question bank', () => {
       'Question two, edited?',
       'Question two, edited?',
     ]);
+  });
+});
+
+describe('GameEngine !diem', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** u1–u3 on team 1, u4 on team 2; round 1 (answer B) scored u2 15, u1 13, u4 12, u3 0. */
+  function afterScoredRound() {
+    const ctx = setup();
+    for (const [userId, team] of [['u1', '1'], ['u2', '1'], ['u3', '1'], ['u4', '2']] as const) {
+      ctx.engine.handle(ctx.chat(userId, team));
+    }
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u2', 'B'));
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    ctx.engine.handle(ctx.chat('u4', 'B'));
+    ctx.engine.handle(ctx.chat('u3', 'A'));
+    vi.advanceTimersByTime(20_000);
+    return ctx;
+  }
+
+  it("shows the player's team, session points and rank within the team", () => {
+    const ctx = afterScoredRound();
+    ctx.engine.handle(ctx.chat('u1', '!diem', 'Lan'));
+    ctx.engine.handle(ctx.chat('u3', '!diem', 'Minh'));
+    ctx.engine.handle(ctx.chat('u4', '!diem', 'Hoa'));
+
+    expect(ctx.ofType('player.score')).toEqual([
+      { type: 'player.score', userId: 'u1', nickname: 'Lan', catId: 1, points: 13, rank: 2 },
+      { type: 'player.score', userId: 'u3', nickname: 'Minh', catId: 1, points: 0, rank: 3 },
+      { type: 'player.score', userId: 'u4', nickname: 'Hoa', catId: 2, points: 12, rank: 1 },
+    ]);
+  });
+
+  it('ignores a repeated !diem within the configured cooldown, per player', () => {
+    const ctx = afterScoredRound();
+    const scoreFor = () => ctx.ofType('player.score').map((e) => e.userId);
+    ctx.engine.handle(ctx.chat('u1', '!diem'));
+    vi.advanceTimersByTime(29_999);
+    ctx.engine.handle(ctx.chat('u1', '!diem'));
+    ctx.engine.handle(ctx.chat('u2', '!diem'));
+    expect(scoreFor()).toEqual(['u1', 'u2']);
+
+    vi.advanceTimersByTime(1);
+    ctx.engine.handle(ctx.chat('u1', '!diem'));
+    expect(scoreFor()).toEqual(['u1', 'u2', 'u1']);
+  });
+
+  it('recognises !diem in any case with surrounding spaces, and never as an answer', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', '  !DiEm '));
+    expect(ctx.ofType('player.score')).toHaveLength(1);
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+    // The player can still answer the round.
+    ctx.engine.handle(ctx.chat('u1', 'B'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('round.closed')[0]?.result.correctPlayers.map((p) => p.userId)).toEqual(['u1']);
+  });
+
+  it('gives a viewer without a team nothing: no card and no team reminder', () => {
+    const ctx = setup();
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', '!diem', 'Lan'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('round.closed')).toHaveLength(1);
+    expect(ctx.ofType('player.score')).toHaveLength(0);
+    expect(ctx.ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('shows a sanitized nickname on the card', () => {
+    const ctx = setup();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', '!diem', 'badname'));
+    expect(ctx.ofType('player.score')[0]?.nickname).not.toContain('badname');
   });
 });
 

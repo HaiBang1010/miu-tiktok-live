@@ -24,8 +24,8 @@ import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
 import type { GameStore } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
-import { isFillInGuess, judgeFillIn, parseChoiceAnswer } from './answers.js';
-import { TOP_PLAYERS_LIMIT, rankTeams, topPlayers } from './leaderboard.js';
+import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
+import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
@@ -107,6 +107,8 @@ export class GameEngine {
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = { 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' };
   private readonly reminders = new TeamReminders();
+  /** When each player last got a `!diem` card, for the per-player cooldown. */
+  private readonly lastScoreCardAt = new Map<string, number>();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
@@ -155,7 +157,12 @@ export class GameEngine {
           this.lastCommentAt.set(event.userId, this.deps.clock.now());
           break;
         }
-        // Parse the raw text: masking must never change what counts as an answer.
+        // Parse the raw text: masking must never change what counts as a command or an answer.
+        if (raw.type === 'chat' && isScoreCommand(raw.text)) {
+          this.showScoreCard(event.userId, event.nickname);
+          this.lastCommentAt.set(event.userId, this.deps.clock.now());
+          break;
+        }
         if (raw.type === 'chat' && this.answer(event.userId, event.nickname, raw.text)) break;
         this.lastCommentAt.set(event.userId, this.deps.clock.now());
         break;
@@ -272,6 +279,34 @@ export class GameEngine {
     if (CAT_IDS.every((catId) => answeredByTeam[catId] === before[catId])) return true;
     this.deps.emit({ type: 'round.tick', roundId: round.id, answeredByTeam });
     return true;
+  }
+
+  /**
+   * Shows a team member their session points and rank within their team, at
+   * most once per configured cooldown. A viewer without a team gets nothing:
+   * `!diem` is not an answer, so it queues no team reminder either.
+   */
+  private showScoreCard(userId: string, nickname: string): void {
+    const membership = this.memberships.get(userId);
+    if (!membership) return;
+    const now = this.deps.clock.now();
+    const last = this.lastScoreCardAt.get(userId);
+    if (last !== undefined && now - last < this.deps.game.commands.scoreCooldownSeconds * 1000) return;
+    this.lastScoreCardAt.set(userId, now);
+
+    const pointsOf = (id: string) => this.playerPoints.get(id)?.points ?? 0;
+    const teammatePoints = [...this.memberships]
+      .filter(([id, m]) => id !== userId && m.catId === membership.catId)
+      .map(([id]) => pointsOf(id));
+    const points = pointsOf(userId);
+    this.deps.emit({
+      type: 'player.score',
+      userId,
+      nickname,
+      catId: membership.catId,
+      points,
+      rank: rankInTeam(points, teammatePoints),
+    });
   }
 
   private closeRound(): void {

@@ -78,6 +78,11 @@ export function isNumberAnswer(text: string): boolean {
 
 const CHAT_COMMANDS: readonly string[] = Object.values(vi.commands);
 
+/** A comment is the `!diem` command when it is exactly that word, in any case, with surrounding spaces allowed. */
+export function isScoreCommand(text: string): boolean {
+  return text.trim().toLowerCase() === vi.commands.score;
+}
+
 /**
  * During a fill-in round, a comment is a guess unless it is a team command
  * (`1`–`4`), a chat command, or has nothing left after normalisation (only

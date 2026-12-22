@@ -27,3 +27,13 @@ export function topPlayers(
     .sort((a, b) => b.points - a.points)
     .slice(0, limit);
 }
+
+/**
+ * A player's rank within their team by session points: 1 plus the number of
+ * teammates with more points, so tied players share a rank.
+ */
+export function rankInTeam(points: number, teammatePoints: Iterable<number>): number {
+  let rank = 1;
+  for (const other of teammatePoints) if (other > points) rank += 1;
+  return rank;
+}
