@@ -12,7 +12,8 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { catName } from './cats';
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
-import type { CatTileView, ContentZone, SessionZone } from './presenter';
+import { CatTile } from './CatTile';
+import type { ContentZone, SessionZone } from './presenter';
 import { presenter, useStage } from './store';
 
 const { layout } = stageConfig;
@@ -68,24 +69,6 @@ function Guides() {
           <span>{name}</span>
         </div>
       ))}
-    </div>
-  );
-}
-
-function CatTile({ tile: { cat, members, play } }: { tile: CatTileView }) {
-  return (
-    <div className={`cat-tile cat-play-${play}`} style={{ borderColor: cat.color }}>
-      {/* The clip square; a placeholder circle until the cat clips arrive. */}
-      <div className="cat-clip">
-        <div className="cat-placeholder" style={{ background: cat.color }}>
-          <span>{cat.id}</span>
-        </div>
-      </div>
-      <div className="cat-details">
-        <div className="cat-name">{cat.name}</div>
-        <div className="cat-level">{vi.catLevel(cat.level)}</div>
-        <div className="cat-members">{vi.members(members)}</div>
-      </div>
     </div>
   );
 }

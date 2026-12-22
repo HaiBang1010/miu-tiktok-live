@@ -1,5 +1,7 @@
 import {
   applyStageEvent,
+  catClipPath,
+  clipUrl,
   type AudioConfig,
   type BridgeView,
   type CatPlayState,
@@ -83,6 +85,8 @@ export interface CatTileView {
   cat: CatView;
   members: number;
   play: CatPlayState;
+  /** URL of the clip the tile plays: the cat's outfit and play state, from the cat manifest. */
+  clip: string;
 }
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
@@ -266,11 +270,21 @@ function secondsLeft(endsAt: number, now: number): number {
 }
 
 function catTiles(snapshot: GameSnapshot): CatTileView[] {
-  return snapshot.cats.map((cat) => ({
-    cat,
-    members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
-    play: snapshot.catPlay[cat.id],
-  }));
+  return snapshot.cats.map((cat) => {
+    const play = snapshot.catPlay[cat.id];
+    return {
+      cat,
+      members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
+      play,
+      clip: clipFor(cat, play),
+    };
+  });
+}
+
+/** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */
+function clipFor(cat: CatView, play: CatPlayState): string {
+  const state = cat.states.includes(play) ? play : 'idle';
+  return clipUrl(catClipPath(cat.id, cat.outfitId, state));
 }
 
 function toView({ id, kind, text }: Notice): ToastView {

@@ -42,7 +42,13 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
         cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, level: event.level } : cat)),
       };
     case 'cat.play':
-      return { ...snapshot, catPlay: { ...snapshot.catPlay, [event.catId]: event.state } };
+      return {
+        ...snapshot,
+        cats: snapshot.cats.map((cat) =>
+          cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat,
+        ),
+        catPlay: { ...snapshot.catPlay, [event.catId]: event.state },
+      };
     case 'admin.warning':
       return {
         ...snapshot,
