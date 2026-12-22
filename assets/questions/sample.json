@@ -81,23 +81,39 @@
       "answer": "C"
     },
     {
-      "id": "sample-011",
-      "topic": "animals",
-      "kind": "fillIn",
-      "prompt": "Con vật nào kêu \"meo meo\"?",
-      "answer": "mèo",
-      "aliases": ["con mèo", "miu"]
-    },
-    {
-      "id": "sample-012",
+      "id": "sample-fill-001",
       "topic": "vietnam",
       "kind": "fillIn",
-      "prompt": "Thành phố nào được mệnh danh là \"thành phố ngàn hoa\"?",
+      "prompt": "Thành phố nào được gọi là \"thành phố ngàn hoa\"?",
       "answer": "Đà Lạt",
       "aliases": ["Da Lat", "Dalat"]
     },
     {
-      "id": "sample-013",
+      "id": "sample-fill-002",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Con vật nào có cái vòi dài nhất?",
+      "answer": "Con voi",
+      "aliases": ["Voi"]
+    },
+    {
+      "id": "sample-fill-003",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Mặt Trời mọc ở hướng nào?",
+      "answer": "Hướng đông",
+      "aliases": ["Đông"]
+    },
+    {
+      "id": "sample-fill-004",
+      "topic": "riddles",
+      "kind": "fillIn",
+      "prompt": "Con gì càng to càng nhỏ?",
+      "answer": "Con cua",
+      "aliases": ["Cua"]
+    },
+    {
+      "id": "sample-fill-005",
       "topic": "general",
       "kind": "fillIn",
       "prompt": "Hành tinh nào được gọi là \"hành tinh đỏ\"?",
@@ -105,28 +121,12 @@
       "aliases": ["Hỏa tinh", "Mars"]
     },
     {
-      "id": "sample-014",
-      "topic": "riddles",
-      "kind": "fillIn",
-      "prompt": "Con gì càng to càng nhỏ?",
-      "answer": "con cua",
-      "aliases": ["cua"]
-    },
-    {
-      "id": "sample-015",
+      "id": "sample-fill-006",
       "topic": "animals",
       "kind": "fillIn",
       "prompt": "Loài chim nào bắt chước tiếng người giỏi nhất?",
-      "answer": "vẹt",
-      "aliases": ["con vẹt"]
-    },
-    {
-      "id": "sample-016",
-      "topic": "vietnam",
-      "kind": "fillIn",
-      "prompt": "Món nước nổi tiếng của Hà Nội ăn với bánh phở là món gì?",
-      "answer": "phở",
-      "aliases": ["pho", "phở bò"]
+      "answer": "Con vẹt",
+      "aliases": ["Vẹt"]
     }
   ]
 }

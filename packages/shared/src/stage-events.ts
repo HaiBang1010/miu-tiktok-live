@@ -46,7 +46,7 @@ export interface PlayerResultView {
 }
 
 export interface RoundResultView {
-  /** For a multiple-choice question, the correct letter. */
+  /** The correct letter of a multiple-choice question, or the answer of a fill-in question. */
   answer: string;
   /** Players who answered correctly, in the order core received their answers. */
   correctPlayers: PlayerResultView[];
@@ -58,6 +58,8 @@ export interface RoundView {
   prompt: string;
   /** Choices A–D in order; null for a fill-in question. */
   choices: string[] | null;
+  /** Guesses each team member gets on a fill-in question; null for multiple choice. */
+  guessLimit: number | null;
   /** Epoch ms when the answer window closes. */
   endsAt: number;
   /** Team members who have answered so far, per team. */
@@ -108,6 +110,11 @@ export type StageEvent =
   | { type: 'round.closed'; roundId: string; result: RoundResultView }
   /** Something the host should act on; rendered by admin, ignored by stage. */
   | { type: 'admin.warning'; warning: AdminWarning }
+  /**
+   * One grouped line per round asking viewers without a team to comment 1–4.
+   * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.
+   */
+  | { type: 'team.reminder'; nicknames: string[]; others: number }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

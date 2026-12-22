@@ -7,7 +7,12 @@ import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
-import { createQuestionBank, type MultipleChoiceQuestion } from '../src/questions/index.js';
+import {
+  createQuestionBank,
+  type FillInQuestion,
+  type MultipleChoiceQuestion,
+  type Question,
+} from '../src/questions/index.js';
 import { openStore, type Store } from '../src/store/index.js';
 
 const cats: CatConfig[] = [
@@ -50,13 +55,14 @@ const questions: MultipleChoiceQuestion[] = [
 ];
 
 /**
- * An engine on a real SQLite store. Pass `store` to share one database between
- * engines (a later session, or core after a restart). The random source picks
- * the first eligible question, so rounds follow the bank's id order.
+ * An engine on a real SQLite store holding `roundQuestions`. Pass `store` to
+ * share one database between engines (a later session, or core after a
+ * restart). The random source picks the first eligible question, so rounds
+ * follow the bank's id order.
  */
-function setup(options: { store?: Store } = {}) {
+function setup(roundQuestions: readonly Question[] = questions, options: { store?: Store } = {}) {
   const store = options.store ?? openStore(':memory:');
-  if (!options.store) store.syncQuestions(questions);
+  if (!options.store) store.syncQuestions(roundQuestions);
   const events: StageEvent[] = [];
   const engine = new GameEngine({
     game,
@@ -305,12 +311,90 @@ describe('GameEngine session', () => {
     expect(engine.snapshot().session.state).toBe('intermission');
   });
 
-  it('ignores answers from viewers without a team', () => {
+  it('ignores answers from viewers without a team and never assigns them a team', () => {
     const ctx = openFirstRound();
     ctx.engine.handle(ctx.chat('u1', 'B'));
     expect(ctx.ofType('round.tick')).toHaveLength(0);
     vi.advanceTimersByTime(20_000);
     expect(correctIds(ctx)).toEqual([]);
+    expect(ctx.ofType('team.joined')).toHaveLength(0);
+    expect(ctx.engine.snapshot().teams.every((t) => t.members === 0)).toBe(true);
+  });
+
+  it('groups reminders for viewers without a team into one line per round', () => {
+    const ctx = openFirstRound();
+    for (let i = 1; i <= 80; i++) ctx.engine.handle(ctx.chat(`u${i}`, 'B', `Viewer ${i}`));
+    expect(ctx.ofType('team.reminder')).toHaveLength(0);
+
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Viewer 1', 'Viewer 2', 'Viewer 3'], others: 77 },
+    ]);
+  });
+
+  it('reminds each player at most once per session', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'C', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'D', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', 'D', 'Minh'));
+    vi.advanceTimersByTime(24_000);
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'A', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Lan'], others: 0 },
+      { type: 'team.reminder', nicknames: ['Minh'], others: 0 },
+    ]);
+  });
+
+  it('lets a reminded player join a team and answer normally', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    vi.advanceTimersByTime(24_000);
+    expect(ctx.ofType('team.reminder')).toHaveLength(1);
+
+    ctx.engine.handle(ctx.chat('u1', '2', 'Lan'));
+    ctx.engine.command({ type: 'nextRound' });
+    ctx.engine.handle(ctx.chat('u1', 'D', 'Lan'));
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('round.closed')[1]?.result.correctPlayers).toEqual([
+      { userId: 'u1', nickname: 'Lan', catId: 2, points: 10 },
+    ]);
+    expect(ctx.ofType('team.reminder')).toHaveLength(1);
+  });
+
+  it('drops a player from the reminder once they join before the answer window closes', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('only reminds for answers inside the answer window', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', 'B'));
+    engine.command({ type: 'startSession' });
+    engine.handle(chat('u1', 'B'));
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u2', 'hello'));
+    vi.advanceTimersByTime(20_000);
+    engine.handle(chat('u3', 'B'));
+    vi.advanceTimersByTime(4_000);
+    expect(ofType('team.reminder')).toHaveLength(0);
+  });
+
+  it('shows sanitized nicknames in the reminder', () => {
+    const ctx = openFirstRound();
+    ctx.engine.handle(ctx.chat('u1', 'B', 'badname'));
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('team.reminder')[0]?.nicknames).toEqual(['*******']);
   });
 
   it('lets a viewer who joins while the round is open answer it', () => {
@@ -373,6 +457,182 @@ describe('GameEngine session', () => {
   });
 });
 
+describe('GameEngine fill-in rounds', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** "conmeo" after normalisation: 6 characters, so one typo is allowed. */
+  const longAnswer: FillInQuestion = {
+    id: 'f1',
+    topic: 'animals',
+    kind: 'fillIn',
+    prompt: 'Fill in one?',
+    answer: 'Con mèo',
+    aliases: ['Miu'],
+  };
+  /** "sutu" after normalisation: 4 characters, so no typo is allowed. */
+  const shortAnswer: FillInQuestion = {
+    id: 'f2',
+    topic: 'animals',
+    kind: 'fillIn',
+    prompt: 'Fill in two?',
+    answer: 'Sư tử',
+    aliases: [],
+  };
+
+  function openFillInRound(question: FillInQuestion = longAnswer) {
+    const ctx = setup([question]);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    return ctx;
+  }
+
+  function closeRound(ctx: ReturnType<typeof setup>) {
+    vi.advanceTimersByTime(20_000);
+    const closed = ctx.ofType('round.closed').at(-1);
+    if (!closed) throw new Error('round did not close');
+    return closed.result;
+  }
+
+  it('opens without choices and tells the stage how many guesses players get', () => {
+    const { engine, ofType } = openFillInRound();
+    const opened = ofType('round.opened')[0]?.round;
+    expect(opened).toMatchObject({ prompt: 'Fill in one?', choices: null, guessLimit: 3 });
+    expect(engine.snapshot().round).toEqual(opened);
+  });
+
+  it('gives multiple-choice rounds no guess limit', () => {
+    const ctx = setup();
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    expect(ctx.ofType('round.opened')[0]?.round.guessLimit).toBeNull();
+  });
+
+  it('counts a correct third guess, with the answer shown at reveal', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'con chó', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'con gà', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'CON MÈO 😺', 'Lan'));
+
+    expect(closeRound(ctx)).toEqual({
+      answer: 'Con mèo',
+      correctPlayers: [{ userId: 'u1', nickname: 'Lan', catId: 1, points: 10 }],
+    });
+  });
+
+  it('ignores a fourth guess', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'gà'));
+    ctx.engine.handle(ctx.chat('u1', 'vịt'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+
+    expect(closeRound(ctx).correctPlayers).toEqual([]);
+  });
+
+  it('counts each player once and ignores comments after a correct guess', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    ctx.engine.handle(ctx.chat('u2', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'miu'));
+    ctx.engine.handle(ctx.chat('u1', 'con meo'));
+    ctx.engine.handle(ctx.chat('u2', 'con mèo'));
+
+    expect(ctx.engine.snapshot().round?.answeredByTeam).toEqual({ 1: 1, 2: 1, 3: 0, 4: 0 });
+    // Ordered by the correct guess, not the first guess.
+    expect(closeRound(ctx).correctPlayers.map((p) => p.userId)).toEqual(['u1', 'u2']);
+  });
+
+  it('accepts one typo on a long answer', () => {
+    const ctx = openFillInRound(longAnswer);
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'con meoo'));
+    expect(closeRound(ctx).correctPlayers.map((p) => p.userId)).toEqual(['u1']);
+  });
+
+  it('rejects one typo on a short answer', () => {
+    const ctx = openFillInRound(shortAnswer);
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'su tuu'));
+    expect(closeRound(ctx)).toEqual({ answer: 'Sư tử', correctPlayers: [] });
+  });
+
+  it('never uses up a guess on team commands or chat commands', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', '3'));
+    ctx.engine.handle(ctx.chat('u1', '!diem'));
+    ctx.engine.handle(ctx.chat('u1', '!thucdon'));
+    ctx.engine.handle(ctx.chat('u1', ' !DIEM '));
+    ctx.engine.handle(ctx.chat('u1', '😂😂'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', 'gà'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+    expect(closeRound(ctx).correctPlayers).toEqual([
+      { userId: 'u1', nickname: 'u1', catId: 3, points: 10 },
+    ]);
+  });
+
+  it('credits the team the player belonged to when guessing right', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', '1'));
+    ctx.engine.handle(ctx.chat('u1', 'chó'));
+    ctx.engine.handle(ctx.chat('u1', '2'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo'));
+    ctx.engine.handle(ctx.chat('u1', '3'));
+
+    expect(ctx.engine.snapshot().round?.answeredByTeam).toEqual({ 1: 0, 2: 1, 3: 0, 4: 0 });
+    expect(closeRound(ctx).correctPlayers[0]?.catId).toBe(2);
+  });
+
+  it('reminds a viewer without a team who guesses, and gives them nothing', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u1', 'con mèo', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '!diem', 'Minh'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+
+    expect(closeRound(ctx).correctPlayers).toEqual([]);
+    expect(ctx.ofType('team.reminder')).toEqual([
+      { type: 'team.reminder', nicknames: ['Lan'], others: 0 },
+    ]);
+  });
+
+  it('ignores guesses outside the answer window', () => {
+    const ctx = openFillInRound();
+    ctx.engine.handle(ctx.chat('u2', '2'));
+    vi.advanceTimersByTime(20_000);
+    ctx.engine.handle(ctx.chat('u2', 'con mèo'));
+    expect(ctx.ofType('round.tick')).toHaveLength(0);
+    expect(ctx.ofType('round.closed')[0]?.result.correctPlayers).toEqual([]);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot', () => {
+    const { engine, events, chat } = setup([longAnswer]);
+    const initial = engine.snapshot();
+    const client = () => events.reduce(applyStageEvent, initial);
+
+    engine.handle(chat('u1', '1'));
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'chó'));
+    engine.handle(chat('u1', 'con mèo'));
+    expect(client()).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(20_000);
+    expect(client()).toEqual(engine.snapshot());
+  });
+});
+
 describe('GameEngine question bank', () => {
   const DAY = 24 * 60 * 60 * 1000;
 
@@ -400,7 +660,7 @@ describe('GameEngine question bank', () => {
     expect(playSession(first, 1)).toEqual(['Question one?']);
 
     vi.advanceTimersByTime(6 * DAY);
-    const later = setup({ store: first.store });
+    const later = setup(questions, { store: first.store });
     expect(playSession(later, 1)).toEqual(['Question two?']);
   });
 
@@ -409,7 +669,7 @@ describe('GameEngine question bank', () => {
     playSession(first, 2);
 
     vi.advanceTimersByTime(7 * DAY);
-    const later = setup({ store: first.store });
+    const later = setup(questions, { store: first.store });
     expect(playSession(later, 1)).toEqual(['Question one?']);
     expect(later.ofType('admin.warning')).toEqual([]);
   });
@@ -435,7 +695,7 @@ describe('GameEngine question bank', () => {
       { ...questions[0]!, id: 'a2', prompt: 'Animals two?' },
       { ...questions[1]!, id: 'g1', prompt: 'General one?' },
     ]);
-    const ctx = setup({ store });
+    const ctx = setup(questions, { store });
     expect(playSession(ctx, 3)).toEqual(['Animals one?', 'General one?', 'Animals two?']);
   });
 
@@ -456,12 +716,12 @@ describe('SQLite store on disk', () => {
     const dir = mkdtempSync(join(tmpdir(), 'miu-store-'));
     try {
       const path = join(dir, 'nested', 'miu.db');
-      const before = setup({ store: syncedStore(path) });
+      const before = setup(questions, { store: syncedStore(path) });
       before.engine.command({ type: 'startSession' });
       before.engine.command({ type: 'nextRound' });
       before.store.close();
 
-      const after = setup({ store: syncedStore(path) });
+      const after = setup(questions, { store: syncedStore(path) });
       after.engine.command({ type: 'startSession' });
       after.engine.command({ type: 'nextRound' });
       expect(after.ofType('round.opened')[0]?.round.prompt).toBe('Question two?');

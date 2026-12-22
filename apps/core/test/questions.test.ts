@@ -17,20 +17,8 @@ describe('question files', () => {
     const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
     expect(questions.length).toBeGreaterThanOrEqual(15);
     expect(new Set(questions.map((q) => q.topic)).size).toBeGreaterThanOrEqual(3);
-    expect(questions.some((q) => q.kind === 'multipleChoice')).toBe(true);
-    expect(questions.some((q) => q.kind === 'fillIn')).toBe(true);
-  });
-
-  it('accepts a fill-in question with aliases', () => {
-    const fillIn = {
-      id: 'f1',
-      topic: 'animals',
-      kind: 'fillIn',
-      prompt: 'Prompt?',
-      answer: 'meo',
-      aliases: ['miu'],
-    };
-    expect(parseQuestionFile({ questions: [fillIn] }, 'x.json')).toEqual([fillIn]);
+    expect(questions.filter((q) => q.kind === 'multipleChoice').length).toBeGreaterThanOrEqual(5);
+    expect(questions.filter((q) => q.kind === 'fillIn').length).toBeGreaterThanOrEqual(3);
   });
 
   it('accepts a well-formed multiple-choice question', () => {
@@ -50,3 +38,35 @@ describe('question files', () => {
     expect(() => parseQuestionFile({ questions: [] }, 'empty.json')).toThrow(/empty\.json/);
   });
 });
+
+describe('fill-in question files', () => {
+  const fillIn = {
+    id: 'f1',
+    topic: 'vietnam',
+    kind: 'fillIn',
+    prompt: 'Capital?',
+    answer: 'Hà Nội',
+    aliases: ['HN'],
+  };
+
+  it('accepts a fill-in question with an answer and aliases', () => {
+    expect(parseQuestionFile({ questions: [fillIn] }, 'x.json')).toEqual([fillIn]);
+  });
+
+  it('defaults aliases to none', () => {
+    const { aliases: _aliases, ...withoutAliases } = fillIn;
+    expect(parseQuestionFile({ questions: [withoutAliases] }, 'x.json')).toEqual([
+      { ...withoutAliases, aliases: [] },
+    ]);
+  });
+
+  it.each([
+    ['a number answer', { ...fillIn, answer: '1945' }],
+    ['a number answer with spaces', { ...fillIn, answer: ' 3 ' }],
+    ['a number alias', { ...fillIn, aliases: ['HN', '2'] }],
+    ['an answer with nothing left after normalisation', { ...fillIn, answer: '😂!' }],
+  ])('rejects %s, naming the file', (_name, question) => {
+    expect(() => parseQuestionFile({ questions: [question] }, 'bad.json')).toThrow(/bad\.json/);
+  });
+});
+

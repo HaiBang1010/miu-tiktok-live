@@ -5,6 +5,11 @@
 export const vi = {
   aiLabel: 'Mèo do AI tạo',
   joinHint: 'Comment 1, 2, 3 hoặc 4 để vào đội',
+  /** Chat commands viewers type; matched without regard to case or surrounding spaces. */
+  commands: {
+    score: '!diem',
+    menu: '!thucdon',
+  },
   members: (n: number) => `${n} thành viên`,
   viewers: (n: number) => `${n} người xem`,
   session: {
@@ -13,6 +18,8 @@ export const vi = {
   round: {
     title: (n: number) => `Câu ${n}`,
     answerHint: 'Comment A, B, C hoặc D để trả lời',
+    fillInHint: (guesses: number) =>
+      `Comment đáp án để trả lời · mỗi người đoán tối đa ${guesses} lần`,
     answered: (n: number) => `${n} đã trả lời`,
     correctAnswer: (letter: string) => `Đáp án đúng: ${letter}`,
     correctPlayers: (names: string[], others: number) =>
@@ -25,6 +32,11 @@ export const vi = {
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
   },
+  /** Grouped reminder for viewers who answered without joining a team. */
+  teamReminder: (names: string[], others: number) =>
+    others > 0
+      ? `${names.join(', ')} và ${others} bạn khác: comment 1–4 để vào đội nhé`
+      : `${names.join(', ')}: comment 1–4 để vào đội nhé`,
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
