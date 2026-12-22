@@ -131,7 +131,7 @@ Toàn bộ dùng TypeScript trong một monorepo pnpm, chạy bằng một lện
 | Game engine (`miu-core`) | Fastify + `ws` (WebSocket), `xstate` cho state machine, `zod` để kiểm dữ liệu | Logic rõ ràng, dễ test |
 | Lưu trữ | SQLite qua `better-sqlite3` + `drizzle-orm` | Một file `.db`, không cần cài server |
 | Overlay (`miu-stage`) | Vite + React + PixiJS (WebGL) để phát video mèo, `zustand` cho state | Mượt 60 fps, nền trong suốt |
-| Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, giả lập quà, xem log |
+| Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, giả lập người xem (vào đội, trả lời), comment và quà, xem log |
 | Clip mèo | WebM VP9 có kênh alpha (nền trong suốt), `ffmpeg` để chuyển đổi | Ghép 4 mèo lên một sân khấu |
 | Kiểm thử | Vitest | Test luật chấm điểm, EXP |
 | Phát live | TikTok LIVE Studio (macOS) hoặc OBS + stream key | Nhận overlay qua Browser Source |
@@ -188,12 +188,13 @@ Core là nguồn sự thật duy nhất: mọi sự kiện TikTok được chu�
 
 | Bảng | Cột chính | Ghi chú |
 | --- | --- | --- |
-| `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được) |
+| `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `xp_week_key`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được). `xp_week_key` là ngày thứ Hai của tuần mà `xp_week` thuộc về |
 | `cats` | `id` (1–4), `name`, `level`, `xp`, `outfit_id`, `outfit_by_user`, `full`, `fun`, `clean` | Trạng thái lâu dài của 4 mèo, kể cả 3 thanh nhu cầu |
-| `sessions` | `id`, `started_at`, `ended_at`, `winner_cat_id` | Mỗi lần live = 1 phiên |
+| `sessions` | `id`, `started_at`, `ended_at` | Mỗi lần live = 1 phiên; `ended_at` trống nghĩa là phiên chưa End (core hỏi Tiếp tục hay End khi khởi động lại) |
+| `session_winners` | `session_id`, `cat_id` | Đội thắng phiên; nhiều dòng khi hòa |
 | `memberships` | `session_id`, `user_id`, `cat_id`, `switches`, `joined_at` | Đội của người chơi trong phiên |
-| `questions` | `id`, `topic`, `prompt`, `choices` (JSON), `answer`, `aliases` (JSON), `difficulty`, `approved`, `times_used` | Chỉ lấy câu `approved = 1` |
-| `rounds` | `id`, `session_id`, `question_id`, `opened_at`, `closed_at`, `winner_cat_id` |  |
+| `questions` | `id`, `topic`, `kind`, `prompt`, `choices` (JSON), `answer`, `aliases` (JSON), `difficulty`, `approved`, `times_used`, `last_used_at` | Chỉ lấy câu `approved = 1`; `last_used_at` dùng cho luật không lặp câu trong 7 ngày |
+| `rounds` | `id`, `session_id`, `number`, `question_id`, `opened_at`, `closed_at`, `winner_cat_id`, `team_scores` (JSON), `discarded` | `discarded` = vòng bị bỏ vì bấm End giữa vòng hoặc mất do crash sau checkpoint cuối |
 | `answers` | `round_id`, `user_id`, `cat_id`, `text`, `correct`, `points`, `latency_ms` | Dùng để xem lại và cân chỉnh luật |
 | `gifts` | `id`, `session_id`, `user_id`, `gift_name`, `gift_id`, `repeat_count`, `diamonds`, `cat_id`, `item_id`, `created_at` | Ghi cả quà không có vật phẩm; dùng để tính "Sen chính" và "Đại gia của mèo" |
 | `home_items` | `cat_id`, `item_id`, `by_user_id`, `created_at` | Đồ trang trí nhà của đội, lưu lâu dài |
@@ -211,7 +212,8 @@ type LiveEvent =
   | { type: 'follow'; userId: string; nickname: string; ts: number }
   | { type: 'roomJoin'; userId: string; nickname: string; ts: number }
   | { type: 'viewers'; count: number; ts: number }
-  | { type: 'connection'; status: 'connected' | 'disconnected' | 'error'; detail?: string };
+  | { type: 'connection'; status: 'connected' | 'disconnected' | 'error'; detail?: string }
+  | { type: 'streamEnd'; ts: number };   // live đã dừng: chỉ cảnh báo, không kết thúc phiên
 ```
 
 **Sự kiện ra (core → stage/admin qua WebSocket):**
@@ -219,10 +221,16 @@ type LiveEvent =
 | Sự kiện | Dữ liệu | Overlay làm gì |
 | --- | --- | --- |
 | `state.snapshot` | Toàn bộ trạng thái | Vẽ lại từ đầu (khi overlay vừa mở hoặc kết nối lại) |
-| `team.joined` | `userId`, `nickname`, `catId` | Hiện avatar bay vào đội |
-| `round.opened` | `roundId`, `prompt`, `choices`, `endsAt` | Hiện câu hỏi + đồng hồ |
+| `session.state` | `state`, `roundNumber`, `autoAdvance`, `paused` | Biết phiên đang ở bước nào |
+| `team.joined` | `userId`, `nickname`, `catId`, `switched` | Hiện avatar bay vào đội |
+| `round.opened` | `roundId`, `number`, `prompt`, `choices` (trống với câu tự điền), `guessLimit`, `endsAt` | Hiện câu hỏi + đồng hồ; phát lại với `endsAt` mới sau khi resume |
 | `round.tick` | `answeredByTeam` | Thanh tiến độ mỗi đội |
-| `round.closed` | `answer`, `teamScores`, `winnerCatId`, `topPlayers` | Hiện đáp án, bảng điểm vòng |
+| `round.closed` | `answer`, `teamScores`, `comebackCatIds`, `winnerCatId`, `topPlayers` | Hiện đáp án, bảng điểm vòng |
+| `team.reminder` | `nicknames`, `others` | Dòng nhắc gộp cho người chưa có đội (tối đa 1 dòng mỗi vòng) |
+| `player.score` | `nickname`, `catId`, `points`, `rank` | Thẻ `!diem` |
+| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds` | Màn tổng kết khi bấm End |
+| `admin.warning` | `kind`, `text` | Chỉ admin: live đã dừng, hết câu hỏi chưa dùng trong 7 ngày |
+| `session.unfinished` | `sessionId`, `startedAt`, `rounds` | Chỉ admin: hỏi Tiếp tục hay End phiên chưa End |
 | `cat.play` | `catId`, `state` (idle, happy, dance, sad, levelup), `outfitId` | Phát clip tương ứng |
 | `cat.action` | `catId`, `action` (eat, play, groom), `itemId`, `byNickname` | Phát clip chăm + ảnh đạo cụ + dòng chữ người tặng |
 | `cat.needs` | `catId`, `full`, `fun`, `clean`, `happy` | Cập nhật 3 thanh nhu cầu, hào quang |
@@ -372,9 +380,10 @@ DB_PATH=./data/miu.db
 **Bước 4 — Chạy thử không cần live:**
 
 1. `pnpm dev` → core, stage, admin cùng chạy.
-2. Mở `localhost:5174` (admin), bấm "Giả lập 20 người xem", "Gửi comment", "Gửi quà".
-3. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng.
-4. Khi ổn, đổi `BRIDGE_MODE=tiktok` và đặt `TIKTOK_USERNAME` là một kênh đang live bất kỳ để thử với dữ liệu thật (chỉ đọc).
+2. Mở `localhost:5174` (admin), bấm "+20 viewers" (người xem giả vào đội ngẫu nhiên), thử "Comment" và "Gift".
+3. Chạy thử một phiên: bấm Start, rồi Next round; tick "Answer every round" để người xem giả tự trả lời mỗi vòng (khoảng 60% đúng), hoặc bấm "Viewers answer" từng vòng. Các vòng tự chuyển tiếp; bấm End để tính và lưu EXP.
+4. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng.
+5. Khi ổn, đổi `BRIDGE_MODE=tiktok` và đặt `TIKTOK_USERNAME` là một kênh đang live bất kỳ để thử với dữ liệu thật (chỉ đọc).
 
 **Bước 5 — Cấu hình TikTok LIVE Studio:**
 

@@ -4,7 +4,7 @@ A TikTok LIVE quiz game that runs on a single Mac. Four AI-generated cats repres
 
 Everything runs locally: no server, no AI calls during the stream, read-only access to the live.
 
-> Status: week 1 (foundation) done — core + WebSocket, mock bridge, admin simulator, placeholder overlay. Next: week 2 game loop (xstate, quiz, scoring, SQLite).
+> Status: week 2 (game loop) done — xstate session machine, multiple-choice and fill-in rounds, fair scoring, cat and player EXP in SQLite, checkpoints and crash recovery; a full 10-round session runs with the mock bridge. Next: week 3 overlay and cat clips.
 > Full design (Vietnamese): [docs/Miu Arena — Kiến trúc & Setup.md](docs/Miu%20Arena%20—%20Kiến%20trúc%20&%20Setup.md)
 
 ## How it works
@@ -20,7 +20,7 @@ TikTok LIVE ──▶ miu-bridge ──▶ miu-core ──WS──▶ miu-stage 
 | `miu-bridge` | `apps/core/src/bridge` | Reads chat, gifts, likes and follows; normalizes them to `LiveEvent`. Real (`tiktok`) and `mock` adapters. |
 | `miu-core` | `apps/core` | Game engine: session state machine, teams, scoring, gifts, EXP. Single source of truth, stores data in SQLite. |
 | `miu-stage` | `apps/stage` | 1080×1920 overlay rendered with PixiJS. Only draws what core sends. |
-| `miu-admin` | `apps/admin` | Start/pause/end the session, simulate viewers and gifts, watch logs. |
+| `miu-admin` | `apps/admin` | Start/pause/end the session, simulate viewers joining and answering, comments and gifts, watch logs. |
 | `miu-studio` | `tools/studio` | ffmpeg scripts, clip validation, placeholder clips, question import. |
 
 ## Requirements
@@ -53,7 +53,7 @@ pnpm dev
 
 Add `?debug=1` to an overlay URL to show the live event feed at the bottom.
 
-Start with `BRIDGE_MODE=mock` and drive the game from the admin panel. From week 4, switch to `BRIDGE_MODE=tiktok` with `TIKTOK_USERNAME` set to any channel that is live to test with real, read-only data.
+Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simulated viewers, press Start and Next round, and tick "Answer every round" so they answer each question (about 60% right). Rounds advance on their own; End saves cat and player EXP. From week 4, switch to `BRIDGE_MODE=tiktok` with `TIKTOK_USERNAME` set to any channel that is live to test with real, read-only data.
 
 ## Environment
 
