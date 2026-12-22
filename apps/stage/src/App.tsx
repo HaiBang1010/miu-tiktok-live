@@ -1,7 +1,9 @@
 import {
   CHOICE_LETTERS,
   ROUND_STATES,
+  type CatPlayState,
   type CatView,
+  type LeaderboardView,
   type LiveEvent,
   type RoundView,
   type TeamView,
@@ -26,9 +28,17 @@ function useStageScale(): number {
   return scale;
 }
 
-function CatTile({ cat, team }: { cat: CatView; team: TeamView | undefined }) {
+function CatTile({
+  cat,
+  team,
+  play,
+}: {
+  cat: CatView;
+  team: TeamView | undefined;
+  play: CatPlayState;
+}) {
   return (
-    <div className="cat-tile" style={{ borderColor: cat.color }}>
+    <div className={`cat-tile cat-play-${play}`} style={{ borderColor: cat.color }}>
       {/* Placeholder until the cat clips exist (week 3). */}
       <div className="cat-placeholder" style={{ background: cat.color }}>
         <span>{cat.id}</span>
@@ -78,11 +88,27 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
       )}
       <div className="round-answered">
         {cats.map((cat) => (
-          <span key={cat.id} style={{ background: cat.color }}>
-            {vi.round.answered(round.answeredByTeam[cat.id])}
+          <span
+            key={cat.id}
+            className={result?.winnerCatId === cat.id ? 'round-winner' : ''}
+            style={{ background: cat.color }}
+          >
+            {result
+              ? vi.round.teamScore(result.teamScores[cat.id])
+              : vi.round.answered(round.answeredByTeam[cat.id])}
+            {result?.comebackCatIds.includes(cat.id) && (
+              <small className="round-comeback">{vi.round.comeback}</small>
+            )}
           </span>
         ))}
       </div>
+      {result && (
+        <div className="round-result-winner">
+          {result.winnerCatId === null
+            ? vi.round.noWinner
+            : vi.round.winner(cats.find((c) => c.id === result.winnerCatId)?.name ?? '')}
+        </div>
+      )}
       <div className="round-footer">
         {!result
           ? round.guessLimit === null
@@ -95,6 +121,43 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
                 Math.max(0, names.length - MAX_CORRECT_NAMES),
               )}`}
       </div>
+    </section>
+  );
+}
+
+/** Team session scores and the session's top players, shown during intermission. */
+function LeaderboardPanel({ leaderboard, cats }: { leaderboard: LeaderboardView; cats: CatView[] }) {
+  return (
+    <section className="leaderboard">
+      <div className="leaderboard-title">{vi.leaderboard.title}</div>
+      <ol className="leaderboard-teams">
+        {leaderboard.teams.map((team) => {
+          const cat = cats.find((c) => c.id === team.catId);
+          return (
+            <li key={team.catId} style={{ borderColor: cat?.color }}>
+              <span>{cat?.name}</span>
+              <b>{vi.leaderboard.teamScore(team.sessionScore)}</b>
+            </li>
+          );
+        })}
+      </ol>
+      {leaderboard.players.length > 0 && (
+        <>
+          <div className="leaderboard-subtitle">{vi.leaderboard.playersTitle}</div>
+          <ol className="leaderboard-players">
+            {leaderboard.players.map((player) => (
+              <li key={player.userId}>
+                <span
+                  className="leaderboard-dot"
+                  style={{ background: cats.find((c) => c.id === player.catId)?.color }}
+                />
+                <span>{player.nickname}</span>
+                <b>{vi.leaderboard.playerPoints(player.points)}</b>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </section>
   );
 }
@@ -142,12 +205,17 @@ export function App() {
               key={cat.id}
               cat={cat}
               team={snapshot.teams.find((t) => t.catId === cat.id)}
+              play={snapshot.catPlay[cat.id]}
             />
           ))}
         </section>
       )}
 
       {snapshot && round && <RoundPanel key={round.roundId} round={round} cats={snapshot.cats} />}
+
+      {snapshot?.session.state === 'intermission' && (
+        <LeaderboardPanel leaderboard={snapshot.leaderboard} cats={snapshot.cats} />
+      )}
 
       <section className="toasts">
         {toasts.map((t) => (

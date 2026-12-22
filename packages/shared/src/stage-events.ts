@@ -50,6 +50,32 @@ export interface RoundResultView {
   answer: string;
   /** Players who answered correctly, in the order core received their answers. */
   correctPlayers: PlayerResultView[];
+  /** Round score per team (points ÷ √active team members, with the comeback multiplier). */
+  teamScores: Record<CatId, number>;
+  /** Teams that got the comeback multiplier this round. */
+  comebackCatIds: CatId[];
+  /** Team with the highest round score; null when nobody answered correctly. */
+  winnerCatId: CatId | null;
+  /** The round's best players by points (at most 5). */
+  topPlayers: PlayerResultView[];
+}
+
+/** Which clip a cat plays. More states (happy, levelup) arrive with later milestones. */
+export type CatPlayState = 'idle' | 'dance' | 'sad';
+
+export interface TeamStandingView {
+  catId: CatId;
+  /** Sum of the team's round scores in this session. */
+  sessionScore: number;
+  roundsWon: number;
+}
+
+/** Team session scores and the session's top players, shown during intermission. */
+export interface LeaderboardView {
+  /** All four teams, best first: session score, then rounds won, then cat id. */
+  teams: TeamStandingView[];
+  /** At most 5 players by session points; `catId` is the team they last scored for. */
+  players: PlayerResultView[];
 }
 
 export interface RoundView {
@@ -77,6 +103,10 @@ export interface GameSnapshot {
   session: SessionView;
   /** The current round from the moment it opens until intermission; null otherwise. */
   round: RoundView | null;
+  /** The leaderboard as last published (at intermission); all zero before the first round. */
+  leaderboard: LeaderboardView;
+  /** The clip each cat is playing. */
+  catPlay: Record<CatId, CatPlayState>;
 }
 
 export type ToastKind = 'follow' | 'gift' | 'info';
@@ -106,10 +136,14 @@ export type StageEvent =
   | { type: 'round.opened'; round: RoundView }
   /** Answered counts changed during the answer window. */
   | { type: 'round.tick'; roundId: string; answeredByTeam: Record<CatId, number> }
-  /** The answer window closed: correct answer and who got it right. */
+  /** The answer window closed: correct answer, round scores, round winner and top players. */
   | { type: 'round.closed'; roundId: string; result: RoundResultView }
   /** Something the host should act on; rendered by admin, ignored by stage. */
   | { type: 'admin.warning'; warning: AdminWarning }
+  /** A cat switches clip: the round winner dances, the other cats look sad, then all go idle. */
+  | { type: 'cat.play'; catId: CatId; state: CatPlayState }
+  /** Published at intermission. */
+  | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /**
    * One grouped line per round asking viewers without a team to comment 1–4.
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.

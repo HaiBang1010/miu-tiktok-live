@@ -27,6 +27,8 @@ const gameConfigSchema = z.object({
     /** Length of the answer window (the `answering` state). */
     answeringSeconds: z.number().positive(),
     revealSeconds: z.number().positive(),
+    /** Length of the `celebrate` state: the round winner's dance clip. */
+    celebrateSeconds: z.number().positive().default(6),
     intermissionSeconds: z.tuple([z.number().positive(), z.number().positive()]),
     autoAdvance: z.boolean(),
     /** Guesses a team member gets on a fill-in question. */
