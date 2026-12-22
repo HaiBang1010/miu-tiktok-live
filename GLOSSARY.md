@@ -14,6 +14,36 @@ _Avoid_: Mascot, avatar
 The group of players backing one cat during a single session, identified by that cat's id (1–4).
 _Avoid_: Cat (when meaning the group), squad, house
 
+**Cat clip**:
+A pre-made, silent, looping video of one cat in one outfit performing one state (idle, dance, sad, level-up, or a care action), starting and ending on the same neutral pose.
+_Avoid_: Animation, video, sprite
+
+**Placeholder clip**:
+A generated stand-in cat clip (a coloured circle with the state written on it) used until the real AI cat clip for that cat, outfit and state exists.
+_Avoid_: Dummy clip, mock clip
+
+### Overlay
+
+**Stage**:
+The 1080×1920 transparent overlay that viewers see on the stream; it only renders what core sends.
+_Avoid_: Screen, scene, canvas
+
+**Safe area**:
+The part of the stage that TikTok's own interface (host info, side buttons, comment area) does not cover; everything viewers must read stays inside it.
+_Avoid_: Safe zone, visible area
+
+**Cat tile**:
+The fixed box on the stage where one cat's clip plays next to its team's details (name, level, cat EXP progress, team size, answers and round score); nothing is ever drawn over it.
+_Avoid_: Cat card, cat slot, cat panel
+
+**Content zone**:
+The single area of the stage, above the cat tiles, that shows whatever the session is doing right now (joining instructions, the question, the leaderboard, the summary) with the toasts along its bottom edge.
+_Avoid_: Main panel, center area
+
+**Toast**:
+A short one-line notice to viewers (a team join, a follow, a gift, a `!diem` reply, a reminder to join) that shows for a few seconds and then disappears.
+_Avoid_: Notification, popup, alert
+
 ### People
 
 **Host**:
