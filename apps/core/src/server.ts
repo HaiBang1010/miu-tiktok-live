@@ -10,12 +10,17 @@ import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
 import { createSanitizer } from './moderation.js';
-import { createSampleQuestionSource, loadQuestionFiles } from './questions/index.js';
+import { createQuestionBank, loadQuestionFiles } from './questions/index.js';
+import { systemRandom } from './random.js';
+import { openStore, resolveDbPath } from './store/index.js';
 import { StageHub } from './ws/hub.js';
 
 const config = loadConfig();
-// Approved questions are validated at startup; an invalid file stops core with a readable error.
+const store = openStore(resolveDbPath(config.env.DB_PATH, ROOT_DIR));
+// Approved question files are validated at startup (an invalid file stops core
+// with a readable error) and become the playable set in the question bank.
 const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
+store.syncQuestions(questions);
 const isDev = config.env.NODE_ENV !== 'production';
 
 const app = Fastify({
@@ -32,7 +37,13 @@ const engine = new GameEngine({
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
   clock: systemClock,
-  questions: createSampleQuestionSource(questions),
+  store,
+  questions: createQuestionBank({
+    store,
+    clock: systemClock,
+    random: systemRandom,
+    repeatWindowDays: config.game.questions.repeatWindowDays,
+  }),
 });
 const bridge = createBridge(config.env);
 
@@ -109,7 +120,7 @@ if (existsSync(stageDist)) {
   app.log.warn('apps/stage/dist not found; run `pnpm build` to serve the overlay at /stage');
 }
 
-app.log.info(`loaded ${questions.length} questions`);
+app.log.info(`loaded ${questions.length} approved questions into the question bank`);
 await bridge.start((event) => engine.handle(event));
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 
@@ -117,6 +128,7 @@ const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);
   await bridge.stop();
   await app.close();
+  store.close();
   process.exit(0);
 };
 process.once('SIGINT', () => void shutdown('SIGINT'));

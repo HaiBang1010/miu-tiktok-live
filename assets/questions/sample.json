@@ -79,6 +79,54 @@
       "prompt": "Cầu vồng có bao nhiêu màu?",
       "choices": ["5", "6", "7", "8"],
       "answer": "C"
+    },
+    {
+      "id": "sample-011",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Con vật nào kêu \"meo meo\"?",
+      "answer": "mèo",
+      "aliases": ["con mèo", "miu"]
+    },
+    {
+      "id": "sample-012",
+      "topic": "vietnam",
+      "kind": "fillIn",
+      "prompt": "Thành phố nào được mệnh danh là \"thành phố ngàn hoa\"?",
+      "answer": "Đà Lạt",
+      "aliases": ["Da Lat", "Dalat"]
+    },
+    {
+      "id": "sample-013",
+      "topic": "general",
+      "kind": "fillIn",
+      "prompt": "Hành tinh nào được gọi là \"hành tinh đỏ\"?",
+      "answer": "Sao Hỏa",
+      "aliases": ["Hỏa tinh", "Mars"]
+    },
+    {
+      "id": "sample-014",
+      "topic": "riddles",
+      "kind": "fillIn",
+      "prompt": "Con gì càng to càng nhỏ?",
+      "answer": "con cua",
+      "aliases": ["cua"]
+    },
+    {
+      "id": "sample-015",
+      "topic": "animals",
+      "kind": "fillIn",
+      "prompt": "Loài chim nào bắt chước tiếng người giỏi nhất?",
+      "answer": "vẹt",
+      "aliases": ["con vẹt"]
+    },
+    {
+      "id": "sample-016",
+      "topic": "vietnam",
+      "kind": "fillIn",
+      "prompt": "Món nước nổi tiếng của Hà Nội ăn với bánh phở là món gì?",
+      "answer": "phở",
+      "aliases": ["pho", "phở bò"]
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ROOT_DIR } from '../src/config.js';
-import { createSampleQuestionSource, loadQuestionFiles, parseQuestionFile } from '../src/questions/index.js';
+import { loadQuestionFiles, parseQuestionFile } from '../src/questions/index.js';
 
 const valid = {
   id: 'q1',
@@ -13,9 +13,24 @@ const valid = {
 };
 
 describe('question files', () => {
-  it('ships a valid sample file with at least 5 multiple-choice questions', () => {
+  it('ships a sample bank of at least 15 questions across 3 topics, mixing both kinds', () => {
     const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
-    expect(questions.filter((q) => q.kind === 'multipleChoice').length).toBeGreaterThanOrEqual(5);
+    expect(questions.length).toBeGreaterThanOrEqual(15);
+    expect(new Set(questions.map((q) => q.topic)).size).toBeGreaterThanOrEqual(3);
+    expect(questions.some((q) => q.kind === 'multipleChoice')).toBe(true);
+    expect(questions.some((q) => q.kind === 'fillIn')).toBe(true);
+  });
+
+  it('accepts a fill-in question with aliases', () => {
+    const fillIn = {
+      id: 'f1',
+      topic: 'animals',
+      kind: 'fillIn',
+      prompt: 'Prompt?',
+      answer: 'meo',
+      aliases: ['miu'],
+    };
+    expect(parseQuestionFile({ questions: [fillIn] }, 'x.json')).toEqual([fillIn]);
   });
 
   it('accepts a well-formed multiple-choice question', () => {
@@ -33,17 +48,5 @@ describe('question files', () => {
 
   it('rejects a file without questions', () => {
     expect(() => parseQuestionFile({ questions: [] }, 'empty.json')).toThrow(/empty\.json/);
-  });
-});
-
-describe('sample question source', () => {
-  it('hands out the questions in order, then starts over', () => {
-    const questions = parseQuestionFile({ questions: [valid, { ...valid, id: 'q2' }] }, 't.json');
-    const source = createSampleQuestionSource(questions);
-    expect([source.next(), source.next(), source.next()].map((q) => q.id)).toEqual([
-      'q1',
-      'q2',
-      'q1',
-    ]);
   });
 });

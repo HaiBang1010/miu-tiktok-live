@@ -21,6 +21,10 @@ export const vi = {
         : `Trả lời đúng: ${names.join(', ')}`,
     nobodyCorrect: 'Chưa ai trả lời đúng câu này',
   },
+  adminWarning: {
+    questionBankExhausted: (days: number) =>
+      `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,

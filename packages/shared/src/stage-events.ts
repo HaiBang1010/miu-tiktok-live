@@ -79,6 +79,15 @@ export interface GameSnapshot {
 
 export type ToastKind = 'follow' | 'gift' | 'info';
 
+/** Problems the host should act on, shown in the admin panel. */
+export type AdminWarningKind = 'questionBankExhausted';
+
+export interface AdminWarning {
+  kind: AdminWarningKind;
+  /** Host-facing text from the locale file. */
+  text: string;
+}
+
 /**
  * Events core pushes to stage and admin. The overlay only renders these;
  * it never computes game state on its own.
@@ -97,6 +106,8 @@ export type StageEvent =
   | { type: 'round.tick'; roundId: string; answeredByTeam: Record<CatId, number> }
   /** The answer window closed: correct answer and who got it right. */
   | { type: 'round.closed'; roundId: string; result: RoundResultView }
+  /** Something the host should act on; rendered by admin, ignored by stage. */
+  | { type: 'admin.warning'; warning: AdminWarning }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

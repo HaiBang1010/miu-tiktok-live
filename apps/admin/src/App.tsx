@@ -62,6 +62,31 @@ function Teams() {
   );
 }
 
+/** Warnings core raised for the host, e.g. an exhausted question bank. */
+function Warnings() {
+  const { warnings, dismissWarning } = useAdmin();
+  if (warnings.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      {warnings.map((warning) => (
+        <div
+          key={warning.kind}
+          role="alert"
+          className="flex items-start gap-3 rounded-xl bg-amber-500/15 p-3 text-sm text-amber-200 ring-1 ring-amber-500/50"
+        >
+          <span className="flex-1">{warning.text}</span>
+          <button
+            className="text-xs text-amber-300 hover:text-amber-100"
+            onClick={() => dismissWarning(warning.kind)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Host controls: these drive the real game and work in every bridge mode. */
 function Session({ send }: { send: Send }) {
   const snapshot = useAdmin((s) => s.snapshot);
@@ -214,6 +239,7 @@ export function App({ send }: { send: Send }) {
     <main className="mx-auto grid max-w-6xl gap-4 p-6 md:grid-cols-[380px_1fr]">
       <div className="space-y-4">
         <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
+        <Warnings />
         <Status />
         <Session send={send} />
         <Teams />

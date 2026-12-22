@@ -20,6 +20,7 @@ import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
+import type { GameStore } from '../store/index.js';
 import { parseChoiceAnswer } from './answers.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
@@ -34,6 +35,8 @@ export interface GameEngineDeps {
   clock: Clock;
   /** Supplies the question for each new round. */
   questions: QuestionSource;
+  /** Persistence for sessions and rounds. */
+  store: GameStore;
 }
 
 interface Answer {
@@ -73,6 +76,8 @@ export class GameEngine {
   private readonly session: Actor<ReturnType<typeof createSessionMachine>>;
   private sessionState: SessionState = 'idle';
   private roundNumber = 0;
+  /** Database id of the running session; null before Start. */
+  private sessionId: number | null = null;
   private round: OpenRound | null = null;
 
   constructor(private readonly deps: GameEngineDeps) {
@@ -101,6 +106,9 @@ export class GameEngine {
       return { ok: false, error: `${command.type} is not allowed in state ${this.sessionState}` };
     }
     this.session.send(event);
+    if (command.type === 'startSession') {
+      this.sessionId = this.deps.store.startSession(this.deps.clock.now());
+    }
     return { ok: true };
   }
 
@@ -154,12 +162,28 @@ export class GameEngine {
   }
 
   private openRound(): void {
+    if (this.sessionId === null) throw new Error('a round opened outside a session');
+    const now = this.deps.clock.now();
+    const pick = this.deps.questions.next();
+    if (pick.reused) {
+      const days = this.deps.game.questions.repeatWindowDays;
+      this.deps.emit({
+        type: 'admin.warning',
+        warning: { kind: 'questionBankExhausted', text: vi.adminWarning.questionBankExhausted(days) },
+      });
+    }
     this.roundNumber += 1;
+    this.deps.store.recordRound({
+      sessionId: this.sessionId,
+      number: this.roundNumber,
+      questionId: pick.question.id,
+      openedAt: now,
+    });
     this.round = {
       id: `round-${this.roundNumber}`,
       number: this.roundNumber,
-      question: this.deps.questions.next(),
-      endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
+      question: pick.question,
+      endsAt: now + this.deps.game.round.answeringSeconds * 1000,
       answers: new Map(),
       revealed: false,
     };
@@ -170,6 +194,8 @@ export class GameEngine {
   private answer(userId: string, nickname: string, text: string): void {
     const round = this.round;
     if (this.session.getSnapshot().value !== 'answering' || !round || round.revealed) return;
+    // Fill-in guesses are judged once fill-in rounds are playable.
+    if (round.question.kind !== 'multipleChoice') return;
     const letter = parseChoiceAnswer(text);
     if (!letter) return;
     const membership = this.memberships.get(userId);
@@ -218,7 +244,7 @@ export class GameEngine {
       roundId: round.id,
       number: round.number,
       prompt: question.prompt,
-      choices: [...question.choices],
+      choices: question.kind === 'multipleChoice' ? [...question.choices] : null,
       endsAt: round.endsAt,
       answeredByTeam: this.answeredByTeam(round),
       result: round.revealed ? this.roundResult(round) : null,
