@@ -10,9 +10,12 @@ import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
 import { createSanitizer } from './moderation.js';
+import { createSampleQuestionSource, loadQuestionFiles } from './questions/index.js';
 import { StageHub } from './ws/hub.js';
 
 const config = loadConfig();
+// Approved questions are validated at startup; an invalid file stops core with a readable error.
+const questions = loadQuestionFiles(join(ROOT_DIR, 'assets/questions'));
 const isDev = config.env.NODE_ENV !== 'production';
 
 const app = Fastify({
@@ -29,6 +32,7 @@ const engine = new GameEngine({
   sanitize: createSanitizer(config.bannedWords),
   emit: (event) => hub.broadcast(event),
   clock: systemClock,
+  questions: createSampleQuestionSource(questions),
 });
 const bridge = createBridge(config.env);
 
@@ -59,6 +63,16 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
     case 'snapshot.request':
       hub.sendSnapshot(socket);
       return;
+    case 'host.command': {
+      // Host commands drive the real game, so they work with every bridge mode.
+      if (hub.roleOf(socket) !== 'admin') {
+        sendError(socket, 'host commands require role admin');
+        return;
+      }
+      const result = engine.command(message.command);
+      if (!result.ok) sendError(socket, result.error);
+      return;
+    }
     case 'admin.simulate':
     case 'admin.simulateViewers': {
       if (hub.roleOf(socket) !== 'admin') {
@@ -95,6 +109,7 @@ if (existsSync(stageDist)) {
   app.log.warn('apps/stage/dist not found; run `pnpm build` to serve the overlay at /stage');
 }
 
+app.log.info(`loaded ${questions.length} questions`);
 await bridge.start((event) => engine.handle(event));
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 

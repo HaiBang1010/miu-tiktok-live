@@ -62,6 +62,36 @@ function Teams() {
   );
 }
 
+/** Host controls: these drive the real game and work in every bridge mode. */
+function Session({ send }: { send: Send }) {
+  const snapshot = useAdmin((s) => s.snapshot);
+  if (!snapshot) return null;
+  const { session, round } = snapshot;
+  const host = (type: 'startSession' | 'nextRound') =>
+    send({ type: 'host.command', command: { type } });
+  const canNext = session.state === 'lobby' || session.state === 'intermission';
+
+  return (
+    <Panel title="Session">
+      <div className="mb-3 space-y-1 text-sm">
+        <div>
+          State: <span className="font-mono text-sky-300">{session.state}</span>
+        </div>
+        <div>Round: {session.roundNumber}</div>
+        {round && <div className="truncate text-slate-400">{round.prompt}</div>}
+      </div>
+      <div className="flex gap-2">
+        <button className={buttonClass} disabled={session.state !== 'idle'} onClick={() => host('startSession')}>
+          Start
+        </button>
+        <button className={buttonClass} disabled={!canNext} onClick={() => host('nextRound')}>
+          Next round
+        </button>
+      </div>
+    </Panel>
+  );
+}
+
 function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   const [userId, setUserId] = useState('test-user');
   const [nickname, setNickname] = useState('Tester');
@@ -185,6 +215,7 @@ export function App({ send }: { send: Send }) {
       <div className="space-y-4">
         <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
         <Status />
+        <Session send={send} />
         <Teams />
         <Simulator send={send} enabled={mode === 'mock'} />
       </div>

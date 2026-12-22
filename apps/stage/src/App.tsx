@@ -1,4 +1,11 @@
-import type { CatView, LiveEvent, TeamView } from '@miu/shared';
+import {
+  CHOICE_LETTERS,
+  ROUND_STATES,
+  type CatView,
+  type LiveEvent,
+  type RoundView,
+  type TeamView,
+} from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useState } from 'react';
 import { useStage } from './store';
@@ -32,6 +39,64 @@ function CatTile({ cat, team }: { cat: CatView; team: TeamView | undefined }) {
   );
 }
 
+const MAX_CORRECT_NAMES = 5;
+
+function useSecondsLeft(endsAt: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+}
+
+/** Question, countdown, answered counts and, after the answer window, the result. */
+function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
+  const secondsLeft = useSecondsLeft(round.endsAt);
+  const { result } = round;
+  const names = result?.correctPlayers.map((p) => p.nickname) ?? [];
+
+  return (
+    <section className="round-panel">
+      <div className="round-head">
+        <span className="round-title">{vi.round.title(round.number)}</span>
+        {!result && <span className="round-countdown">{secondsLeft}</span>}
+      </div>
+      <div className="round-prompt">{round.prompt}</div>
+      {round.choices && (
+        <ol className="round-choices">
+          {round.choices.map((choice, i) => {
+            const letter = CHOICE_LETTERS[i] ?? '?';
+            const state = !result ? '' : letter === result.answer ? 'correct' : 'wrong';
+            return (
+              <li key={letter} className={`round-choice ${state}`}>
+                <b>{letter}</b> {choice}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div className="round-answered">
+        {cats.map((cat) => (
+          <span key={cat.id} style={{ background: cat.color }}>
+            {vi.round.answered(round.answeredByTeam[cat.id])}
+          </span>
+        ))}
+      </div>
+      <div className="round-footer">
+        {!result
+          ? vi.round.answerHint
+          : names.length === 0
+            ? `${vi.round.correctAnswer(result.answer)} · ${vi.round.nobodyCorrect}`
+            : `${vi.round.correctAnswer(result.answer)} · ${vi.round.correctPlayers(
+                names.slice(0, MAX_CORRECT_NAMES),
+                Math.max(0, names.length - MAX_CORRECT_NAMES),
+              )}`}
+      </div>
+    </section>
+  );
+}
+
 function describe(event: LiveEvent): string {
   switch (event.type) {
     case 'chat':
@@ -53,6 +118,8 @@ function describe(event: LiveEvent): string {
 export function App() {
   const scale = useStageScale();
   const { snapshot, toasts, debug, socket } = useStage();
+  const round =
+    snapshot?.round && ROUND_STATES.includes(snapshot.session.state) ? snapshot.round : null;
 
   return (
     <div
@@ -60,7 +127,9 @@ export function App() {
       style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT, transform: `scale(${scale})` }}
     >
       <header className="stage-header">
-        <div className="join-hint">{vi.joinHint}</div>
+        <div className="join-hint">
+          {snapshot?.session.state === 'lobby' ? vi.session.lobby : vi.joinHint}
+        </div>
         <div className="ai-label">{vi.aiLabel}</div>
       </header>
 
@@ -75,6 +144,8 @@ export function App() {
           ))}
         </section>
       )}
+
+      {snapshot && round && <RoundPanel key={round.roundId} round={round} cats={snapshot.cats} />}
 
       <section className="toasts">
         {toasts.map((t) => (

@@ -23,12 +23,58 @@ export interface BridgeView {
   detail?: string;
 }
 
+/** States of the session machine (paused and summary come later). */
+export type SessionState = 'idle' | 'lobby' | 'answering' | 'reveal' | 'celebrate' | 'intermission';
+
+export interface SessionView {
+  state: SessionState;
+  /** Number of the current or last round in this session; 0 before the first round. */
+  roundNumber: number;
+}
+
+/** Letters of a multiple-choice question, in choice order. */
+export const CHOICE_LETTERS = ['A', 'B', 'C', 'D'] as const;
+export type ChoiceLetter = (typeof CHOICE_LETTERS)[number];
+
+export interface PlayerResultView {
+  userId: string;
+  /** Sanitized. */
+  nickname: string;
+  /** The team the player answered for. */
+  catId: CatId;
+  points: number;
+}
+
+export interface RoundResultView {
+  /** For a multiple-choice question, the correct letter. */
+  answer: string;
+  /** Players who answered correctly, in the order core received their answers. */
+  correctPlayers: PlayerResultView[];
+}
+
+export interface RoundView {
+  roundId: string;
+  number: number;
+  prompt: string;
+  /** Choices A–D in order; null for a fill-in question. */
+  choices: string[] | null;
+  /** Epoch ms when the answer window closes. */
+  endsAt: number;
+  /** Team members who have answered so far, per team. */
+  answeredByTeam: Record<CatId, number>;
+  /** Present once the answer window has closed. */
+  result: RoundResultView | null;
+}
+
 /** Full state sent to a client when it connects or detects a `seq` gap. */
 export interface GameSnapshot {
   cats: CatView[];
   teams: TeamView[];
   viewers: number;
   bridge: BridgeView;
+  session: SessionView;
+  /** The current round from the moment it opens until intermission; null otherwise. */
+  round: RoundView | null;
 }
 
 export type ToastKind = 'follow' | 'gift' | 'info';
@@ -44,6 +90,13 @@ export type StageEvent =
   | { type: 'viewers.updated'; count: number }
   | { type: 'bridge.status'; bridge: BridgeView }
   | { type: 'toast'; kind: ToastKind; text: string }
+  | { type: 'session.state'; session: SessionView }
+  /** A round's answer window opened. `round.result` is null. */
+  | { type: 'round.opened'; round: RoundView }
+  /** Answered counts changed during the answer window. */
+  | { type: 'round.tick'; roundId: string; answeredByTeam: Record<CatId, number> }
+  /** The answer window closed: correct answer and who got it right. */
+  | { type: 'round.closed'; roundId: string; result: RoundResultView }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

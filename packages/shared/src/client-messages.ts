@@ -1,10 +1,22 @@
 import { z } from 'zod';
 import { liveEventSchema } from './live-events.js';
 
+/**
+ * Commands the host sends from the admin panel to drive the session. Unlike
+ * `admin.simulate*`, they work with every bridge mode.
+ */
+export const hostCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('startSession') }),
+  z.object({ type: z.literal('nextRound') }),
+]);
+export type HostCommand = z.infer<typeof hostCommandSchema>;
+
 /** Messages stage and admin send to core over WebSocket. */
 export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), role: z.enum(['stage', 'admin']) }),
   z.object({ type: z.literal('snapshot.request') }),
+  /** Admin only: a host command (start session, next round, ...). */
+  z.object({ type: z.literal('host.command'), command: hostCommandSchema }),
   /** Admin only, mock bridge only: inject one fake live event. */
   z.object({ type: z.literal('admin.simulate'), event: liveEventSchema }),
   /** Admin only, mock bridge only: spawn fake viewers that join random teams. */

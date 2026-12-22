@@ -4,14 +4,24 @@ import {
   type BridgeView,
   type CatId,
   type GameSnapshot,
+  type ChoiceLetter,
+  type HostCommand,
   type LiveEvent,
+  type RoundResultView,
+  type RoundView,
+  type SessionState,
+  type SessionView,
   type StageEvent,
   type TeamView,
 } from '@miu/shared';
+import { createActor, type Actor } from 'xstate';
 import { vi } from '@miu/shared/i18n/vi';
 import type { Clock } from '../clock.js';
 import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
+import type { Question, QuestionSource } from '../questions/index.js';
+import { parseChoiceAnswer } from './answers.js';
+import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
 
 export interface GameEngineDeps {
@@ -22,20 +32,76 @@ export interface GameEngineDeps {
   emit: (event: StageEvent) => void;
   /** Time and timers for the round phases; `systemClock` in production. */
   clock: Clock;
+  /** Supplies the question for each new round. */
+  questions: QuestionSource;
 }
 
+interface Answer {
+  userId: string;
+  nickname: string;
+  /** Team at the moment of answering; later switches don't move the points. */
+  catId: CatId;
+  letter: ChoiceLetter;
+  points: number;
+}
+
+interface OpenRound {
+  id: string;
+  number: number;
+  question: Question;
+  endsAt: number;
+  /** First answer per player, in the order core received them. */
+  answers: Map<string, Answer>;
+  revealed: boolean;
+}
+
+export type HostCommandResult = { ok: true } | { ok: false; error: string };
+
+const HOST_COMMAND_EVENTS: Record<HostCommand['type'], SessionMachineEvent> = {
+  startSession: { type: 'START' },
+  nextRound: { type: 'NEXT_ROUND' },
+};
+
 /**
- * Single source of truth for the game. Receives normalized live events,
- * updates state and emits stage events. Week 1 scope: teams, viewers,
- * bridge status, follow toasts and a debug feed. Rounds and scoring come next.
+ * Single source of truth for the game. Receives normalized live events and
+ * host commands, owns the session machine, and emits stage events.
  */
 export class GameEngine {
   private readonly memberships = new Map<string, Membership>();
   private viewers = 0;
   private bridge: BridgeView;
+  private readonly session: Actor<ReturnType<typeof createSessionMachine>>;
+  private sessionState: SessionState = 'idle';
+  private roundNumber = 0;
+  private round: OpenRound | null = null;
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
+    const machine = createSessionMachine({
+      answeringMs: deps.game.round.answeringSeconds * 1000,
+      revealMs: deps.game.round.revealSeconds * 1000,
+      openRound: () => this.openRound(),
+      closeRound: () => this.closeRound(),
+      finishRound: () => this.finishRound(),
+    });
+    this.session = createActor(machine, { clock: deps.clock });
+    this.session.subscribe((snapshot) => {
+      const state = snapshot.value as SessionState;
+      if (state === this.sessionState) return;
+      this.sessionState = state;
+      this.deps.emit({ type: 'session.state', session: this.sessionView() });
+    });
+    this.session.start();
+  }
+
+  /** Applies a host command from the admin panel. */
+  command(command: HostCommand): HostCommandResult {
+    const event = HOST_COMMAND_EVENTS[command.type];
+    if (!this.session.getSnapshot().can(event)) {
+      return { ok: false, error: `${command.type} is not allowed in state ${this.sessionState}` };
+    }
+    this.session.send(event);
+    return { ok: true };
   }
 
   handle(raw: LiveEvent): void {
@@ -45,7 +111,12 @@ export class GameEngine {
     switch (event.type) {
       case 'chat': {
         const catId = parseTeamCommand(event.text);
-        if (catId) this.join(event.userId, event.nickname, catId);
+        if (catId) {
+          this.join(event.userId, event.nickname, catId);
+          break;
+        }
+        // Parse the raw text: masking must never change what counts as an answer.
+        if (raw.type === 'chat') this.answer(event.userId, event.nickname, raw.text);
         break;
       }
       case 'follow':
@@ -73,7 +144,91 @@ export class GameEngine {
       teams: this.teams(),
       viewers: this.viewers,
       bridge: this.bridge,
+      session: this.sessionView(),
+      round: this.round ? this.roundView(this.round) : null,
     };
+  }
+
+  private sessionView(): SessionView {
+    return { state: this.sessionState, roundNumber: this.roundNumber };
+  }
+
+  private openRound(): void {
+    this.roundNumber += 1;
+    this.round = {
+      id: `round-${this.roundNumber}`,
+      number: this.roundNumber,
+      question: this.deps.questions.next(),
+      endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
+      answers: new Map(),
+      revealed: false,
+    };
+    this.deps.emit({ type: 'round.opened', round: this.roundView(this.round) });
+  }
+
+  /** Records a team member's first answer while the answer window is open. */
+  private answer(userId: string, nickname: string, text: string): void {
+    const round = this.round;
+    if (this.session.getSnapshot().value !== 'answering' || !round || round.revealed) return;
+    const letter = parseChoiceAnswer(text);
+    if (!letter) return;
+    const membership = this.memberships.get(userId);
+    if (!membership) return;
+    if (round.answers.has(userId)) return;
+
+    const correct = letter === round.question.answer;
+    round.answers.set(userId, {
+      userId,
+      nickname,
+      catId: membership.catId,
+      letter,
+      points: correct ? this.deps.game.scoring.correctPoints : 0,
+    });
+    this.deps.emit({
+      type: 'round.tick',
+      roundId: round.id,
+      answeredByTeam: this.answeredByTeam(round),
+    });
+  }
+
+  private closeRound(): void {
+    const round = this.round;
+    if (!round) return;
+    round.revealed = true;
+    this.deps.emit({ type: 'round.closed', roundId: round.id, result: this.roundResult(round) });
+  }
+
+  private finishRound(): void {
+    this.round = null;
+  }
+
+  private roundResult(round: OpenRound): RoundResultView {
+    const { answer } = round.question;
+    return {
+      answer,
+      correctPlayers: [...round.answers.values()]
+        .filter((a) => a.letter === answer)
+        .map(({ userId, nickname, catId, points }) => ({ userId, nickname, catId, points })),
+    };
+  }
+
+  private roundView(round: OpenRound): RoundView {
+    const { question } = round;
+    return {
+      roundId: round.id,
+      number: round.number,
+      prompt: question.prompt,
+      choices: [...question.choices],
+      endsAt: round.endsAt,
+      answeredByTeam: this.answeredByTeam(round),
+      result: round.revealed ? this.roundResult(round) : null,
+    };
+  }
+
+  private answeredByTeam(round: OpenRound): Record<CatId, number> {
+    const counts: Record<CatId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const answer of round.answers.values()) counts[answer.catId] += 1;
+    return counts;
   }
 
   private join(userId: string, nickname: string, catId: CatId): void {
