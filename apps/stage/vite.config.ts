@@ -8,6 +8,10 @@ export default defineConfig(({ command }) => ({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/ws': { target: 'ws://127.0.0.1:4000', ws: true } },
+    proxy: {
+      '/ws': { target: 'ws://127.0.0.1:4000', ws: true },
+      // Cat clips are served by core at the same paths the built /stage uses.
+      '/assets/cats': 'http://127.0.0.1:4000',
+    },
   },
 }));

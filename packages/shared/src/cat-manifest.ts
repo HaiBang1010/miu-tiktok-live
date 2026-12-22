@@ -28,6 +28,11 @@ export function levelupClipPath(catId: CatId): string {
   return `${CAT_CLIPS_DIR}/${catId}/levelup.webm`;
 }
 
+/** URL a clip is served at by core (and proxied by the dev stage): its path from the root. */
+export function clipUrl(path: string): string {
+  return `/${path}`;
+}
+
 const uniqueBy = <T>(items: readonly T[], key: (item: T) => unknown) =>
   new Set(items.map(key)).size === items.length;
 

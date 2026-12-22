@@ -77,7 +77,7 @@ const gameConfigSchema = z.object({
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 
 /** The fields the game engine needs from a cat manifest entry. */
-export type CatConfig = Pick<CatManifestEntry, 'id' | 'name' | 'color'>;
+export type CatConfig = Pick<CatManifestEntry, 'id' | 'name' | 'color' | 'states'>;
 
 const bannedWordsSchema = z.object({ words: z.array(z.string().min(1)) });
 
