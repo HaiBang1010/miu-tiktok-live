@@ -72,7 +72,7 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
         <span className="round-title">{vi.round.title(round.number)}</span>
         {!result && <span className="round-countdown">{secondsLeft}</span>}
       </div>
-      <div className="round-prompt">{round.prompt}</div>
+      <div className={`round-prompt${round.choices ? '' : ' fill-in'}`}>{round.prompt}</div>
       {round.choices && (
         <ol className="round-choices">
           {round.choices.map((choice, i) => {
@@ -111,7 +111,9 @@ function RoundPanel({ round, cats }: { round: RoundView; cats: CatView[] }) {
       )}
       <div className="round-footer">
         {!result
-          ? vi.round.answerHint
+          ? round.guessLimit === null
+            ? vi.round.answerHint
+            : vi.round.fillInHint(round.guessLimit)
           : names.length === 0
             ? `${vi.round.correctAnswer(result.answer)} · ${vi.round.nobodyCorrect}`
             : `${vi.round.correctAnswer(result.answer)} · ${vi.round.correctPlayers(

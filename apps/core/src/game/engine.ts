@@ -5,7 +5,6 @@ import {
   type CatId,
   type CatPlayState,
   type GameSnapshot,
-  type ChoiceLetter,
   type HostCommand,
   type LeaderboardView,
   type PlayerResultView,
@@ -24,8 +23,9 @@ import type { CatConfig, GameConfig } from '../config.js';
 import type { Sanitize } from '../moderation.js';
 import type { Question, QuestionSource } from '../questions/index.js';
 import { activeTeamMembers } from './activity.js';
-import { parseChoiceAnswer } from './answers.js';
+import { isFillInGuess, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankTeams, topPlayers } from './leaderboard.js';
+import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores, roundToHundredths } from './scoring.js';
 import { createSessionMachine, type SessionMachineEvent } from './session-machine.js';
 import { countMembers, joinTeam, parseTeamCommand, type Membership } from './teams.js';
@@ -48,9 +48,7 @@ interface Answer {
   nickname: string;
   /** Team at the moment of answering; later switches don't move the points. */
   catId: CatId;
-  letter: ChoiceLetter;
-  /** 0-based position among the round's correct answers in the room; null when wrong. */
-  correctRank: number | null;
+  correct: boolean;
   points: number;
 }
 
@@ -59,8 +57,15 @@ interface OpenRound {
   number: number;
   question: Question;
   endsAt: number;
-  /** First answer per player, in the order core received them. */
+  /**
+   * The answer that counts per player, in the order core received it: the
+   * first letter on a multiple-choice question, the latest guess on a fill-in
+   * question (so a correct guess sits where it arrived).
+   */
   answers: Map<string, Answer>;
+  /** Fill-in guesses used per player. */
+  guesses: Map<string, number>;
+  /** Correct answers so far; the next correct answer's speed-bonus rank. */
   correctCount: number;
   /** Set when the answer window closes. */
   result: RoundResultView | null;
@@ -96,6 +101,7 @@ export class GameEngine {
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = { 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' };
+  private readonly reminders = new TeamReminders();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
@@ -190,6 +196,7 @@ export class GameEngine {
       question: this.deps.questions.next(),
       endsAt: this.deps.clock.now() + this.deps.game.round.answeringSeconds * 1000,
       answers: new Map(),
+      guesses: new Map(),
       correctCount: 0,
       result: null,
     };
@@ -197,33 +204,49 @@ export class GameEngine {
   }
 
   /**
-   * Records a team member's first answer while the answer window is open.
-   * Returns whether the comment was an answer attempt (and so not chat).
+   * Records a team member's answer while the answer window is open: the first
+   * letter on a multiple-choice question; on a fill-in question, guesses up to
+   * the configured limit until one is correct. An answer from a viewer without
+   * a team earns nothing and only queues a reminder. Returns whether the comment
+   * was taken as an answer attempt (and so is not chat for activity tracking).
    */
   private answer(userId: string, nickname: string, text: string): boolean {
     const round = this.round;
     if (this.session.getSnapshot().value !== 'answering' || !round || round.result) return false;
-    const letter = parseChoiceAnswer(text);
-    if (!letter) return false;
+    const { question } = round;
+    const letter = question.kind === 'multipleChoice' ? parseChoiceAnswer(text) : null;
+    if (question.kind === 'multipleChoice' ? !letter : !isFillInGuess(text)) return false;
     const membership = this.memberships.get(userId);
-    if (!membership) return true;
-    if (round.answers.has(userId)) return true;
+    if (!membership) {
+      this.reminders.queue(userId, nickname);
+      return true;
+    }
 
-    const correctRank = letter === round.question.answer ? round.correctCount++ : null;
+    let correct: boolean;
+    if (question.kind === 'multipleChoice') {
+      if (round.answers.has(userId)) return true;
+      correct = letter === question.answer;
+    } else {
+      if (round.answers.get(userId)?.correct) return true;
+      const used = round.guesses.get(userId) ?? 0;
+      if (used >= this.deps.game.round.fillInMaxGuesses) return true;
+      round.guesses.set(userId, used + 1);
+      correct = judgeFillIn(text, question);
+    }
+
+    const before = this.answeredByTeam(round);
+    // Re-inserting moves the player to the end, so the map follows arrival order.
+    round.answers.delete(userId);
     round.answers.set(userId, {
       userId,
       nickname,
       catId: membership.catId,
-      letter,
-      correctRank,
-      points:
-        correctRank === null ? 0 : pointsForCorrectAnswer(correctRank, this.deps.game.scoring),
+      correct,
+      points: correct ? pointsForCorrectAnswer(round.correctCount++, this.deps.game.scoring) : 0,
     });
-    this.deps.emit({
-      type: 'round.tick',
-      roundId: round.id,
-      answeredByTeam: this.answeredByTeam(round),
-    });
+    const answeredByTeam = this.answeredByTeam(round);
+    if (CAT_IDS.every((catId) => answeredByTeam[catId] === before[catId])) return true;
+    this.deps.emit({ type: 'round.tick', roundId: round.id, answeredByTeam });
     return true;
   }
 
@@ -232,13 +255,14 @@ export class GameEngine {
     if (!round) return;
     round.result = this.scoreRound(round);
     this.deps.emit({ type: 'round.closed', roundId: round.id, result: round.result });
+    const reminder = this.reminders.flush((userId) => this.memberships.has(userId));
+    if (reminder) this.deps.emit({ type: 'team.reminder', ...reminder });
   }
 
   /** Turns the round's answers into round scores and a winner, and adds them to the session. */
   private scoreRound(round: OpenRound): RoundResultView {
-    const correct = [...round.answers.values()]
-      .filter((a) => a.correctRank !== null)
-      .sort((a, b) => (a.correctRank ?? 0) - (b.correctRank ?? 0));
+    // The answers map follows arrival order, so correct answers come out fastest first.
+    const correct = [...round.answers.values()].filter((a) => a.correct);
     const correctPlayers = correct.map(({ userId, nickname, catId, points }) => ({
       userId,
       nickname,
@@ -322,7 +346,8 @@ export class GameEngine {
       roundId: round.id,
       number: round.number,
       prompt: question.prompt,
-      choices: [...question.choices],
+      choices: question.kind === 'multipleChoice' ? [...question.choices] : null,
+      guessLimit: question.kind === 'fillIn' ? this.deps.game.round.fillInMaxGuesses : null,
       endsAt: round.endsAt,
       answeredByTeam: this.answeredByTeam(round),
       result: round.result,
