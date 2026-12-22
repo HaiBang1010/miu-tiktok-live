@@ -33,6 +33,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('admin.simulateViewers'),
     count: z.number().int().min(1).max(500),
   }),
+  /**
+   * Admin only, mock bridge only: the fake viewers answer the open question,
+   * some right and some wrong, before the answer window closes.
+   */
+  z.object({ type: z.literal('admin.simulateAnswers') }),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

@@ -5,6 +5,7 @@ import { applyStageEvent, type LiveEvent, type StageEvent } from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemClock } from '../src/clock.js';
 import type { CatConfig, GameConfig } from '../src/config.js';
+import { MockBridge } from '../src/bridge/mock.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
 import {
@@ -77,6 +78,7 @@ function setup(
   options: {
     store?: Store;
     round?: Partial<GameConfig['round']>;
+    teams?: Partial<GameConfig['teams']>;
     progression?: Partial<GameConfig['progression']>;
   } = {},
 ) {
@@ -86,6 +88,7 @@ function setup(
   const engine = new GameEngine({
     game: {
       ...game,
+      teams: { ...game.teams, ...options.teams },
       round: { ...game.round, ...options.round },
       scoring: { ...game.scoring, ...scoring },
       progression: { ...game.progression, ...options.progression },
@@ -1950,6 +1953,317 @@ describe('GameEngine crash safety', () => {
     expect(ctx.ofType('admin.warningCleared')).toEqual([{ type: 'admin.warningCleared', kind: 'streamEnded' }]);
     expect(ctx.engine.snapshot().warnings).toEqual([]);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+});
+
+describe('GameEngine full session (week 2 acceptance)', () => {
+  const START = Date.UTC(2026, 11, 22, 13); // Tuesday 22 December 2026, 20:00 in UTC+7
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const mc = (n: number, topic: string, answer: 'A' | 'B' | 'C' | 'D'): MultipleChoiceQuestion => ({
+    id: `q${String(n).padStart(2, '0')}`,
+    topic,
+    kind: 'multipleChoice',
+    prompt: `Question ${n}?`,
+    choices: ['A?', 'B?', 'C?', 'D?'],
+    answer,
+  });
+  const fillIn = (n: number, topic: string, answer: string): FillInQuestion => ({
+    id: `q${String(n).padStart(2, '0')}`,
+    topic,
+    kind: 'fillIn',
+    prompt: `Question ${n}?`,
+    answer,
+    aliases: [],
+  });
+  /** Topics alternate, so the rounds play the questions in id order. */
+  const bank: Question[] = [
+    mc(1, 'animals', 'A'),
+    mc(2, 'food', 'B'),
+    fillIn(3, 'animals', 'Con mèo'),
+    mc(4, 'food', 'C'),
+    mc(5, 'animals', 'D'),
+    fillIn(6, 'food', 'Phở'),
+    mc(7, 'animals', 'A'),
+    fillIn(8, 'food', 'Sài Gòn'),
+    mc(9, 'animals', 'B'),
+    mc(10, 'food', 'C'),
+  ];
+
+  /**
+   * Ten rounds with auto-advance, worked out by hand. Points: 15, 13, 12 for
+   * the three fastest correct answers in the room, 10 after that. Round score =
+   * points ÷ √(active team members), × 1.2 for the teams in last place (none
+   * while all four are tied). The activity window spans the whole session, so
+   * every team member stays active; its decay has its own test. Levels: 20 ×
+   * n^1.5 EXP for level n (level 2 at 56.6, level 3 at 103.9, level 4 at 160).
+   *
+   * Teams: 1 = a1–a4 (√4 = 2), 2 = b1 (1), 3 = c1, c2 (√2) until c2 switches to
+   * team 4 in round 6 (then 3 = c1, 4 = c2). x1 never joins a team.
+   */
+  it('plays a full ten-round session from Start to End and stores cat EXP, levels and player EXP', () => {
+    const ctx = setup(bank, {}, {
+      round: { autoAdvance: true },
+      teams: { activeMemberWindowSeconds: 3600 },
+      progression: { levelBase: 20 },
+    });
+    const { engine, chat, ofType } = ctx;
+    const initial = engine.snapshot();
+    const state = () => engine.snapshot().session.state;
+
+    let elapsed = 0;
+    /** One comment, one second into the answer window after the previous one. */
+    const say = (userId: string, text: string) => {
+      vi.advanceTimersByTime(1_000);
+      elapsed += 1_000;
+      engine.handle(chat(userId, text));
+    };
+    /** Closes the answer window, then waits out reveal, celebrate and intermission. */
+    const finishRound = (number: number, winner: boolean) => {
+      expect(engine.snapshot().round?.number).toBe(number);
+      vi.advanceTimersByTime(20_000 - elapsed);
+      elapsed = 0;
+      expect(state()).toBe('reveal');
+      vi.advanceTimersByTime(4_000 + (winner ? 6_000 : 0));
+      expect(state()).toBe('intermission');
+      if (number < 10) {
+        vi.advanceTimersByTime(10_000);
+        expect(state()).toBe('answering');
+      }
+    };
+
+    // Teams of different sizes, some joined before Start, some in the lobby.
+    for (const userId of ['a1', 'a2', 'b1']) engine.handle(chat(userId, userId === 'b1' ? '2' : '1'));
+    expect(engine.command({ type: 'startSession' })).toEqual({ ok: true });
+    for (const userId of ['a3', 'a4']) engine.handle(chat(userId, '1'));
+    engine.handle(chat('c1', '3'));
+    engine.handle(chat('c2', '3'));
+    expect(engine.snapshot().teams.map((t) => t.members)).toEqual([4, 1, 2, 0]);
+    expect(engine.command({ type: 'nextRound' })).toEqual({ ok: true });
+
+    // Round 1 (A), no comeback: team 1 (15 + 12) / 2 = 13.5, team 2 13. x1 has no team.
+    say('a1', 'A');
+    say('b1', 'A');
+    say('c1', 'B');
+    say('x1', 'A');
+    say('a2', 'A');
+    finishRound(1, true);
+    expect(ofType('team.reminder')).toHaveLength(1);
+
+    // Round 2 (B), comeback for 3 and 4: team 3 15 / √2 × 1.2 = 12.73, team 2 13.
+    say('c1', 'B');
+    say('b1', 'b');
+    say('a3', 'C');
+    finishRound(2, true);
+
+    // Round 3 (fill-in "Con mèo"), comeback for 4: a1's second guess is right,
+    // c2's one typo on a long answer counts. Team 1 (15 + 13) / 2 = 14, team 3 12 / √2 = 8.49.
+    say('a1', 'con cho');
+    say('a1', 'con meo');
+    say('a4', 'CON MEO');
+    say('b1', 'meo');
+    say('c2', 'conmeoo');
+    finishRound(3, true);
+
+    // Round 4 (C) with a pause: b1's answer while paused doesn't count, and the
+    // countdown continues from where it stopped. Team 1 15 / 2 = 7.5, team 2 13, team 3 12 / √2 = 8.49.
+    say('a2', 'C');
+    expect(engine.command({ type: 'pause' })).toEqual({ ok: true });
+    vi.advanceTimersByTime(60_000);
+    engine.handle(chat('b1', 'C'));
+    expect(state()).toBe('answering');
+    expect(engine.command({ type: 'resume' })).toEqual({ ok: true });
+    say('b1', 'C');
+    say('c1', 'C');
+    finishRound(4, true);
+
+    // Round 5 (D): nobody is right, so no winner and no celebration.
+    say('a1', 'A');
+    say('b1', 'B');
+    finishRound(5, false);
+
+    // Round 6 (fill-in "Phở"), comeback for 4. c2 switches to team 4 as the round
+    // opens (a team command is never a guess); a second switch is ignored.
+    // Team 4 15 × 1.2 = 18, team 3 12, team 1 13 / 2 = 6.5.
+    engine.handle(chat('c2', '4'));
+    engine.handle(chat('c2', '3'));
+    expect(engine.snapshot().teams.map((t) => t.members)).toEqual([4, 1, 1, 1]);
+    say('c2', 'pho');
+    say('a1', 'bun');
+    say('a1', 'pho');
+    say('c1', 'Phở');
+    finishRound(6, true);
+
+    // Round 7 (A): team 1 (13 + 12 + 10 + 10) / 2 = 22.5, team 2 15.
+    say('b1', 'A');
+    say('a1', 'A');
+    say('a2', 'a');
+    say('a3', 'A');
+    say('a4', 'A');
+    finishRound(7, true);
+
+    // Round 8 (fill-in "Sài Gòn"), comeback for 4: team 4 15 × 1.2 = 18, team 3 13.
+    say('c2', 'sai gon');
+    say('c1', 'saigonn');
+    say('b1', 'ha noi');
+    finishRound(8, true);
+
+    // Round 9 (B): team 3 15, team 2 13.
+    say('c1', 'B');
+    say('b1', 'B');
+    say('a1', 'D');
+    finishRound(9, true);
+
+    // Round 10 (C), comeback for 4: team 1 (15 + 13 + 12 + 10) / 2 = 25, team 4 10 × 1.2 = 12.
+    say('a1', 'C');
+    say('a2', 'C');
+    say('a3', 'C');
+    say('a4', 'C');
+    say('c2', 'C');
+    finishRound(10, true);
+
+    const results = ofType('round.closed').map((e) => e.result);
+    expect(results.map((r) => r.winnerCatId)).toEqual([1, 2, 1, 2, null, 4, 1, 4, 3, 1]);
+    expect(results.map((r) => r.teamScores)).toEqual([
+      { 1: 13.5, 2: 13, 3: 0, 4: 0 },
+      { 1: 0, 2: 13, 3: 12.73, 4: 0 },
+      { 1: 14, 2: 0, 3: 8.49, 4: 0 },
+      { 1: 7.5, 2: 13, 3: 8.49, 4: 0 },
+      { 1: 0, 2: 0, 3: 0, 4: 0 },
+      { 1: 6.5, 2: 0, 3: 12, 4: 18 },
+      { 1: 22.5, 2: 15, 3: 0, 4: 0 },
+      { 1: 0, 2: 0, 3: 13, 4: 18 },
+      { 1: 0, 2: 13, 3: 15, 4: 0 },
+      { 1: 25, 2: 0, 3: 0, 4: 12 },
+    ]);
+    expect(engine.snapshot().leaderboard.teams).toEqual([
+      { catId: 1, sessionScore: 89, roundsWon: 4 },
+      { catId: 3, sessionScore: 69.71, roundsWon: 1 },
+      { catId: 2, sessionScore: 67, roundsWon: 2 },
+      { catId: 4, sessionScore: 48, roundsWon: 2 },
+    ]);
+
+    expect(engine.command({ type: 'endSession' })).toEqual({ ok: true });
+    expect(state()).toBe('summary');
+    const result = ofType('session.result')[0]?.result;
+    expect(result?.winnerCatIds).toEqual([1]);
+    expect(result?.rounds).toBe(10);
+
+    // Cat EXP: team 1 89 × 1.2 = 106.8 → 107 (level 3), 67 and 69.71 → 70 (level 2), 48 (level 1).
+    expect(ctx.store.cats().map(({ id, xp, level }) => ({ id, xp, level }))).toEqual([
+      { id: 1, xp: 107, level: 3 },
+      { id: 2, xp: 67, level: 2 },
+      { id: 3, xp: 70, level: 2 },
+      { id: 4, xp: 48, level: 1 },
+    ]);
+    expect(ofType('cat.levelup')).toEqual([
+      { type: 'cat.levelup', catId: 1, level: 3 },
+      { type: 'cat.levelup', catId: 2, level: 2 },
+      { type: 'cat.levelup', catId: 3, level: 2 },
+    ]);
+
+    // Player EXP: the points each player earned in the session.
+    const playerExp = Object.fromEntries(
+      ['a1', 'a2', 'a3', 'a4', 'b1', 'c1', 'c2'].map((id) => [id, ctx.store.player(id)?.xpTotal]),
+    );
+    expect(playerExp).toEqual({ a1: 71, a2: 52, a3: 22, a4: 33, b1: 67, c1: 67, c2: 52 });
+    expect(ctx.store.player('c1')).toMatchObject({ xpWeek: 67, xpWeekKey: '2026-12-21' });
+    expect(ctx.store.player('x1')).toBeUndefined();
+
+    const history = ctx.store.sessionHistory(1);
+    expect(history?.endedAt).not.toBeNull();
+    expect(history?.winnerCatIds).toEqual([1]);
+    expect(history?.rounds).toHaveLength(10);
+    expect(history?.memberships.find((m) => m.userId === 'c2')).toMatchObject({ catId: 4, switches: 1 });
+
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+  });
+});
+
+describe("GameEngine with the mock bridge's simulated viewers", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Ten fake viewers wired into the engine, each in a team. */
+  async function withSimulatedViewers(roundQuestions: readonly Question[]) {
+    const ctx = setup(roundQuestions);
+    let seed = 3;
+    const bridge = new MockBridge(() => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+      return seed / 2 ** 31;
+    });
+    await bridge.start((e) => ctx.engine.handle(e));
+    bridge.simulateViewers(10);
+    vi.advanceTimersByTime(3_000);
+    return { ...ctx, bridge };
+  }
+
+  function simulateAnswers(ctx: Awaited<ReturnType<typeof withSimulatedViewers>>) {
+    const open = ctx.engine.openQuestion();
+    if (!open) throw new Error('no question is open');
+    ctx.bridge.simulateAnswers(open.question, open.endsAt - Date.now());
+  }
+
+  it('offers the open question for simulation only while answers are accepted', async () => {
+    const ctx = await withSimulatedViewers(questions);
+    expect(ctx.engine.openQuestion()).toBeNull();
+    ctx.engine.command({ type: 'startSession' });
+    expect(ctx.engine.openQuestion()).toBeNull();
+
+    ctx.engine.command({ type: 'nextRound' });
+    const endsAt = ctx.engine.snapshot().round?.endsAt;
+    expect(ctx.engine.openQuestion()).toEqual({ question: questions[0], endsAt });
+
+    ctx.engine.command({ type: 'pause' });
+    expect(ctx.engine.openQuestion()).toBeNull();
+    ctx.engine.command({ type: 'resume' });
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.engine.snapshot().session.state).toBe('reveal');
+    expect(ctx.engine.openQuestion()).toBeNull();
+  });
+
+  it('lets simulated viewers answer a multiple-choice round, some right, some wrong', async () => {
+    const ctx = await withSimulatedViewers(questions);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    simulateAnswers(ctx);
+    vi.advanceTimersByTime(20_000);
+
+    const result = ctx.ofType('round.closed')[0]?.result;
+    expect(result?.correctPlayers).toHaveLength(6);
+    expect(result?.winnerCatId).not.toBeNull();
+    expect(Object.values(ctx.ofType('round.tick').at(-1)?.answeredByTeam ?? {}).reduce((a, b) => a + b)).toBe(10);
+  });
+
+  it('lets simulated viewers answer a fill-in round, some right, some wrong', async () => {
+    const fillIn: FillInQuestion = {
+      id: 'f1',
+      topic: 'animals',
+      kind: 'fillIn',
+      prompt: 'Fill in one?',
+      answer: 'Con mèo',
+      aliases: [],
+    };
+    const ctx = await withSimulatedViewers([fillIn]);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    simulateAnswers(ctx);
+    vi.advanceTimersByTime(20_000);
+
+    expect(ctx.ofType('round.closed')[0]?.result.correctPlayers).toHaveLength(6);
   });
 });
 

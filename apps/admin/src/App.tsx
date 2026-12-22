@@ -1,6 +1,6 @@
 import type { ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useAdmin } from './store';
 
 type Send = (message: ClientMessage) => void;
@@ -219,6 +219,19 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   const [diamonds, setDiamonds] = useState(1);
   const [repeat, setRepeat] = useState(1);
 
+  const [autoAnswer, setAutoAnswer] = useState(false);
+  const answering = useAdmin(
+    (s) => s.snapshot?.session.state === 'answering' && !s.snapshot.session.paused,
+  );
+  const roundId = useAdmin((s) => s.snapshot?.round?.roundId);
+
+  // With auto-answer on, the fake viewers answer each new round once it opens.
+  useEffect(() => {
+    if (enabled && autoAnswer && answering && roundId) send({ type: 'admin.simulateAnswers' });
+    // Keyed on the round only: a resume re-opens the same round and must not answer twice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roundId, autoAnswer]);
+
   const simulate = (event: LiveEvent) => send({ type: 'admin.simulate', event });
   const user = () => ({ userId, nickname, ts: Date.now() });
 
@@ -245,6 +258,24 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
               +{count} viewers
             </button>
           ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={buttonClass}
+            disabled={!answering}
+            onClick={() => send({ type: 'admin.simulateAnswers' })}
+          >
+            Viewers answer
+          </button>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={autoAnswer}
+              onChange={(e) => setAutoAnswer(e.target.checked)}
+            />
+            Answer every round
+          </label>
         </div>
 
         <div className="grid grid-cols-2 gap-2">

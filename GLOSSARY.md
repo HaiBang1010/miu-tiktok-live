@@ -25,7 +25,7 @@ Anyone watching the live stream, whether or not they play.
 _Avoid_: User, audience member
 
 **Player**:
-A viewer the game knows by their TikTok user id because they joined a team or answered a question.
+A viewer the game knows by their TikTok user id because they joined a team; an answer from a viewer without a team only earns a reminder.
 _Avoid_: User, member
 
 **Team member**:
