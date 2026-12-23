@@ -34,6 +34,7 @@ const hub: StageHub = new StageHub(() => engine.snapshot());
 const engine = new GameEngine({
   game: config.game,
   cats: config.cats,
+  gifts: config.gifts,
   bridgeMode: config.env.BRIDGE_MODE,
   audio: config.audio.defaults,
   sanitize: createSanitizer(config.bannedWords),

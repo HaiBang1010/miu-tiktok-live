@@ -11,6 +11,8 @@ import {
   type CatPlayState,
   type CatView,
   type GameSnapshot,
+  type GiftCatalog,
+  type GiftEvent,
   type HostCommand,
   type LeaderboardView,
   type PlayerResultView,
@@ -39,6 +41,7 @@ import type {
   SessionCheckpoint,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
+import { resolveGift } from './gifts.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
 import { levelStartExp } from './progression.js';
@@ -69,6 +72,8 @@ import { roundWinner, sessionWinners } from './winners.js';
 export interface GameEngineDeps {
   game: GameConfig;
   cats: CatConfig[];
+  /** Items and gift rules: what a finished gift streak becomes. */
+  gifts: GiftCatalog;
   bridgeMode: BridgeMode;
   /** The music switch and master volume until the host changes them (from the audio config). */
   audio: AudioSettings;
@@ -204,6 +209,8 @@ export class GameEngine {
   private lostRounds: number[] = [];
   /** The host's music switch and master volume; kept in memory only. */
   private audio: AudioSettings;
+  /** Room events shown since core started; picks the next one in rotation. */
+  private roomEventTurn = 0;
   /** Stages whose browser currently blocks their audio. */
   private readonly blockedStages = new Set<string>();
 
@@ -322,13 +329,41 @@ export class GameEngine {
         }
         break;
       case 'gift':
+        // A streak counts once, when it ends.
+        if (event.streakEnded) this.receiveGift(event);
+        break;
       case 'like':
       case 'roomJoin':
-        // Handled in later milestones (gifts → items, likes → petting). They
-        // never touch scores or EXP.
+        // Likes as petting arrive in a later milestone; neither touches scores or EXP.
         break;
     }
     if (raw.type === 'chat') this.sawPlayer(raw.userId, raw.nickname);
+  }
+
+  /**
+   * A finished gift streak, in any session state: it becomes an item for the
+   * giver's cat (their team at this moment), is stored, and the overlay thanks
+   * the giver. A viewer without a team is thanked and reminded to join, and no
+   * cat gets an item. Gifts never touch points, scores or EXP.
+   */
+  private receiveGift(gift: GiftEvent): void {
+    const catId = this.memberships.get(gift.userId)?.catId ?? null;
+    const item = catId === null ? null : resolveGift(gift, this.deps.gifts, this.roomEventTurn);
+    if (item?.category === 'roomEvent') this.roomEventTurn += 1;
+    this.deps.store.recordGift({
+      sessionId: this.sessionId,
+      userId: gift.userId,
+      giftName: gift.giftName,
+      giftId: gift.giftId,
+      repeatCount: gift.repeatCount,
+      diamonds: gift.diamonds,
+      catId,
+      itemId: item?.id ?? null,
+      createdAt: this.deps.clock.now(),
+    });
+    this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
+    // Care actions start from here: `item` for `catId`'s cat, or for all four
+    // cats when it is a room event.
   }
 
   /**
