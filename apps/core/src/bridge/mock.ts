@@ -1,4 +1,4 @@
-import { CHOICE_LETTERS, type LiveEvent } from '@miu/shared';
+import { CHOICE_LETTERS, type CatId, type LiveEvent, type SimulatedGift } from '@miu/shared';
 import type { LiveBridge } from './types.js';
 
 const MAX_JOIN_DELAY_MS = 3000;
@@ -67,6 +67,23 @@ export class MockBridge implements LiveBridge {
         this.emit({ type: 'chat', userId, nickname, avatar: '', text: team, ts: Date.now() }),
       );
     }
+  }
+
+  /**
+   * One finished gift streak from a fake giver: the giver of team `catId`
+   * comments the team number first (a no-op once they are in it), so the gift
+   * counts for that team; with `catId` null the giver has no team. Givers are
+   * fixed per team, so repeated gifts never inflate a team's size. During
+   * summary core ignores the team comment, so only a giver who joined earlier
+   * still has a team.
+   */
+  simulateGift(gift: SimulatedGift, repeatCount: number, catId: CatId | null): void {
+    const userId = `mock-giver-${catId ?? 'none'}`;
+    const nickname = catId === null ? 'giver_no_team' : `giver_team_${catId}`;
+    if (catId !== null) {
+      this.emit({ type: 'chat', userId, nickname, avatar: '', text: String(catId), ts: Date.now() });
+    }
+    this.emit({ type: 'gift', userId, nickname, ...gift, repeatCount, streakEnded: true, ts: Date.now() });
   }
 
   /**

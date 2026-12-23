@@ -113,6 +113,7 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       return;
     case 'admin.simulate':
     case 'admin.simulateViewers':
+    case 'admin.simulateGift':
     case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
@@ -129,6 +130,9 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
           return;
         case 'admin.simulateViewers':
           bridge.simulateViewers(message.count);
+          return;
+        case 'admin.simulateGift':
+          bridge.simulateGift(message.gift, message.repeatCount, message.catId);
           return;
         case 'admin.simulateAnswers': {
           const open = engine.openQuestion();

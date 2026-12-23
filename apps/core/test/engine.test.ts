@@ -2581,6 +2581,28 @@ describe("GameEngine with the mock bridge's simulated viewers", () => {
     ctx.bridge.simulateAnswers(open.question, open.endsAt - Date.now());
   }
 
+  it("turns the admin simulator's gifts into items for the chosen team, or thanks a giver without one", async () => {
+    const ctx = await withSimulatedViewers(questions);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 3, 2);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 150 }, 1, 4);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 1000 }, 3, 1);
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 1, null);
+
+    expect(ctx.ofType('gift.received').map((e) => [e.catId, e.item?.name ?? null])).toEqual([
+      [2, 'hạt khô'],
+      [4, 'cá hồi'],
+      [1, 'Mưa cá'],
+      [null, null],
+    ]);
+    expect(ctx.store.gifts().map((g) => [g.userId, g.catId, g.itemId, g.repeatCount])).toEqual([
+      ['mock-giver-2', 2, 'food-kibble', 3],
+      ['mock-giver-4', 4, 'food-salmon', 1],
+      ['mock-giver-1', 1, 'room-fish-rain', 3],
+      ['mock-giver-none', null, null, 1],
+    ]);
+  });
+
   it('offers the open question for simulation only while answers are accepted', async () => {
     const ctx = await withSimulatedViewers(questions);
     expect(ctx.engine.openQuestion()).toBeNull();
