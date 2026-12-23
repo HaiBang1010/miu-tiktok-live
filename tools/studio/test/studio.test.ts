@@ -9,14 +9,16 @@ import { checkClips } from '../src/check.js';
 import { unsupportedChars } from '../src/bitmap-font.js';
 import { generatePlaceholders } from '../src/placeholders.js';
 
-/** One cat, the default outfit, two states and its level-up clip: three clips. */
+/** One cat in two outfits, three states each, and its level-up clip: seven clips. */
 const tinyManifest: CatManifestEntry[] = [
   {
     id: 2,
     name: 'Miu Xám',
     color: '#64748B',
-    outfits: [{ id: 'default', tier: 0 }],
-    states: ['idle', 'dance'],
+    outfits: [
+      { id: 'default', unlockLevel: 1, border: '#64748B', states: ['idle', 'dance', 'sad'] },
+      { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#EC4899'], states: ['idle', 'dance', 'sad'] },
+    ],
     levelup: 'assets/cats/2/levelup.webm',
   },
 ];
@@ -39,6 +41,10 @@ describe('placeholder generator', () => {
     expect(written).toEqual([
       'assets/cats/2/default/idle.webm',
       'assets/cats/2/default/dance.webm',
+      'assets/cats/2/default/sad.webm',
+      'assets/cats/2/outfit-c/idle.webm',
+      'assets/cats/2/outfit-c/dance.webm',
+      'assets/cats/2/outfit-c/sad.webm',
       'assets/cats/2/levelup.webm',
     ]);
     for (const path of written) {
@@ -53,7 +59,28 @@ describe('placeholder generator', () => {
 
     const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
 
-    expect(report).toEqual({ checked: 3, failures: [] });
+    expect(report).toEqual({ checked: 7, failures: [] });
+  });
+
+  it('makes each outfit look different, so viewers can tell outfits apart', async () => {
+    await generatePlaceholders({ cats: tinyManifest, rootDir, ...clipFormat });
+
+    const defaultFrame = firstFrame(join(rootDir, 'assets/cats/2/default/idle.webm'));
+    const outfitFrame = firstFrame(join(rootDir, 'assets/cats/2/outfit-c/idle.webm'));
+    expect(outfitFrame.length).toBe(defaultFrame.length);
+    expect(differingPixels(defaultFrame, outfitFrame)).toBeGreaterThan(0.05);
+  });
+
+  it('reports an outfit missing one of its state clips', async () => {
+    await generatePlaceholders({ cats: tinyManifest, rootDir, ...clipFormat });
+    rmSync(join(rootDir, 'assets/cats/2/outfit-c/sad.webm'));
+
+    const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
+
+    expect(report).toEqual({
+      checked: 7,
+      failures: [{ path: 'assets/cats/2/outfit-c/sad.webm', problem: 'missing', detail: 'file not found' }],
+    });
   });
 
   it('reports a missing clip, a wrong size and a wrong frame rate, all in one report', async () => {
@@ -64,7 +91,7 @@ describe('placeholder generator', () => {
 
     const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
 
-    expect(report.checked).toBe(3);
+    expect(report.checked).toBe(7);
     expect(report.failures).toEqual([
       { path: 'assets/cats/2/default/idle.webm', problem: 'missing', detail: 'file not found' },
       { path: 'assets/cats/2/default/dance.webm', problem: 'size', detail: '64×64, expected 96×96' },
@@ -117,6 +144,24 @@ function clipSeconds(file: string): number {
   );
 }
 
+/** The first frame of a clip as raw RGB bytes. */
+function firstFrame(file: string): Buffer {
+  return execFileSync(process.env.FFMPEG_PATH ?? 'ffmpeg', [
+    ...['-hide_banner', '-loglevel', 'error', '-i', file],
+    ...['-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+  ]);
+}
+
+/** Share of pixels whose colour differs clearly between two frames of the same size. */
+function differingPixels(a: Buffer, b: Buffer): number {
+  let differing = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    const delta = Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!);
+    if (delta > 48) differing += 1;
+  }
+  return differing / (a.length / 3);
+}
+
 /** A plain test-pattern WebM, standing in for a badly exported clip. */
 function writeTestClip(
   file: string,
@@ -130,8 +175,9 @@ function writeTestClip(
 
 describe('placeholder clip labels', () => {
   it('come from the Vietnamese locale and draw with the bitmap font, diacritics included', () => {
-    expect(Object.keys(vi.placeholderClip).sort()).toEqual(['dance', 'idle', 'levelUp', 'sad']);
-    for (const label of Object.values(vi.placeholderClip)) {
+    const { outfit, ...stateLabels } = vi.placeholderClip;
+    expect(Object.keys(stateLabels).sort()).toEqual(['dance', 'idle', 'levelUp', 'sad']);
+    for (const label of [...Object.values(stateLabels), outfit(2), outfit(4), outfit(7), outfit(10)]) {
       expect(unsupportedChars(label), label).toEqual([]);
     }
   });
