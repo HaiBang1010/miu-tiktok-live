@@ -11,6 +11,8 @@ import {
   type CatPlayState,
   type CatView,
   type GameSnapshot,
+  type GiftCatalog,
+  type GiftEvent,
   type HostCommand,
   type LeaderboardView,
   type PlayerResultView,
@@ -39,6 +41,7 @@ import type {
   SessionCheckpoint,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
+import { resolveGift } from './gifts.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
 import { levelForExp, levelStartExp, outfitForLevel } from './progression.js';
@@ -69,6 +72,8 @@ import { roundWinner, sessionWinners } from './winners.js';
 export interface GameEngineDeps {
   game: GameConfig;
   cats: CatConfig[];
+  /** Items and gift rules: what a finished gift streak becomes. */
+  gifts: GiftCatalog;
   bridgeMode: BridgeMode;
   /** The music switch and master volume until the host changes them (from the audio config). */
   audio: AudioSettings;
@@ -121,8 +126,11 @@ interface OpenRound {
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
+/** The host commands the engine handles; the server restarts the bridge itself. */
+export type GameCommand = Exclude<HostCommand, { type: 'restartBridge' }>;
+
 type SessionCommand = Exclude<
-  HostCommand,
+  GameCommand,
   { type: 'resolveUnfinishedSession' | 'setMusic' | 'setMasterVolume' }
 >;
 
@@ -207,6 +215,8 @@ export class GameEngine {
   private lostRounds: number[] = [];
   /** The host's music switch and master volume; kept in memory only. */
   private audio: AudioSettings;
+  /** Room events shown since core started; picks the next one in rotation. */
+  private roomEventTurn = 0;
   /** Stages whose browser currently blocks their audio. */
   private readonly blockedStages = new Set<string>();
 
@@ -266,7 +276,7 @@ export class GameEngine {
   }
 
   /** Applies a host command from the admin panel. */
-  command(command: HostCommand): HostCommandResult {
+  command(command: GameCommand): HostCommandResult {
     if (command.type === 'resolveUnfinishedSession') return this.resolveUnfinished(command.choice);
     // Audio settings are independent of the session and apply in every state.
     if (command.type === 'setMusic') return this.setAudio({ ...this.audio, musicOn: command.enabled });
@@ -320,7 +330,14 @@ export class GameEngine {
         break;
       case 'connection':
         // Never ends a session: only the host does that.
-        this.bridge = { ...this.bridge, status: event.status, detail: event.detail };
+        // Rebuilt from the event, so an old attempt number never outlives a reconnect.
+        this.bridge = {
+          mode: this.bridge.mode,
+          status: event.status,
+          ...(event.detail !== undefined && { detail: event.detail }),
+          ...(event.attempt !== undefined && { attempt: event.attempt }),
+          ...(event.maxAttempts !== undefined && { maxAttempts: event.maxAttempts }),
+        };
         this.deps.emit({ type: 'bridge.status', bridge: this.bridge });
         break;
       case 'streamEnd':
@@ -330,13 +347,41 @@ export class GameEngine {
         }
         break;
       case 'gift':
+        // A streak counts once, when it ends.
+        if (event.streakEnded) this.receiveGift(event);
+        break;
       case 'like':
       case 'roomJoin':
-        // Handled in later milestones (gifts → items, likes → petting). They
-        // never touch scores or EXP.
+        // Likes as petting arrive in a later milestone; neither touches scores or EXP.
         break;
     }
     if (raw.type === 'chat') this.sawPlayer(raw.userId, raw.nickname);
+  }
+
+  /**
+   * A finished gift streak, in any session state: it becomes an item for the
+   * giver's cat (their team at this moment), is stored, and the overlay thanks
+   * the giver. A viewer without a team is thanked and reminded to join, and no
+   * cat gets an item. Gifts never touch points, scores or EXP.
+   */
+  private receiveGift(gift: GiftEvent): void {
+    const catId = this.memberships.get(gift.userId)?.catId ?? null;
+    const item = catId === null ? null : resolveGift(gift, this.deps.gifts, this.roomEventTurn);
+    if (item?.category === 'roomEvent') this.roomEventTurn += 1;
+    this.deps.store.recordGift({
+      sessionId: this.sessionId,
+      userId: gift.userId,
+      giftName: gift.giftName,
+      giftId: gift.giftId,
+      repeatCount: gift.repeatCount,
+      diamonds: gift.diamonds,
+      catId,
+      itemId: item?.id ?? null,
+      createdAt: this.deps.clock.now(),
+    });
+    this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
+    // Care actions start from here: `item` for `catId`'s cat, or for all four
+    // cats when it is a room event.
   }
 
   /**

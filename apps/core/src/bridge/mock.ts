@@ -1,4 +1,5 @@
-import { CHOICE_LETTERS, type LiveEvent } from '@miu/shared';
+import { CHOICE_LETTERS, type CatId, type LiveEvent, type SimulatedGift } from '@miu/shared';
+import type { RecordedEvent } from './recording.js';
 import type { LiveBridge } from './types.js';
 
 const MAX_JOIN_DELAY_MS = 3000;
@@ -18,9 +19,9 @@ interface FakeViewer {
 }
 
 /**
- * Bridge for development without a live stream. Events come only from the
- * admin panel: single injected events, a batch of fake viewers, or those
- * viewers answering the open question.
+ * Bridge for development without a live stream. Events come from the admin
+ * panel (single injected events, a batch of fake viewers, a gift, or those
+ * viewers answering the open question) or from replaying a recording.
  */
 export class MockBridge implements LiveBridge {
   readonly mode = 'mock' as const;
@@ -70,6 +71,23 @@ export class MockBridge implements LiveBridge {
   }
 
   /**
+   * One finished gift streak from a fake giver: the giver of team `catId`
+   * comments the team number first (a no-op once they are in it), so the gift
+   * counts for that team; with `catId` null the giver has no team. Givers are
+   * fixed per team, so repeated gifts never inflate a team's size. During
+   * summary core ignores the team comment, so only a giver who joined earlier
+   * still has a team.
+   */
+  simulateGift(gift: SimulatedGift, repeatCount: number, catId: CatId | null): void {
+    const userId = `mock-giver-${catId ?? 'none'}`;
+    const nickname = catId === null ? 'giver_no_team' : `giver_team_${catId}`;
+    if (catId !== null) {
+      this.emit({ type: 'chat', userId, nickname, avatar: '', text: String(catId), ts: Date.now() });
+    }
+    this.emit({ type: 'gift', userId, nickname, ...gift, repeatCount, streakEnded: true, ts: Date.now() });
+  }
+
+  /**
    * Every fake viewer comments one answer to the open question at a random
    * moment within `withinMs`: 60% of them (picked at random) answer right, the
    * rest pick a wrong letter or a wrong guess. A viewer whose team comment has
@@ -85,6 +103,31 @@ export class MockBridge implements LiveBridge {
         this.emit({ type: 'chat', userId, nickname, avatar: '', text, ts: Date.now() }),
       );
     });
+  }
+
+  /**
+   * Replays a recording through the normal event path, keeping the recorded
+   * spacing between events, `speed` times faster. Each event is stamped with
+   * the time it is replayed. Recorded connection events are skipped: they
+   * describe the original connection, not this one. `stop()` ends the replay.
+   */
+  replay(entries: readonly RecordedEvent[], speed: number): void {
+    const playable = entries.filter((entry) => entry.event.type !== 'connection');
+    const first = playable[0];
+    if (!first) return;
+    const startedAt = Date.now();
+    const dueAt = (entry: RecordedEvent) => startedAt + (entry.at - first.at) / speed;
+
+    let next = 0;
+    const playDue = () => {
+      while (next < playable.length && dueAt(playable[next] as RecordedEvent) <= Date.now()) {
+        this.emit(restamped((playable[next] as RecordedEvent).event, Date.now()));
+        next++;
+      }
+      const upcoming = playable[next];
+      if (upcoming) this.later(Math.max(0, dueAt(upcoming) - Date.now()), playDue);
+    };
+    playDue();
   }
 
   private wrongAnswer(question: SimulatedQuestion): string {
@@ -113,4 +156,8 @@ export class MockBridge implements LiveBridge {
     }, ms);
     this.timers.add(timer);
   }
+}
+
+function restamped(event: LiveEvent, ts: number): LiveEvent {
+  return 'ts' in event ? { ...event, ts } : event;
 }

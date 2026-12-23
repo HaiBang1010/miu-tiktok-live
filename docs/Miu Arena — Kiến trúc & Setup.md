@@ -500,6 +500,9 @@ SIGN_API_KEY=                      # nếu thư viện đọc live yêu cầu
 BRIDGE_MODE=mock                   # mock | tiktok
 CORE_PORT=4000
 DB_PATH=./data/miu.db
+RECORD_LIVE=0                      # 1: ghi mọi sự kiện live vào data/recordings/*.jsonl
+REPLAY_FILE=                       # chỉ chế độ mock: phát lại một bản ghi khi khởi động
+REPLAY_SPEED=1                     # phát lại nhanh gấp bao nhiêu lần (vd 5)
 ```
 
 **Bước 4 — Chạy thử không cần live:**

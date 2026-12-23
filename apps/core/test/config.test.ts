@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig, parseGameConfig, readGameConfig } from '../src/config.js';
+import {
+  loadConfig,
+  parseBridgeConfig,
+  parseEnv,
+  parseGameConfig,
+  readBridgeConfig,
+  readGameConfig,
+} from '../src/config.js';
 
 /** The week 1 rule keys, with the answer window already named after the `answering` state. */
 const minimal = {
@@ -101,5 +108,81 @@ describe('app config', () => {
     expect(config.cats.map((c) => c.id)).toEqual([1, 2, 3, 4]);
     expect(config.audio.defaults).toEqual({ musicOn: true, masterVolume: 1 });
     expect(config.bannedWords).toBeInstanceOf(Array);
+  });
+});
+
+describe('env', () => {
+  it('defaults to the mock bridge, which needs no channel', () => {
+    const env = parseEnv({});
+    expect(env.BRIDGE_MODE).toBe('mock');
+    expect(env.TIKTOK_USERNAME).toBe('');
+    expect(env.SIGN_API_KEY).toBe('');
+  });
+
+  it('requires TIKTOK_USERNAME in tiktok mode', () => {
+    expect(() => parseEnv({ BRIDGE_MODE: 'tiktok' })).toThrow(/TIKTOK_USERNAME/);
+    expect(() => parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: '  ' })).toThrow(/TIKTOK_USERNAME/);
+  });
+
+  it('reads the channel without a leading @, and the signing key as optional', () => {
+    expect(parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: '@miu.arena' }).TIKTOK_USERNAME).toBe(
+      'miu.arena',
+    );
+    const keyed = parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: 'miu', SIGN_API_KEY: 'k-123' });
+    expect(keyed.SIGN_API_KEY).toBe('k-123');
+  });
+
+  it('records and replays nothing by default', () => {
+    const env = parseEnv({});
+    expect(env.RECORD_LIVE).toBe(false);
+    expect(env.REPLAY_FILE).toBe('');
+    expect(env.REPLAY_SPEED).toBe(1);
+  });
+
+  it('reads the record flag, the replay file and the replay speed', () => {
+    expect(parseEnv({ RECORD_LIVE: '1' }).RECORD_LIVE).toBe(true);
+    expect(parseEnv({ RECORD_LIVE: 'true' }).RECORD_LIVE).toBe(true);
+    expect(parseEnv({ RECORD_LIVE: '0' }).RECORD_LIVE).toBe(false);
+    const replay = parseEnv({ REPLAY_FILE: ' data/recordings/a.jsonl ', REPLAY_SPEED: '5' });
+    expect(replay.REPLAY_FILE).toBe('data/recordings/a.jsonl');
+    expect(replay.REPLAY_SPEED).toBe(5);
+  });
+
+  it('rejects an unknown record flag, a speed that is not positive, and a replay outside mock mode', () => {
+    expect(() => parseEnv({ RECORD_LIVE: 'yes please' })).toThrow(/RECORD_LIVE/);
+    expect(() => parseEnv({ REPLAY_SPEED: '0' })).toThrow(/REPLAY_SPEED/);
+    expect(() => parseEnv({ REPLAY_SPEED: 'fast' })).toThrow(/REPLAY_SPEED/);
+    expect(() =>
+      parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: 'miu', REPLAY_FILE: 'data/recordings/a.jsonl' }),
+    ).toThrow(/REPLAY_FILE/);
+  });
+});
+
+describe('bridge config', () => {
+  it('loads the shipped config/bridge.json: retries after 5, 15, 30, 60 s, 10 attempts, 10 s streak timeout', () => {
+    const bridge = readBridgeConfig();
+    expect(bridge.reconnectDelaysSeconds).toEqual([5, 15, 30, 60]);
+    expect(bridge.maxReconnectAttempts).toBe(10);
+    expect(bridge.giftStreakTimeoutSeconds).toBe(10);
+  });
+
+  it('fills in the defaults for omitted keys', () => {
+    expect(parseBridgeConfig({})).toEqual({
+      reconnectDelaysSeconds: [5, 15, 30, 60],
+      maxReconnectAttempts: 10,
+      giftStreakTimeoutSeconds: 10,
+    });
+  });
+
+  it.each([
+    [{ reconnectDelaysSeconds: [] }, 'reconnectDelaysSeconds'],
+    [{ reconnectDelaysSeconds: [5, -1] }, 'reconnectDelaysSeconds'],
+    [{ maxReconnectAttempts: 0 }, 'maxReconnectAttempts'],
+    [{ maxReconnectAttempts: 2.5 }, 'maxReconnectAttempts'],
+    [{ giftStreakTimeoutSeconds: 0 }, 'giftStreakTimeoutSeconds'],
+  ])('rejects an invalid value with an error naming the key (%o)', (input, key) => {
+    expect(() => parseBridgeConfig(input, 'bridge.json')).toThrow(
+      new RegExp(`Invalid config bridge\\.json[\\s\\S]*${key}`),
+    );
   });
 });

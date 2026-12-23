@@ -32,6 +32,41 @@ describe('MockBridge', () => {
     expect(events.at(-1)).toEqual({ type: 'streamEnd', ts: 5 });
   });
 
+  it('sends a gift from a giver who first comments their team number, as one finished streak', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge();
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 5, 3);
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'chat', userId: 'mock-giver-3', text: '3' }),
+      expect.objectContaining({
+        type: 'gift',
+        userId: 'mock-giver-3',
+        giftId: 5655,
+        giftName: 'Rose',
+        diamonds: 1,
+        repeatCount: 5,
+        streakEnded: true,
+      }),
+    ]);
+  });
+
+  it('sends a gift from a giver without a team without any team comment', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge();
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 40 }, 1, null);
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'gift', userId: 'mock-giver-none', giftId: 0, diamonds: 40 }),
+    ]);
+  });
+
   it('simulates viewers that each join the room, then comment a team number', async () => {
     vi.useFakeTimers();
     const events: LiveEvent[] = [];

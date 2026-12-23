@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH } from '@miu/shared';
+import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH, type LiveEvent } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
+import { openRecordingFile, parseRecording, recordEvents, RECORDINGS_DIR } from './bridge/recording.js';
 import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
@@ -34,6 +35,7 @@ const hub: StageHub = new StageHub(() => engine.snapshot());
 const engine = new GameEngine({
   game: config.game,
   cats: config.cats,
+  gifts: config.gifts,
   bridgeMode: config.env.BRIDGE_MODE,
   audio: config.audio.defaults,
   sanitize: createSanitizer(config.bannedWords),
@@ -48,7 +50,46 @@ const engine = new GameEngine({
     repeatWindowDays: config.game.questions.repeatWindowDays,
   }),
 });
-const bridge = createBridge(config.env);
+const bridge = createBridge(config.env, config.bridge, (message) => app.log.warn(`bridge: ${message}`));
+// RECORD_LIVE=1: every event the bridge emits is also written to data/recordings/.
+const recording = config.env.RECORD_LIVE
+  ? openRecordingFile(join(ROOT_DIR, RECORDINGS_DIR), {
+      onError: (error) => app.log.error(error, 'recording write failed'),
+    })
+  : undefined;
+if (recording) app.log.info(`recording live events to ${recording.path}`);
+const handleEngineEvent = (event: LiveEvent) => engine.handle(event);
+const handleLiveEvent = recording ? recordEvents(handleEngineEvent, recording.sink) : handleEngineEvent;
+
+/**
+ * REPLAY_FILE (mock mode only): replays a recording through the mock bridge,
+ * so its events take the same path as live ones. Malformed lines are logged
+ * and skipped; a missing file stops core with a readable error.
+ */
+function startReplay(file: string, speed: number): void {
+  if (!(bridge instanceof MockBridge)) return;
+  const path = resolve(ROOT_DIR, file);
+  const { entries, problems } = parseRecording(readFileSync(path, 'utf8'));
+  for (const problem of problems) {
+    app.log.warn(`replay ${file} line ${problem.line} skipped: ${problem.message}`);
+  }
+  app.log.info(`replaying ${entries.length} events from ${file} at ${speed}x`);
+  bridge.replay(entries, speed);
+}
+
+/** Restarts in order, so two quick clicks never leave an old connection open. */
+let bridgeRestart: Promise<void> = Promise.resolve();
+
+/** "Kết nối lại": restarts the bridge, e.g. after it gave up reconnecting. */
+function restartBridge(): Promise<void> {
+  bridgeRestart = bridgeRestart
+    .catch(() => {})
+    .then(async () => {
+      await bridge.stop();
+      await bridge.start(handleLiveEvent);
+    });
+  return bridgeRestart;
+}
 
 /** Simulated answers all arrive at least this long before the answer window closes. */
 const SIMULATED_ANSWER_MARGIN_MS = 1000;
@@ -97,6 +138,13 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
         sendError(socket, 'host commands require role admin');
         return;
       }
+      if (message.command.type === 'restartBridge') {
+        restartBridge().catch((error: unknown) => {
+          app.log.error(error, 'bridge restart failed');
+          sendError(socket, 'bridge restart failed');
+        });
+        return;
+      }
       const result = engine.command(message.command);
       if (!result.ok) sendError(socket, result.error);
       return;
@@ -112,6 +160,7 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       return;
     case 'admin.simulate':
     case 'admin.simulateViewers':
+    case 'admin.simulateGift':
     case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
@@ -128,6 +177,9 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
           return;
         case 'admin.simulateViewers':
           bridge.simulateViewers(message.count);
+          return;
+        case 'admin.simulateGift':
+          bridge.simulateGift(message.gift, message.repeatCount, message.catId);
           return;
         case 'admin.simulateAnswers': {
           const open = engine.openQuestion();
@@ -182,12 +234,14 @@ if (existsSync(stageDist)) {
 }
 
 app.log.info(`loaded ${questions.length} approved questions into the question bank`);
-await bridge.start((event) => engine.handle(event));
+await bridge.start(handleLiveEvent);
+if (config.env.REPLAY_FILE !== '') startReplay(config.env.REPLAY_FILE, config.env.REPLAY_SPEED);
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 
 const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);
   await bridge.stop();
+  await recording?.close();
   await app.close();
   store.close();
   process.exit(0);

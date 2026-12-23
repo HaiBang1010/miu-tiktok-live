@@ -24,3 +24,43 @@ describe('client messages: audio', () => {
     expect(clientMessageSchema.safeParse(message).success).toBe(false);
   });
 });
+
+describe('client messages: gift simulator', () => {
+  const simulateGift = (overrides: Record<string, unknown> = {}) => ({
+    type: 'admin.simulateGift',
+    gift: { giftId: 5655, giftName: 'Rose', diamonds: 1 },
+    repeatCount: 5,
+    catId: 2,
+    ...overrides,
+  });
+
+  it.each([
+    ['a configured gift from a giver in a team', simulateGift()],
+    ['an unknown gift from a giver without a team', simulateGift({ gift: { giftId: 0, giftName: 'Mystery', diamonds: 3000 }, catId: null })],
+  ])('accepts %s', (_name, message) => {
+    expect(clientMessageSchema.safeParse(message).success).toBe(true);
+  });
+
+  it.each([
+    ['a repeat count of 0', simulateGift({ repeatCount: 0 })],
+    ['a team that does not exist', simulateGift({ catId: 5 })],
+    ['negative diamonds', simulateGift({ gift: { giftId: 0, giftName: 'Mystery', diamonds: -1 } })],
+    ['a gift without a name', simulateGift({ gift: { giftId: 0, giftName: '', diamonds: 1 } })],
+  ])('rejects %s', (_name, message) => {
+    expect(clientMessageSchema.safeParse(message).success).toBe(false);
+  });
+});
+
+describe('client messages: bridge', () => {
+  it('accepts the host command that restarts the bridge ("Kết nối lại")', () => {
+    expect(
+      clientMessageSchema.safeParse({ type: 'host.command', command: { type: 'restartBridge' } }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an unknown bridge command', () => {
+    expect(
+      clientMessageSchema.safeParse({ type: 'host.command', command: { type: 'reconnectBridge' } }).success,
+    ).toBe(false);
+  });
+});
