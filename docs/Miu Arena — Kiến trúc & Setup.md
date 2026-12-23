@@ -231,8 +231,8 @@ type LiveEvent =
 | `round.closed` | `answer`, `correctPlayers`, `teamScores`, `comebackCatIds`, `winnerCatId`, `topPlayers` | Tô xanh đáp án đúng, banner đội thắng vòng, người đúng nhanh nhất, điểm vòng trên ô mèo; SFX hiện đáp án |
 | `team.reminder` | `nicknames`, `others` | Toast nhắc gộp cho người chưa có đội (tối đa 1 dòng mỗi vòng) |
 | `player.score` | `nickname`, `catId`, `points`, `rank` | Toast trả lời `!diem` |
-| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds`, `catExpGained`, `levelUps` | Màn tổng kết khi bấm End: đội thắng, điểm đội, top 3, EXP mỗi mèo nhận, dòng lên cấp |
-| `cats.updated` | `cats` (cấp, `exp`, `levelStartExp`, `nextLevelExp`, `outfitId`) | Cập nhật cấp và thanh EXP trên ô mèo; gửi khi vào `summary`, trước mọi `cat.levelup` |
+| `session.result` | `teams`, `winnerCatIds`, `players`, `rounds`, `catExpGained`, `levelUps` (`catId`, `level`, `outfitId`) | Màn tổng kết khi bấm End: đội thắng, điểm đội, top 3, EXP mỗi mèo nhận, dòng lên cấp |
+| `cats.updated` | `cats` (cấp, `exp`, `levelStartExp`, `nextLevelExp`, `outfitId`) | Cập nhật cấp và thanh EXP trên ô mèo; gửi khi vào `summary`, trước mọi `cat.levelup`. Mèo vẫn mặc trang phục cũ; trang phục vừa mở khóa đến sau bằng `cat.outfit` |
 | `admin.warning` | `kind`, `text` | Chỉ admin: live đã dừng, hết câu hỏi chưa dùng trong 7 ngày, overlay bị chặn âm thanh (`audioBlocked`) |
 | `admin.warningCleared` | `kind` | Chỉ admin: gỡ cảnh báo khi vấn đề đã hết (vd âm thanh phát lại được) |
 | `audio.settings` | `musicOn`, `masterVolume` | Bật/tắt nhạc nền, đổi âm lượng tổng |
@@ -242,8 +242,8 @@ type LiveEvent =
 | `cat.needs` | `catId`, `full`, `fun`, `clean`, `happy` | Cập nhật 3 thanh nhu cầu, hào quang |
 | `team.home` | `catId`, `items` | Vẽ lại đồ trang trí trong ô của đội |
 | `room.event` | `kind` (vd fish-rain, buffet, disco), `byNickname` | Hiệu ứng toàn màn hình, cả 4 mèo cùng diễn |
-| `cat.outfit` | `catId`, `outfitId`, `byNickname` | Đổi trang phục + tên người tặng |
-| `cat.levelup` | `catId`, `level`, `unlocked` (thêm khi có phần thưởng cấp) | Phát clip lên cấp một lần rồi về clip cũ, toast lên cấp; SFX một lần cho cả đợt |
+| `cat.levelup` | `catId`, `level`, `outfitId` (trang phục lần lên cấp này mở khóa, `null` nếu không có) | Phát clip lên cấp một lần rồi về clip cũ, toast "<mèo> lên cấp N!", hoặc "<mèo> lên cấp N, mặc đồ mới!" khi mở khóa trang phục; SFX một lần cho cả đợt. Core gửi liền mọi `cat.levelup` của phiên, trước mọi `cat.outfit` |
+| `cat.outfit` | `catId`, `outfitId` | Mèo mặc trang phục vừa mở khóa khi lên cấp. Overlay giữ trang phục cũ (viền ô) đến hết clip lên cấp rồi mới đổi sang trang phục mới; quà không bao giờ đổi trang phục |
 | `leaderboard` | `teams`, `players` (top 5) | Bảng xếp hạng trượt vào lúc `intermission` |
 | `viewer.followed` | `userId`, `nickname` | Toast follow; overlay tự viết dòng chữ và cắt nickname như mọi toast có nickname |
 | `toast` | `kind`, `text` | Thông báo ngắn core viết sẵn chữ, không chứa nickname (quà lớn, thông báo khác) |
@@ -357,7 +357,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 
 - Đường dẫn clip lấy từ manifest và trang phục hiện tại của mèo (`outfitId` trong snapshot và trong `cat.play`): `assets/cats/<catId>/<outfitId>/<state>.webm`. Trạng thái nào manifest không có clip thì phát idle. Nhờ vậy trang phục từ quà (tuần 4) chỉ cần thêm dòng manifest và clip.
 - Đổi trạng thái: chuyển clip ngay, clip mới crossfade đè lên clip cũ trong khoảng 150ms.
-- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc.
+- Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc. Lần lên cấp mở khóa trang phục: clip lên cấp phát với viền ô của trang phục cũ, hết clip thì mèo hiện trong trang phục mới với viền mới.
 - Khi đang tạm dừng, cả 4 mèo phát idle dù core yêu cầu clip nào.
 - Clip lỗi hoặc thiếu file: ô hiện hình tròn tĩnh màu đội kèm tên mèo, overlay không bị vỡ.
 - Clip và âm thanh do core phục vụ tại `/assets/cats/…` và `/assets/sfx/…` (mục 4).
