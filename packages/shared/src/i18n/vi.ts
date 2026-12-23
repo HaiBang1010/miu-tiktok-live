@@ -99,6 +99,9 @@ export const vi = {
     idle: 'Nghỉ',
     dance: 'Nhảy',
     sad: 'Buồn',
+    eat: 'Ăn',
+    play: 'Chơi',
+    groom: 'Chải lông',
     levelUp: 'Lên cấp',
     /** Third line on the clips of an outfit unlocked by levelling up: the level it unlocks at. */
     outfit: (unlockLevel: number) => `Đồ cấp ${unlockLevel}`,
