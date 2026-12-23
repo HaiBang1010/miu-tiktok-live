@@ -39,6 +39,9 @@ export interface BridgeView {
   mode: BridgeMode;
   status: ConnectionStatus;
   detail?: string;
+  /** While reconnecting or not live: the retry being waited for; after giving up: the last one. */
+  attempt?: number;
+  maxAttempts?: number;
 }
 
 /**

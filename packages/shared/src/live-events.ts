@@ -47,12 +47,28 @@ export const viewersEventSchema = z.object({
   ts: z.number().int().nonnegative(),
 });
 
-export const connectionStatusSchema = z.enum(['connected', 'disconnected', 'error']);
+/**
+ * Bridge connection status. `notLive`: the channel is not live, retries
+ * follow. `reconnecting`: the connection failed or dropped, a retry follows.
+ * `error`: the bridge gave up after its last attempt and waits for the host's
+ * restart ("Kết nối lại").
+ */
+export const connectionStatusSchema = z.enum([
+  'connected',
+  'disconnected',
+  'notLive',
+  'reconnecting',
+  'error',
+]);
 
 export const connectionEventSchema = z.object({
   type: z.literal('connection'),
   status: connectionStatusSchema,
   detail: z.string().optional(),
+  /** The retry the bridge waits for (1-based), or the last one when it gave up. */
+  attempt: z.number().int().positive().optional(),
+  /** How many retries the bridge makes before it gives up. */
+  maxAttempts: z.number().int().positive().optional(),
 });
 
 /**

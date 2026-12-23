@@ -199,6 +199,24 @@ describe('GameEngine', () => {
     expect(snapshot.viewers).toBe(42);
     expect(snapshot.bridge).toMatchObject({ mode: 'mock', status: 'connected' });
   });
+
+  it('shows the reconnect attempt in the bridge status, and drops it once connected again', () => {
+    const { engine, ofType } = setup();
+    engine.handle({ type: 'connection', status: 'notLive', attempt: 2, maxAttempts: 10, detail: 'offline' });
+    expect(engine.snapshot().bridge).toEqual({
+      mode: 'mock',
+      status: 'notLive',
+      attempt: 2,
+      maxAttempts: 10,
+      detail: 'offline',
+    });
+    engine.handle({ type: 'connection', status: 'connected', detail: '@miu' });
+    expect(engine.snapshot().bridge).toEqual({ mode: 'mock', status: 'connected', detail: '@miu' });
+    expect(ofType('bridge.status').at(-1)).toEqual({
+      type: 'bridge.status',
+      bridge: { mode: 'mock', status: 'connected', detail: '@miu' },
+    });
+  });
 });
 
 describe('GameEngine session', () => {
