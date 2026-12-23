@@ -119,6 +119,15 @@ const gameConfigSchema = z.object({
     scoreCooldownSeconds: z.number().nonnegative(),
     menuCooldownSeconds: z.number().nonnegative(),
   }),
+  /** Care actions: what a cat does with an item from a gift. */
+  care: z
+    .object({
+      /** Care actions one cat can have waiting; a gift beyond this is still stored and thanked. */
+      maxQueuedActions: z.number().int().positive().default(5),
+      /** How long one care action (or a room event's dance) plays. */
+      actionSeconds: z.number().positive().default(4),
+    })
+    .prefault({}),
 });
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 

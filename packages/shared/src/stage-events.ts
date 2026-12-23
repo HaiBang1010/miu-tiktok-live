@@ -1,4 +1,4 @@
-import type { CatOutfit } from './cat-manifest.js';
+import type { CareClipState, CatOutfit } from './cat-manifest.js';
 import type { Item } from './gift-config.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
@@ -99,8 +99,11 @@ export interface RoundResultView {
   topPlayers: PlayerResultView[];
 }
 
-/** Which clip a cat plays. More states (happy, level-up) arrive with later milestones. */
-export type CatPlayState = 'idle' | 'dance' | 'sad';
+/**
+ * Which clip a cat plays: its game state (idle, dance, sad) or a care action
+ * (eat, play, groom). A room event makes the cats dance.
+ */
+export type CatPlayState = 'idle' | 'dance' | 'sad' | CareClipState;
 
 export interface TeamStandingView {
   catId: CatId;
@@ -180,7 +183,7 @@ export interface GameSnapshot {
   round: RoundView | null;
   /** The leaderboard as last published (at intermission); all zero before the first round. */
   leaderboard: LeaderboardView;
-  /** The clip each cat is playing. */
+  /** The clip each cat is playing, care actions included. */
   catPlay: Record<CatId, CatPlayState>;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
@@ -246,7 +249,9 @@ export type StageEvent =
   /**
    * A cat switches clip: at celebrate the round winner dances and the other cats
    * look sad; through summary the session winners dance and the others look sad
-   * (all idle with no session winner); otherwise every cat is idle.
+   * (all idle with no session winner); otherwise, and while the host pauses,
+   * every cat is idle. A care action (eat, play, groom, or a room event's
+   * dance) shows instead for its length, except through celebrate and summary.
    */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
   /** Published at intermission, and reset to zero when the session returns to idle. */

@@ -80,6 +80,9 @@ describe('game config', () => {
     ['questions', { maxPromptLength: 0 }, 'maxPromptLength'],
     ['questions', { maxPromptLength: 90.5 }, 'maxPromptLength'],
     ['progression', { ...minimal.progression, weeklyResetUtcOffsetHours: 15 }, 'weeklyResetUtcOffsetHours'],
+    ['care', { maxQueuedActions: 0 }, 'maxQueuedActions'],
+    ['care', { maxQueuedActions: 2.5 }, 'maxQueuedActions'],
+    ['care', { actionSeconds: 0 }, 'actionSeconds'],
   ])('rejects an invalid %s value with an error naming the key', (group, value, key) => {
     expect(() => parseGameConfig({ ...minimal, [group]: value }, 'game.json')).toThrow(
       new RegExp(`Invalid config game\\.json[\\s\\S]*${key}`),
@@ -92,6 +95,15 @@ describe('game config', () => {
     expect(
       parseGameConfig({ ...minimal, questions: { maxPromptLength: 120 } }).questions.maxPromptLength,
     ).toBe(120);
+  });
+
+  it('queues at most 5 care actions per cat, each playing for 4 s, in the shipped config and by default', () => {
+    expect(readGameConfig().care).toEqual({ maxQueuedActions: 5, actionSeconds: 4 });
+    expect(parseGameConfig(minimal).care).toEqual({ maxQueuedActions: 5, actionSeconds: 4 });
+    expect(parseGameConfig({ ...minimal, care: { maxQueuedActions: 3, actionSeconds: 2.5 } }).care).toEqual({
+      maxQueuedActions: 3,
+      actionSeconds: 2.5,
+    });
   });
 
   it('rejects the old questionSeconds key, naming the answeringSeconds it replaces', () => {

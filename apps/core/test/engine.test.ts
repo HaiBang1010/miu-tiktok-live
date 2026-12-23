@@ -55,6 +55,7 @@ const game = {
   questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
   commands: { scoreCooldownSeconds: 30 },
+  care: { maxQueuedActions: 5, actionSeconds: 4 },
   progression: {
     levelBase: 500,
     levelExponent: 1.5,
@@ -2037,6 +2038,279 @@ describe('GameEngine gifts', () => {
     engine.handle(chat('u1', '1'));
     engine.handle(gift('u1'));
     engine.handle(gift('u2'));
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine care actions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Shipped gifts: a Rose is food, a Finger Heart a toy, a TikTok a grooming; 3,000 diamonds is a room event. */
+  const GIFTS = {
+    food: { giftId: 5655, giftName: 'Rose', diamonds: 1 },
+    toy: { giftId: 5487, giftName: 'Finger Heart', diamonds: 5 },
+    grooming: { giftId: 5269, giftName: 'TikTok', diamonds: 1 },
+    roomEvent: { giftId: 1, giftName: 'Lion', diamonds: 29999 },
+  } as const;
+
+  /** An engine with each listed viewer in their team, and a way for them to send a finished gift. */
+  function withTeams(teams: Record<string, 1 | 2 | 3 | 4>) {
+    const ctx = setup();
+    for (const [userId, catId] of Object.entries(teams)) ctx.engine.handle(ctx.chat(userId, String(catId)));
+    const send = (userId: string, kind: keyof typeof GIFTS) =>
+      ctx.engine.handle({
+        type: 'gift',
+        userId,
+        nickname: userId,
+        ...GIFTS[kind],
+        repeatCount: 1,
+        streakEnded: true,
+        ts: 0,
+      });
+    /** The clips one cat was told to play, in order. */
+    const playsOf = (catId: number) => ctx.ofType('cat.play').filter((e) => e.catId === catId).map((e) => e.state);
+    return { ...ctx, send, playsOf };
+  }
+
+  it("makes the giver's cat eat for the configured action length, then return to idle", () => {
+    const { engine, send, ofType } = withTeams({ u1: 2 });
+    send('u1', 'food');
+
+    expect(ofType('cat.play')).toEqual([{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }]);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'eat', 3: 'idle', 4: 'idle' });
+
+    vi.advanceTimersByTime(3_999);
+    expect(engine.snapshot().catPlay[2]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+    expect(ofType('cat.play').at(-1)).toEqual({ type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' });
+  });
+
+  it('gives no cat a care action for a gift from a viewer without a team, room events included', () => {
+    const { engine, send, ofType } = withTeams({});
+    send('u9', 'food');
+    send('u9', 'roomEvent');
+    expect(ofType('gift.received')).toHaveLength(2);
+    expect(ofType('cat.play')).toEqual([]);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('plays a cat\'s care actions one at a time in the order the gifts ended, each for the action length', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1, u2: 1 });
+    send('u1', 'toy');
+    send('u2', 'grooming');
+    send('u1', 'food');
+    expect(playsOf(1)).toEqual(['play']);
+
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom', 'eat']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom', 'eat', 'idle']);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('plays each cat\'s care actions side by side, from its own queue', () => {
+    const { send, playsOf } = withTeams({ u1: 1, u3: 3 });
+    send('u1', 'food');
+    vi.advanceTimersByTime(1_000);
+    send('u3', 'toy');
+    expect(playsOf(1)).toEqual(['eat']);
+    expect(playsOf(3)).toEqual(['play']);
+
+    vi.advanceTimersByTime(3_000);
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+    expect(playsOf(3)).toEqual(['play']);
+    vi.advanceTimersByTime(1_000);
+    expect(playsOf(3)).toEqual(['play', 'idle']);
+  });
+
+  it('keeps at most five care actions waiting per cat; a gift beyond that is still stored and thanked', () => {
+    const { engine, send, ofType, store } = withTeams({ u1: 4, u2: 2 });
+    for (let i = 0; i < 8; i += 1) send('u1', 'food');
+    send('u2', 'food');
+
+    expect(ofType('gift.received')).toHaveLength(9);
+    expect(store.gifts()).toHaveLength(9);
+    expect(store.gifts().filter((g) => g.catId === 4)).toHaveLength(8);
+    // One eating now and five waiting: six care actions of 4 s each; the other two gifts add none.
+    vi.advanceTimersByTime(23_999);
+    expect(engine.snapshot().catPlay[4]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[4]).toBe('idle');
+    // Another cat's queue is its own.
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+  });
+
+  it('plays care actions in the lobby, while answering, at reveal and in intermission', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    const eatsIn = (state: string) => {
+      expect(engine.snapshot().session.state).toBe(state);
+      send('u1', 'food');
+      expect(engine.snapshot().catPlay[1]).toBe('eat');
+      vi.advanceTimersByTime(4_000);
+      expect(engine.snapshot().catPlay[1]).toBe('idle');
+    };
+
+    eatsIn('lobby');
+    engine.command({ type: 'nextRound' });
+    eatsIn('answering');
+    vi.advanceTimersByTime(16_000);
+    eatsIn('reveal');
+    // Nobody answered, so the round skips the celebration.
+    eatsIn('intermission');
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat', 'idle', 'eat', 'idle', 'eat', 'idle']);
+  });
+
+  it('holds care actions through the celebration, then plays them, the one cut short again in full', () => {
+    const { engine, chat, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(22_000);
+    send('u1', 'food');
+    expect(playsOf(1)).toEqual(['eat']);
+
+    // The round winner dances at once; the meal waits.
+    vi.advanceTimersByTime(2_000);
+    expect(engine.snapshot().session.state).toBe('celebrate');
+    expect(playsOf(1)).toEqual(['eat', 'dance']);
+    send('u1', 'toy');
+    vi.advanceTimersByTime(5_999);
+    expect(playsOf(1)).toEqual(['eat', 'dance']);
+
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat', 'play']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat', 'play', 'idle']);
+  });
+
+  it('holds care actions through the summary and its level-up clips, then plays them once back in idle', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    send('u1', 'food');
+    vi.advanceTimersByTime(1_000);
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session.state).toBe('summary');
+    // No team scored, so every cat shows idle through the summary.
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+    send('u1', 'grooming');
+    vi.advanceTimersByTime(19_999);
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().session.state).toBe('idle');
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat']);
+    vi.advanceTimersByTime(8_000);
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat', 'groom', 'idle']);
+  });
+
+  it('makes all four cats dance together for a room event, ahead of the care actions waiting', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1, u2: 2 });
+    send('u1', 'food');
+    send('u1', 'toy');
+    vi.advanceTimersByTime(1_000);
+    send('u2', 'roomEvent');
+    // The cats wait for cat 1 to finish eating, so that they dance together.
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'eat', 2: 'idle', 3: 'idle', 4: 'idle' });
+
+    vi.advanceTimersByTime(3_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'play', 2: 'idle', 3: 'idle', 4: 'idle' });
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'play', 'idle']);
+    for (const catId of [2, 3, 4]) expect(playsOf(catId)).toEqual(['dance', 'idle']);
+  });
+
+  it('adds a room event even when a queue is full, and plays room events one after another', () => {
+    const { engine, send } = withTeams({ u1: 1, u2: 2 });
+    for (let i = 0; i < 7; i += 1) send('u1', 'food');
+    send('u1', 'roomEvent');
+    send('u2', 'roomEvent');
+
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'eat', 2: 'idle', 3: 'idle', 4: 'idle' });
+    // Then the five meals that were waiting.
+    vi.advanceTimersByTime(19_999);
+    expect(engine.snapshot().catPlay[1]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[1]).toBe('idle');
+  });
+
+  it('holds a room event through the celebration, then all four cats dance together', () => {
+    const { engine, chat, send } = withTeams({ u1: 1, u2: 2 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(23_000);
+    send('u2', 'roomEvent');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+
+    // Cut short by the celebration: the winner dances, the others look sad.
+    vi.advanceTimersByTime(1_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('shows every cat idle while the host pauses, but still plays care actions', () => {
+    const { engine, chat, send, playsOf } = withTeams({ u1: 1, u2: 2 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.command({ type: 'pause' });
+    send('u2', 'toy');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'play', 3: 'idle', 4: 'idle' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+
+    engine.command({ type: 'resume' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(24_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    // Paused in the celebration: every cat idle, and care actions still wait for intermission.
+    engine.command({ type: 'pause' });
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+    send('u2', 'grooming');
+    vi.advanceTimersByTime(10_000);
+    expect(playsOf(2)).toEqual(['play', 'idle', 'sad', 'idle']);
+
+    engine.command({ type: 'resume' });
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(playsOf(2)).toEqual(['play', 'idle', 'sad', 'idle', 'sad', 'groom']);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot while care actions play', () => {
+    const { engine, events, send } = withTeams({ u1: 1, u2: 2 });
+    const initial = engine.snapshot();
+    send('u1', 'food');
+    send('u1', 'toy');
+    vi.advanceTimersByTime(1_000);
+    send('u2', 'roomEvent');
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'pause' });
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(5_000);
     expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
   });
 });
