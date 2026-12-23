@@ -15,7 +15,7 @@ The group of players backing one cat during a single session, identified by that
 _Avoid_: Cat (when meaning the group), squad, house
 
 **Cat clip**:
-A pre-made, silent, looping video of one cat in one outfit performing one state (idle, dance, sad, level-up, or a care action), starting and ending on the same neutral pose.
+A pre-made, silent video of one cat performing one state, starting and ending on the same neutral pose: idle, dance, sad or a care action loop in one outfit, and the level-up clip plays once in any outfit.
 _Avoid_: Animation, video, sprite
 
 **Outfit**:
@@ -29,7 +29,7 @@ _Avoid_: Dummy clip, mock clip
 ### Overlay
 
 **Stage**:
-The 1080×1920 transparent overlay that viewers see on the stream; it only renders what core sends.
+The 1080×1920 overlay that viewers see on the stream, with its own background; it only renders what core sends.
 _Avoid_: Screen, scene, canvas
 
 **Safe area**:
@@ -157,7 +157,7 @@ A run of the same gift sent back to back by one viewer, handled once when it end
 _Avoid_: Combo, combo gift
 
 **Item**:
-What a gift turns into for the giver's cat: something to eat, something to play with, a grooming, or a room event, each with a tier.
+What a gift turns into for the giver's cat: something to eat, something to play with, or a grooming, each with a tier from 1 to 4, or a room event, which has none.
 _Avoid_: Reward, prop (the prop is only its picture)
 
 **Care action**:
