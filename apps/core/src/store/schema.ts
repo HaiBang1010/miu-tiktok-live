@@ -22,7 +22,6 @@ export const cats = sqliteTable('cats', {
   name: text('name').notNull(),
   level: integer('level').notNull().default(1),
   exp: integer('xp').notNull().default(0),
-  outfitId: text('outfit_id'),
   full: integer('full').notNull().default(100),
   fun: integer('fun').notNull().default(100),
   clean: integer('clean').notNull().default(100),

@@ -110,3 +110,39 @@ describe('the week 4 gifts migration', () => {
     expect(columns.map((c) => c.name)).not.toContain('outfit_by_user');
   });
 });
+
+describe('the cat outfit column migration', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'miu-migrate-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps every cat and its EXP, and drops outfit_id: the outfit always comes from the level', () => {
+    const path = join(dir, 'miu.db');
+    migrateUpTo(path, dir, '0003_gifts');
+    const old = new Database(path);
+    const insert = old.prepare(
+      'INSERT INTO cats (id, name, level, xp, outfit_id, full, fun, clean) VALUES (?, ?, ?, ?, ?, 90, 80, 70)',
+    );
+    insert.run(1, 'Miu Cam', 4, 3200, null);
+    insert.run(2, 'Miu Xám', 2, 1500, 'outfit-a');
+    old.close();
+
+    const store = openStore(path);
+    expect(store.cats()).toEqual([
+      { id: 1, name: 'Miu Cam', exp: 3200, level: 4 },
+      { id: 2, name: 'Miu Xám', exp: 1500, level: 2 },
+    ]);
+    store.close();
+
+    const migrated = new Database(path);
+    const columns = migrated.prepare('PRAGMA table_info(cats)').all() as { name: string }[];
+    const needs = migrated.prepare('SELECT full, fun, clean FROM cats WHERE id = 2').get();
+    migrated.close();
+    expect(columns.map((c) => c.name)).not.toContain('outfit_id');
+    expect(needs).toEqual({ full: 90, fun: 80, clean: 70 });
+  });
+});
