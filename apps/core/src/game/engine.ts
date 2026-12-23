@@ -189,6 +189,11 @@ export class GameEngine {
   private readonly sightings = new Map<string, Sighting>();
   /** Every cat's lifetime EXP and level, as stored. */
   private catProgress: Record<CatId, CatProgress>;
+  /**
+   * The outfit each cat wears: the highest its level unlocks, so it follows cat
+   * EXP and needs no storage. At End it switches only after the level-up.
+   */
+  private readonly wornOutfits: Record<CatId, string>;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
@@ -225,6 +230,7 @@ export class GameEngine {
       return { id, exp, level: levelForExp(exp, deps.game.progression) };
     };
     this.catProgress = byTeam(progressOf);
+    this.wornOutfits = byTeam((id) => this.unlockedOutfit(id));
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
@@ -740,7 +746,13 @@ export class GameEngine {
     };
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
     this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
-    for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
+    // Every level-up goes out before any new outfit, so the stage plays the level-up clips together.
+    for (const levelUp of levelUps) this.deps.emit({ type: 'cat.levelup', ...levelUp });
+    for (const { catId, outfitId } of levelUps) {
+      if (outfitId === null) continue;
+      this.wornOutfits[catId] = outfitId;
+      this.deps.emit({ type: 'cat.outfit', catId, outfitId });
+    }
   }
 
   /**
@@ -769,7 +781,8 @@ export class GameEngine {
 
   /**
    * Stores the ended session with its cat and player EXP. Returns the EXP each
-   * cat earned and the cats that reached a new level.
+   * cat earned and the cats that reached a new level, with the outfit each
+   * level-up unlocks.
    */
   private applyProgression(
     outcome: SessionOutcome,
@@ -788,7 +801,13 @@ export class GameEngine {
       this.catProgress,
     );
     this.catProgress = cats;
-    return { catExpGained, levelUps };
+    return {
+      catExpGained,
+      levelUps: levelUps.map(({ catId, level }) => {
+        const unlocked = this.unlockedOutfit(catId);
+        return { catId, level, outfitId: unlocked === this.wornOutfits[catId] ? null : unlocked };
+      }),
+    };
   }
 
   /** Every cat as the overlay shows it: its look, level and progress towards the next level. */
@@ -804,7 +823,7 @@ export class GameEngine {
         exp,
         levelStartExp: levelStartExp(level, rules),
         nextLevelExp: levelStartExp(level + 1, rules),
-        outfitId: this.outfitOf(id),
+        outfitId: this.wornOutfits[id],
         outfits: outfits.map((o) => ({ ...o, states: [...o.states] })),
       };
     });
@@ -850,11 +869,11 @@ export class GameEngine {
   private playCat(catId: CatId, state: CatPlayState): void {
     if (this.catPlay[catId] === state) return;
     this.catPlay[catId] = state;
-    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.outfitOf(catId) });
+    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.wornOutfits[catId] });
   }
 
-  /** The outfit a cat wears: the highest its level unlocks, so it follows cat EXP and needs no storage. */
-  private outfitOf(catId: CatId): string {
+  /** The highest outfit the cat's level unlocks. */
+  private unlockedOutfit(catId: CatId): string {
     const outfits = this.deps.cats.find((c) => c.id === catId)?.outfits ?? [];
     return outfits.length > 0 ? outfitForLevel(outfits, this.catProgress[catId].level).id : DEFAULT_OUTFIT_ID;
   }

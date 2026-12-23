@@ -198,8 +198,11 @@ export interface PresenterState {
   lastEventType: StageEventType | null;
   /** When `takeCues` last ran; null before its first call. */
   cuedUntil: number | null;
-  /** The latest batch of level-ups: these cats play their level-up clip together from `startedAt`. */
-  levelUps: { catIds: CatId[]; startedAt: number } | null;
+  /**
+   * The latest batch of level-ups: these cats play their level-up clip together
+   * from `startedAt`, each in the outfit it wore when its level-up arrived.
+   */
+  levelUps: { catIds: CatId[]; startedAt: number; outfitsBefore: Partial<Record<CatId, string>> } | null;
   /** Gift thank-you lines shown so far per kind; picks each kind's next template. */
   giftLines: Record<GiftLine, number>;
 }
@@ -404,10 +407,14 @@ export function createStagePresenter(
     return state.lastEventType === 'cat.levelup' && batch !== null && now < batch.startedAt + levelUpMs;
   }
 
-  /** The cats whose level-up clip plays at `now`. */
-  function levelUpPlaying({ levelUps }: PresenterState, now: number): ReadonlySet<CatId> {
+  /**
+   * The cats whose level-up clip plays at `now`, each with the outfit it wore
+   * before: a newly unlocked outfit shows only once the clip has played.
+   */
+  function levelUpPlaying({ levelUps }: PresenterState, now: number): LevelingUp {
     const playing = levelUps && levelUps.startedAt <= now && now < levelUps.startedAt + levelUpMs;
-    return new Set(playing ? levelUps.catIds : []);
+    if (!playing) return new Map();
+    return new Map(levelUps.catIds.map((id) => [id, levelUps.outfitsBefore[id]]));
   }
 
   /**
@@ -449,10 +456,21 @@ function levelUpsAfter(
   now: number,
 ): PresenterState['levelUps'] {
   if (event.type !== 'cat.levelup') return state.levelUps;
+  const outfitBefore = state.snapshot?.cats.find((c) => c.id === event.catId)?.outfitId;
+  const outfit = outfitBefore === undefined ? {} : { [event.catId]: outfitBefore };
   const batch = state.levelUps;
-  if (joinsBatch && batch) return { ...batch, catIds: [...batch.catIds, event.catId] };
-  return { catIds: [event.catId], startedAt: now };
+  if (joinsBatch && batch) {
+    return {
+      ...batch,
+      catIds: [...batch.catIds, event.catId],
+      outfitsBefore: { ...batch.outfitsBefore, ...outfit },
+    };
+  }
+  return { catIds: [event.catId], startedAt: now, outfitsBefore: outfit };
 }
+
+/** Cats playing their level-up clip, each with the outfit it wore before the level-up (if known). */
+type LevelingUp = ReadonlyMap<CatId, string | undefined>;
 
 /**
  * The SFX cues an event sets off, judged against the state before it;
@@ -499,13 +517,15 @@ function choices(round: RoundView): ChoiceView[] | null {
   );
 }
 
-function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
+function catTiles(snapshot: GameSnapshot, levelingUp: LevelingUp): CatTileView[] {
   const { round } = snapshot;
-  return snapshot.cats.map((cat) => {
+  return snapshot.cats.map((current) => {
     // While the host pauses, every cat shows idle whatever clip core asked for.
     const { paused } = snapshot.session;
-    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
-    const levelUp = !paused && levelingUp.has(cat.id);
+    const play = paused ? 'idle' : snapshot.catPlay[current.id];
+    const levelUp = !paused && levelingUp.has(current.id);
+    // The level-up clip plays in the outfit the cat wore; a newly unlocked one shows after it.
+    const cat = levelUp ? { ...current, outfitId: levelingUp.get(current.id) ?? current.outfitId } : current;
     return {
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
@@ -600,7 +620,10 @@ function toastFor(
     case 'team.reminder':
       return { kind: 'reminder', text: vi.teamReminder(event.nicknames.map(cut), event.others) };
     case 'cat.levelup':
-      return { kind: 'levelUp', text: vi.toast.levelUp(name(event.catId), event.level) };
+      return {
+        kind: 'levelUp',
+        text: vi.toast.levelUp(name(event.catId), event.level, event.outfitId !== null),
+      };
     default:
       return undefined;
   }
