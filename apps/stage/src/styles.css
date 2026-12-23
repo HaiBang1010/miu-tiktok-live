@@ -482,9 +482,13 @@ body {
   color: #fde047;
 }
 
-/* "<cat> lên cấp N, mặc đồ mới!" is too long for one line: two smaller lines. */
+/*
+ * "<cat> lên cấp N, mặc đồ mới!" is too long for the column at 36px: two
+ * smaller lines that keep the row's height, so four unlocking cats still fit
+ * the content zone. The level-up toast shows the same line at full size.
+ */
 .summary-teams .level-up.new-outfit {
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
   white-space: normal;
 }
