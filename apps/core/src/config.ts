@@ -5,15 +5,60 @@ import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
 
-const envSchema = z.object({
-  NODE_ENV: z.string().default('development'),
-  BRIDGE_MODE: z.enum(['mock', 'tiktok']).default('mock'),
-  TIKTOK_USERNAME: z.string().default(''),
-  SIGN_API_KEY: z.string().default(''),
-  CORE_PORT: z.coerce.number().int().positive().default(4000),
-  DB_PATH: z.string().default('./data/miu.db'),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z.string().default('development'),
+    BRIDGE_MODE: z.enum(['mock', 'tiktok']).default('mock'),
+    /** The channel the tiktok bridge reads, without the leading @. */
+    TIKTOK_USERNAME: z
+      .string()
+      .default('')
+      .transform((name) => name.trim().replace(/^@/, '')),
+    /** Optional signing API key; it only raises the signing server's rate limits. */
+    SIGN_API_KEY: z
+      .string()
+      .default('')
+      .transform((key) => key.trim()),
+    CORE_PORT: z.coerce.number().int().positive().default(4000),
+    DB_PATH: z.string().default('./data/miu.db'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.BRIDGE_MODE === 'tiktok' && env.TIKTOK_USERNAME === '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TIKTOK_USERNAME'],
+        message: 'TIKTOK_USERNAME is required with BRIDGE_MODE=tiktok',
+      });
+    }
+  });
 export type Env = z.infer<typeof envSchema>;
+
+/** Validates the process env; throws a readable error naming every invalid key. */
+export function parseEnv(input: unknown): Env {
+  return parseConfig(envSchema, input, 'env');
+}
+
+const bridgeConfigSchema = z.object({
+  /**
+   * Wait before each reconnect attempt of the tiktok bridge, in order; the last
+   * wait repeats for every later attempt.
+   */
+  reconnectDelaysSeconds: z.array(z.number().positive()).min(1).default([5, 15, 30, 60]),
+  /** Reconnect attempts before the bridge gives up and waits for the host's "Kết nối lại". */
+  maxReconnectAttempts: z.number().int().positive().default(10),
+  /** A gift streak with no update for this long is closed with its last repeat count. */
+  giftStreakTimeoutSeconds: z.number().positive().default(10),
+});
+export type BridgeConfig = z.infer<typeof bridgeConfigSchema>;
+
+/** Validates the bridge settings; throws a readable error naming every invalid key. */
+export function parseBridgeConfig(input: unknown, source = 'bridge.json'): BridgeConfig {
+  return parseConfig(bridgeConfigSchema, input, source);
+}
+
+export function readBridgeConfig(): BridgeConfig {
+  return readConfigFile(ROOT_DIR, 'bridge.json', parseBridgeConfig);
+}
 
 const gameConfigSchema = z.object({
   teams: z.object({
@@ -85,6 +130,7 @@ const bannedWordsSchema = z.object({ words: z.array(z.string().min(1)) });
 export interface AppConfig {
   env: Env;
   game: GameConfig;
+  bridge: BridgeConfig;
   cats: CatManifestEntry[];
   audio: AudioConfig;
   bannedWords: string[];
@@ -107,10 +153,11 @@ export function loadConfig(): AppConfig {
   } catch {
     // No .env file: fall back to process env and defaults.
   }
-  const env = envSchema.parse(process.env);
+  const env = parseEnv(process.env);
   return {
     env,
     game: readGameConfig(),
+    bridge: readBridgeConfig(),
     cats: readCatManifest(ROOT_DIR),
     // Core only uses the audio defaults: the host's music switch and master volume.
     audio: readAudioConfig(ROOT_DIR),
