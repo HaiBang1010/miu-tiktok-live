@@ -455,6 +455,16 @@ body {
   animation: slide-in-up 450ms ease-out;
 }
 
+/*
+ * One 36px line per team. The row is 824px wide: 12px padding each side, the
+ * 24px dot and four 8px gaps leave 744px for name 150, score 170, EXP 160 and
+ * the level-up column 264, which holds "Cấp N · đồ mới!" (about 258px).
+ */
+.summary-teams li {
+  gap: 8px;
+  padding: 0 12px;
+}
+
 .summary-teams li > * {
   flex: none;
 }
@@ -476,21 +486,10 @@ body {
 }
 
 .summary-teams .level-up {
-  width: 240px;
+  width: 264px;
   text-align: right;
   font-weight: 900;
   color: #fde047;
-}
-
-/*
- * "<cat> lên cấp N, mặc đồ mới!" is too long for the column at 36px: two
- * smaller lines that keep the row's height, so four unlocking cats still fit
- * the content zone. The level-up toast shows the same line at full size.
- */
-.summary-teams .level-up.new-outfit {
-  font-size: 22px;
-  line-height: 1;
-  white-space: normal;
 }
 
 /* Paused: the session is waiting for the host. */
