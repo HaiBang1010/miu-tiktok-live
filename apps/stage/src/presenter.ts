@@ -502,10 +502,9 @@ function choices(round: RoundView): ChoiceView[] | null {
 function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
   const { round } = snapshot;
   return snapshot.cats.map((cat) => {
-    // While the host pauses, every cat shows idle whatever clip core asked for.
-    const { paused } = snapshot.session;
-    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
-    const levelUp = !paused && levelingUp.has(cat.id);
+    // Core shows the cats idle while the host pauses, care actions aside; no level-up clip plays then.
+    const play = snapshot.catPlay[cat.id];
+    const levelUp = !snapshot.session.paused && levelingUp.has(cat.id);
     return {
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
