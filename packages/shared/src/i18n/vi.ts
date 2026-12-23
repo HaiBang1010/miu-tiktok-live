@@ -50,7 +50,9 @@ export const vi = {
   summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
     expGained: (exp: number) => `+${exp} EXP`,
-    levelUp: (level: number) => `Lên cấp ${level}!`,
+    /** On the team's row, which already names the cat; a level-up that unlocks an outfit names it again. */
+    levelUp: (catName: string, level: number, newOutfit: boolean) =>
+      newOutfit ? `${catName} lên cấp ${level}, mặc đồ mới!` : `Lên cấp ${level}!`,
     playersTitle: 'Top',
   },
   adminWarning: {
@@ -71,12 +73,12 @@ export const vi = {
     gaveUp: 'Bridge đã dừng thử kết nối lại. Kiểm tra kênh đang live và mạng, rồi bấm Kết nối lại.',
     restart: 'Kết nối lại',
   },
-  /** The host's audio controls (admin panel). */
   /** Admin's gift simulator. */
   giftSimulator: {
     /** Many fake viewers send random gifts at once, to test the care action queues. */
     rain: 'Mưa quà',
   },
+  /** The host's audio controls (admin panel). */
   audioControls: {
     title: 'Âm thanh',
     music: 'Nhạc nền',

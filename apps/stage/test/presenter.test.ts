@@ -355,13 +355,14 @@ describe('stage presenter: summary', () => {
     ],
   };
 
-  it('shows the winner, team scores with the cat EXP earned and level-ups, and the top three players', () => {
+  it('shows the winner, team scores with the cat EXP earned and level-up lines, and the top three players', () => {
     expect(presenter.present(withSession('summary', { sessionResult }), T0).contentZone).toEqual({
       mode: 'summary',
       winners: [cam],
       teams: [
-        { cat: cam, score: 89, roundsWon: 4, expGained: 107, levelUp: 3 },
-        { cat: mun, score: 69.71, roundsWon: 1, expGained: 70, levelUp: 2 },
+        { cat: cam, score: 89, roundsWon: 4, expGained: 107, levelUp: { line: 'Lên cấp 3!', newOutfit: false } },
+        // A level-up that unlocks an outfit says so, naming the cat.
+        { cat: mun, score: 69.71, roundsWon: 1, expGained: 70, levelUp: { line: 'Mun lên cấp 2, mặc đồ mới!', newOutfit: true } },
         { cat: xam, score: 67, roundsWon: 2, expGained: 67, levelUp: null },
         { cat: tam, score: 0, roundsWon: 0, expGained: 0, levelUp: null },
       ],

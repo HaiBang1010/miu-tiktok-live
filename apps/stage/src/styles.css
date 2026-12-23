@@ -465,21 +465,28 @@ body {
 }
 
 .summary-teams .score {
-  width: 200px;
+  width: 170px;
   text-align: right;
 }
 
 .summary-teams .exp {
-  width: 170px;
+  width: 160px;
   text-align: right;
   color: #86efac;
 }
 
 .summary-teams .level-up {
-  width: 190px;
+  width: 240px;
   text-align: right;
   font-weight: 900;
   color: #fde047;
+}
+
+/* "<cat> lên cấp N, mặc đồ mới!" is too long for one line: two smaller lines. */
+.summary-teams .level-up.new-outfit {
+  font-size: 24px;
+  line-height: 1;
+  white-space: normal;
 }
 
 /* Paused: the session is waiting for the host. */

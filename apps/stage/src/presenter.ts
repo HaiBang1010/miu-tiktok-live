@@ -35,6 +35,13 @@ export interface ChoiceView {
   text: string;
 }
 
+/** A team's level-up line on the summary; null on a row whose cat did not level up. */
+export interface SummaryLevelUp {
+  line: string;
+  /** The level-up unlocks an outfit: the line is longer and names the cat. */
+  newOutfit: boolean;
+}
+
 export interface TeamRowView {
   cat: CatView;
   score: number;
@@ -97,7 +104,7 @@ export type ContentZone =
       mode: 'summary';
       /** Empty when no team scored; several when the win is shared. */
       winners: CatView[];
-      teams: (TeamRowView & { expGained: number; levelUp: number | null })[];
+      teams: (TeamRowView & { expGained: number; levelUp: SummaryLevelUp | null })[];
       players: PlayerRowView[];
     }
   /** The host paused: the pause message replaces whatever the session was showing. */
@@ -360,14 +367,14 @@ export function createStagePresenter(
           teams: result.teams.flatMap((t) => {
             const c = cat(t.catId);
             if (!c) return [];
-            const levelUp = result.levelUps.find((l) => l.catId === t.catId)?.level ?? null;
+            const levelUp = result.levelUps.find((l) => l.catId === t.catId);
             return [
               {
                 cat: c,
                 score: t.sessionScore,
                 roundsWon: t.roundsWon,
                 expGained: result.catExpGained[t.catId],
-                levelUp,
+                levelUp: levelUp ? summaryLevelUp(c.name, levelUp.level, levelUp.outfitId !== null) : null,
               },
             ];
           }),
@@ -509,6 +516,10 @@ function countdownFor(
   if (!round || round.result) return current;
   if (current?.roundId === round.roundId) return current;
   return { roundId: round.roundId, totalMs: Math.max(0, round.endsAt - now) };
+}
+
+function summaryLevelUp(catName: string, level: number, newOutfit: boolean): SummaryLevelUp {
+  return { line: vi.summary.levelUp(catName, level, newOutfit), newOutfit };
 }
 
 function choices(round: RoundView): ChoiceView[] | null {
