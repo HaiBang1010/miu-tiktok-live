@@ -121,8 +121,11 @@ interface OpenRound {
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
+/** The host commands the engine handles; the server restarts the bridge itself. */
+export type GameCommand = Exclude<HostCommand, { type: 'restartBridge' }>;
+
 type SessionCommand = Exclude<
-  HostCommand,
+  GameCommand,
   { type: 'resolveUnfinishedSession' | 'setMusic' | 'setMasterVolume' }
 >;
 
@@ -260,7 +263,7 @@ export class GameEngine {
   }
 
   /** Applies a host command from the admin panel. */
-  command(command: HostCommand): HostCommandResult {
+  command(command: GameCommand): HostCommandResult {
     if (command.type === 'resolveUnfinishedSession') return this.resolveUnfinished(command.choice);
     // Audio settings are independent of the session and apply in every state.
     if (command.type === 'setMusic') return this.setAudio({ ...this.audio, musicOn: command.enabled });
@@ -314,7 +317,14 @@ export class GameEngine {
         break;
       case 'connection':
         // Never ends a session: only the host does that.
-        this.bridge = { ...this.bridge, status: event.status, detail: event.detail };
+        // Rebuilt from the event, so an old attempt number never outlives a reconnect.
+        this.bridge = {
+          mode: this.bridge.mode,
+          status: event.status,
+          ...(event.detail !== undefined && { detail: event.detail }),
+          ...(event.attempt !== undefined && { attempt: event.attempt }),
+          ...(event.maxAttempts !== undefined && { maxAttempts: event.maxAttempts }),
+        };
         this.deps.emit({ type: 'bridge.status', bridge: this.bridge });
         break;
       case 'streamEnd':
