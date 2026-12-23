@@ -267,7 +267,7 @@ type LiveEvent =
 
 - `RECORD_LIVE=1`: mọi `LiveEvent` bridge phát ra được ghi kèm giờ đến, mỗi sự kiện một dòng JSON `{"at": <ms>, "event": <LiveEvent>}`, vào `data/recordings/live-<giờ UTC>.jsonl` (không commit, vì có id, nickname và comment của người xem). Lỗi ghi file chỉ ghi log, không dừng core.
 - Không bật `RECORD_LIVE=1` cùng `REPLAY_FILE`: core từ chối khởi động (lỗi env), vì bản phát lại sẽ bị ghi thành một bản ghi mới.
-- Phát lại (chỉ chế độ mock): `REPLAY_FILE` (đường dẫn tính từ thư mục gốc repo) và `REPLAY_SPEED` (vd 5 = nhanh gấp 5 lần). Bridge mock phát lại bản ghi lúc core khởi động, giữ khoảng cách giữa các sự kiện theo tốc độ đã chọn, đóng dấu giờ phát lại, qua đúng đường đi của sự kiện live. Bỏ qua sự kiện `connection` trong bản ghi; dòng hỏng được ghi log rồi bỏ qua; bấm "Kết nối lại" hoặc dừng core thì dừng phát lại.
+- Phát lại (chỉ chế độ mock): `REPLAY_FILE` (đường dẫn tính từ thư mục gốc repo) và `REPLAY_SPEED` (vd 5 = nhanh gấp 5 lần). Bridge mock phát lại bản ghi lúc core khởi động, giữ khoảng cách giữa các sự kiện theo tốc độ đã chọn, đóng dấu giờ phát lại, qua đúng đường đi của sự kiện live. Bỏ qua sự kiện `connection` trong bản ghi; dòng hỏng được ghi log rồi bỏ qua; dừng core thì dừng phát lại (bridge mock luôn "đã kết nối" nên không có nút "Kết nối lại").
 
 **Sự kiện ra (core → stage/admin qua WebSocket):**
 

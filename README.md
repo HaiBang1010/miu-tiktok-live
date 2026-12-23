@@ -71,7 +71,7 @@ Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simul
 
 ### Record and replay
 
-Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JSON line, `{"at": <arrival ms>, "event": <LiveEvent>}`. Replay it later without a stream with `BRIDGE_MODE=mock REPLAY_FILE=data/recordings/live-….jsonl REPLAY_SPEED=5`: the mock bridge sends the recorded events through the normal core path, keeping their spacing at the chosen speed and stamping them with the replay time. Recorded connection events are skipped, a malformed line is logged and skipped, and "Kết nối lại" (or stopping core) ends the replay. Core refuses to start with both `RECORD_LIVE=1` and `REPLAY_FILE`, so a replay is never recorded again.
+Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JSON line, `{"at": <arrival ms>, "event": <LiveEvent>}`. Replay it later without a stream with `BRIDGE_MODE=mock REPLAY_FILE=data/recordings/live-….jsonl REPLAY_SPEED=5`: the mock bridge sends the recorded events through the normal core path, keeping their spacing at the chosen speed and stamping them with the replay time. Recorded connection events are skipped, a malformed line is logged and skipped, and stopping core ends the replay (the mock bridge is always connected, so it has no "Kết nối lại" button). Core refuses to start with both `RECORD_LIVE=1` and `REPLAY_FILE`, so a replay is never recorded again.
 
 ## Gifts, levels and the bridge
 
