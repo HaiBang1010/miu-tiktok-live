@@ -1,4 +1,4 @@
-import type { CatClipState } from './cat-manifest.js';
+import type { CatOutfit } from './cat-manifest.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
@@ -24,10 +24,10 @@ export interface CatView {
   levelStartExp: number;
   /** The cat EXP at which its next level starts; the progress bar's end. */
   nextLevelExp: number;
-  /** The outfit the cat wears now; picks its clip folder. Always `default` until gift outfits arrive. */
+  /** The outfit the cat wears now, the highest its level unlocks; picks its clip folder and tile border. */
   outfitId: string;
-  /** Clip states the cat manifest has a clip for; any other play state shows the idle clip. */
-  states: CatClipState[];
+  /** Every outfit the cat manifest lists for the cat: unlock level, tile border and the clip states it has. */
+  outfits: CatOutfit[];
 }
 
 export interface TeamView {
