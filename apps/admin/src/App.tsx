@@ -1,6 +1,7 @@
-import type { BridgeView, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import type { BridgeView, CatId, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { knownGifts } from './gift-config';
 import { useAdmin } from './store';
 
 type Send = (message: ClientMessage) => void;
@@ -288,9 +289,6 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   const [userId, setUserId] = useState('test-user');
   const [nickname, setNickname] = useState('Tester');
   const [text, setText] = useState('1');
-  const [giftName, setGiftName] = useState('Rose');
-  const [diamonds, setDiamonds] = useState(1);
-  const [repeat, setRepeat] = useState(1);
 
   const [autoAnswer, setAutoAnswer] = useState(false);
   const answering = useAdmin(
@@ -365,27 +363,7 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
           <button className={buttonClass}>Comment</button>
         </form>
 
-        <div className="flex gap-2">
-          <input className={inputClass} value={giftName} onChange={(e) => setGiftName(e.target.value)} placeholder="gift name" />
-          <input className={`${inputClass} w-24`} type="number" min={0} value={diamonds} onChange={(e) => setDiamonds(Number(e.target.value))} title="diamonds" />
-          <input className={`${inputClass} w-20`} type="number" min={1} value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} title="repeat" />
-          <button
-            className={buttonClass}
-            onClick={() =>
-              simulate({
-                type: 'gift',
-                ...user(),
-                giftId: 0,
-                giftName,
-                diamonds,
-                repeatCount: Math.max(1, repeat),
-                streakEnded: true,
-              })
-            }
-          >
-            Gift
-          </button>
-        </div>
+        <GiftSimulator send={send} />
 
         <div className="flex gap-2">
           <button className={buttonClass} onClick={() => simulate({ type: 'like', userId, count: 15, ts: Date.now() })}>
@@ -403,6 +381,78 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
         </div>
       </fieldset>
     </Panel>
+  );
+}
+
+/** The simulator's choice for a gift no config lists. */
+const UNKNOWN_GIFT = 'unknown';
+/** A gift id no config lists (configured ids are positive), so core treats the gift as unknown. */
+const UNKNOWN_GIFT_ID = 0;
+
+/**
+ * One finished gift streak: a configured gift or an unknown one with its
+ * diamonds, a repeat count, and a fake giver in a chosen team or without one.
+ */
+function GiftSimulator({ send }: { send: Send }) {
+  const cats = useAdmin((s) => s.snapshot?.cats);
+  const [choice, setChoice] = useState(String(knownGifts[0]?.giftId ?? UNKNOWN_GIFT));
+  const [unknownDiamonds, setUnknownDiamonds] = useState(10);
+  const [repeat, setRepeat] = useState(1);
+  const [giver, setGiver] = useState('1');
+
+  const known = knownGifts.find((g) => String(g.giftId) === choice);
+  const gift = known
+    ? { giftId: known.giftId, giftName: known.name, diamonds: known.diamonds }
+    : { giftId: UNKNOWN_GIFT_ID, giftName: 'Unknown gift', diamonds: Math.max(0, Math.floor(unknownDiamonds)) };
+  const repeatCount = Math.max(1, Math.floor(repeat));
+  const catId = giver === 'none' ? null : (Number(giver) as CatId);
+  const teamName = (id: number) => cats?.find((c) => c.id === id)?.name ?? `team ${id}`;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <select className={inputClass} value={choice} onChange={(e) => setChoice(e.target.value)} title="gift">
+          {knownGifts.map((g) => (
+            <option key={g.giftId} value={g.giftId}>
+              {g.name} ({g.diamonds} diamonds)
+            </option>
+          ))}
+          <option value={UNKNOWN_GIFT}>Unknown gift</option>
+        </select>
+        {!known && (
+          <input
+            className={`${inputClass} w-28`}
+            type="number"
+            min={0}
+            value={unknownDiamonds}
+            onChange={(e) => setUnknownDiamonds(Number(e.target.value))}
+            title="diamonds per gift"
+          />
+        )}
+      </div>
+      <div className="flex gap-2">
+        <input
+          className={`${inputClass} w-20`}
+          type="number"
+          min={1}
+          value={repeat}
+          onChange={(e) => setRepeat(Number(e.target.value))}
+          title="repeat count"
+        />
+        <select className={inputClass} value={giver} onChange={(e) => setGiver(e.target.value)} title="giver">
+          {[1, 2, 3, 4].map((id) => (
+            <option key={id} value={id}>
+              Giver in {teamName(id)}
+            </option>
+          ))}
+          <option value="none">Giver without a team</option>
+        </select>
+        <button className={buttonClass} onClick={() => send({ type: 'admin.simulateGift', gift, repeatCount, catId })}>
+          Gift
+        </button>
+      </div>
+      <div className="text-xs text-slate-400">Streak total: {gift.diamonds * repeatCount} diamonds</div>
+    </div>
   );
 }
 

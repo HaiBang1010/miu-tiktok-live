@@ -10,6 +10,7 @@ import {
   type StageEvent,
 } from '@miu/shared';
 import { describe, expect, it } from 'vitest';
+import { vi as locale } from '@miu/shared/i18n/vi';
 import { createStagePresenter, type PresenterState } from '../src/presenter.js';
 
 const T0 = 1_000_000;
@@ -792,6 +793,109 @@ describe('stage presenter: toasts', () => {
       withSession('lobby'),
     );
     expect(presenter.present(state, T0).toasts).toEqual({ visible: [], queued: [] });
+  });
+});
+
+const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
+const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
+const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
+const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
+
+const giftReceived = (
+  nickname: string,
+  catId: 1 | 2 | 3 | 4 | null,
+  item: Extract<StageEvent, { type: 'gift.received' }>['item'],
+): StageEvent => ({ type: 'gift.received', userId: `id-${nickname}`, nickname, catId, item });
+
+/** Every toast's text and kind, shown or queued, oldest first. */
+const allToasts = (state: PresenterState, now = T0) => {
+  const { visible, queued } = presenter.present(state, now).toasts;
+  return [...visible, ...queued].map(({ kind, text }) => ({ kind, text }));
+};
+
+describe('stage presenter: gift toasts', () => {
+  it.each<[string, StageEvent, string]>([
+    ['food', giftReceived('Lan', 1, kibble), 'Cam được ăn hạt khô của bạn Lan'],
+    ['toy', giftReceived('Lan', 2, yarn), 'Xam được chơi cuộn len của bạn Lan'],
+    ['grooming', giftReceived('Lan', 3, spa), 'Mun được spa nhờ bạn Lan'],
+  ])('thanks the giver of a %s item, naming the cat and the item', (_name, event, text) => {
+    expect(allToasts(feed([event], T0, withSession('answering')))).toEqual([{ kind: 'gift', text }]);
+  });
+
+  it('thanks the giver of a room event for the whole room', () => {
+    expect(allToasts(feed([giftReceived('Lan', 2, fishRain)], T0, withSession('intermission')))).toEqual([
+      { kind: 'roomEvent', text: 'Mưa cá! Cả 4 mèo cảm ơn bạn Lan' },
+    ]);
+  });
+
+  it('thanks a viewer without a team and reminds them how to join', () => {
+    expect(allToasts(feed([giftReceived('Lan', null, null)], T0, withSession('lobby')))).toEqual([
+      { kind: 'gift', text: 'Cảm ơn bạn Lan! Comment 1–4 để vào đội nhé' },
+    ]);
+  });
+
+  it('rotates the lines of each category on its own, starting over after the last', () => {
+    const state = feed(
+      [
+        giftReceived('A', 1, kibble),
+        giftReceived('B', 1, kibble),
+        giftReceived('C', 2, yarn),
+        giftReceived('D', 1, kibble),
+        giftReceived('E', 1, kibble),
+        giftReceived('F', 2, yarn),
+      ],
+      T0,
+      withSession('lobby'),
+    );
+    expect(allToasts(state).map((t) => t.text)).toEqual([
+      'Cam được ăn hạt khô của bạn A',
+      'B mời Cam một phần hạt khô',
+      'Xam được chơi cuộn len của bạn C',
+      'Cam đang thưởng thức hạt khô từ D',
+      'Cam được ăn hạt khô của bạn E',
+      'F mang cuộn len tới cho Xam',
+    ]);
+  });
+
+  it('rotates room event and no-team lines too', () => {
+    const state = feed(
+      [
+        giftReceived('A', 1, fishRain),
+        giftReceived('B', 3, fishRain),
+        giftReceived('C', null, null),
+        giftReceived('D', null, null),
+      ],
+      T0,
+      withSession('lobby'),
+    );
+    expect(allToasts(state).map((t) => t.text)).toEqual([
+      'Mưa cá! Cả 4 mèo cảm ơn bạn A',
+      'B mở Mưa cá cho cả phòng!',
+      'Cảm ơn bạn C! Comment 1–4 để vào đội nhé',
+      'D ơi, cảm ơn bạn nhiều! Comment 1–4 để vào đội nhé',
+    ]);
+  });
+
+  it.each<[string, StageEvent, string]>([
+    ['care item', giftReceived(LONG_NAME, 1, kibble), `Cam được ăn hạt khô của bạn ${LONG_NAME_CUT}`],
+    ['room event', giftReceived(LONG_NAME, 1, fishRain), `Mưa cá! Cả 4 mèo cảm ơn bạn ${LONG_NAME_CUT}`],
+    ['no-team gift', giftReceived(LONG_NAME, null, null), `Cảm ơn bạn ${LONG_NAME_CUT}! Comment 1–4 để vào đội nhé`],
+  ])('cuts a long nickname to 16 characters plus "…" in a %s toast', (_name, event, text) => {
+    expect(texts(feed([event], T0, withSession('lobby')), T0)).toEqual([text]);
+  });
+
+  it('never asks for gifts in any gift line', () => {
+    const lines = [
+      ...(['food', 'toy', 'grooming'] as const).flatMap((category) =>
+        locale.gift[category].map((line) => line('Cam', 'hạt khô', 'Lan')),
+      ),
+      ...locale.gift.roomEvent.map((line) => line('Mưa cá', 'Lan')),
+      ...locale.gift.noTeam.map((line) => locale.gift.withJoinReminder(line('Lan'))),
+    ];
+    expect(lines.length).toBeGreaterThanOrEqual(11);
+    for (const line of lines) {
+      expect(line).not.toMatch(/tặng|quà|donate|gift|xin|hãy|nữa|thêm/i);
+    }
   });
 });
 

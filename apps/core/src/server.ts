@@ -34,6 +34,7 @@ const hub: StageHub = new StageHub(() => engine.snapshot());
 const engine = new GameEngine({
   game: config.game,
   cats: config.cats,
+  gifts: config.gifts,
   bridgeMode: config.env.BRIDGE_MODE,
   audio: config.audio.defaults,
   sanitize: createSanitizer(config.bannedWords),
@@ -134,6 +135,7 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       return;
     case 'admin.simulate':
     case 'admin.simulateViewers':
+    case 'admin.simulateGift':
     case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
@@ -150,6 +152,9 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
           return;
         case 'admin.simulateViewers':
           bridge.simulateViewers(message.count);
+          return;
+        case 'admin.simulateGift':
+          bridge.simulateGift(message.gift, message.repeatCount, message.catId);
           return;
         case 'admin.simulateAnswers': {
           const open = engine.openQuestion();

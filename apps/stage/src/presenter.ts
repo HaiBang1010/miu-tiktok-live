@@ -134,7 +134,19 @@ export interface StageView {
 const NOT_CONNECTED_AUDIO: AudioSettings = { musicOn: false, masterVolume: 1 };
 
 /** What a toast is about (a join, a follow, a core toast's own kind…); drives its look. */
-export type ToastSource = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
+export type ToastSource =
+  | 'join'
+  | 'switch'
+  | 'follow'
+  | 'gift'
+  | 'roomEvent'
+  | 'info'
+  | 'score'
+  | 'reminder'
+  | 'levelUp';
+
+/** The kinds of gift thank-you line, each rotating through its own templates. */
+type GiftLine = keyof Pick<typeof vi.gift, 'food' | 'toy' | 'grooming' | 'roomEvent' | 'noTeam'>;
 
 export interface ToastView {
   id: number;
@@ -188,6 +200,8 @@ export interface PresenterState {
   cuedUntil: number | null;
   /** The latest batch of level-ups: these cats play their level-up clip together from `startedAt`. */
   levelUps: { catIds: CatId[]; startedAt: number } | null;
+  /** Gift thank-you lines shown so far per kind; picks each kind's next template. */
+  giftLines: Record<GiftLine, number>;
 }
 
 /**
@@ -214,6 +228,7 @@ export function createStagePresenter(
     lastEventType: null,
     cuedUntil: null,
     levelUps: null,
+    giftLines: { food: 0, toy: 0, grooming: 0, roomEvent: 0, noTeam: 0 },
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -227,6 +242,7 @@ export function createStagePresenter(
         : state.debugEvents;
     const joinsBatch = event.type === 'cat.levelup' && joinsLevelUpBatch(state, now);
     const pendingCues = [...state.pendingCues, ...cuesFor(event, state, joinsBatch)];
+    const gift = event.type === 'gift.received' ? giftToast(event, snapshot, state.giftLines, cut) : undefined;
     const next = {
       ...state,
       snapshot,
@@ -235,8 +251,9 @@ export function createStagePresenter(
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, joinsBatch, now),
+      giftLines: gift ? { ...state.giftLines, [gift.line]: state.giftLines[gift.line] + 1 } : state.giftLines,
     };
-    const toast = toastFor(event, snapshot, cut);
+    const toast = gift?.toast ?? toastFor(event, snapshot, cut);
     if (!toast) return next;
     // Toasts are shown in arrival order, each for the same time, so a new one
     // takes the slot of the toast `maxVisible` places before it once that ends.
@@ -526,6 +543,33 @@ function clipFor(cat: CatView, play: CatPlayState): string {
 function tileBorder(cat: CatView): TileBorder {
   const border = cat.outfits.find((o) => o.id === cat.outfitId)?.border ?? cat.color;
   return typeof border === 'string' ? { kind: 'solid', color: border } : { kind: 'gradient', colors: [...border] };
+}
+
+/**
+ * The thank-you toast for a finished gift streak: the next line of its kind
+ * (the item's category, or `noTeam` for a giver without a team), and which
+ * kind it used so the rotation moves on.
+ */
+function giftToast(
+  event: Extract<StageEvent, { type: 'gift.received' }>,
+  snapshot: GameSnapshot | undefined,
+  shown: Record<GiftLine, number>,
+  cut: (nickname: string) => string,
+): { toast: { kind: ToastSource; text: string }; line: GiftLine } {
+  const nickname = cut(event.nickname);
+  const next = <T>(lines: readonly T[], line: GiftLine): T => lines[shown[line] % lines.length] as T;
+  const { item, catId } = event;
+  if (!item || catId === null) {
+    const thanks = next(vi.gift.noTeam, 'noTeam')(nickname);
+    return { toast: { kind: 'gift', text: vi.gift.withJoinReminder(thanks) }, line: 'noTeam' };
+  }
+  if (item.category === 'roomEvent') {
+    const text = next(vi.gift.roomEvent, 'roomEvent')(item.name, nickname);
+    return { toast: { kind: 'roomEvent', text }, line: 'roomEvent' };
+  }
+  const cat = catName(snapshot?.cats ?? [], catId);
+  const text = next(vi.gift[item.category], item.category)(cat, item.name, nickname);
+  return { toast: { kind: 'gift', text }, line: item.category };
 }
 
 function toView({ id, kind, text }: ScheduledToast): ToastView {

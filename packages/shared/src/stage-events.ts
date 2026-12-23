@@ -1,4 +1,5 @@
 import type { CatOutfit } from './cat-manifest.js';
+import type { Item } from './gift-config.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
@@ -276,6 +277,13 @@ export type StageEvent =
       points: number;
       rank: number;
     }
+  /**
+   * A gift streak ended. A team member's gift became `item` for their cat
+   * (`catId`); a viewer without a team gets `catId` and `item` null, and the
+   * overlay thanks them and reminds them to join. `nickname` is sanitized; the
+   * overlay writes the toast and cuts the nickname. Transient: not in the snapshot.
+   */
+  | { type: 'gift.received'; userId: string; nickname: string; catId: CatId | null; item: Item | null }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 
