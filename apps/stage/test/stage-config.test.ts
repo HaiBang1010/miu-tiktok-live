@@ -4,8 +4,8 @@ import shipped from '../../../config/stage.json';
 import game from '../../../config/game.json';
 
 describe('stage config', () => {
-  it('loads the shipped config/stage.json: three toasts at once, about three seconds each', () => {
-    expect(parseStageConfig(shipped).toasts).toEqual({ maxVisible: 3, seconds: 3 });
+  it('loads the shipped config/stage.json: three toasts at once, about three seconds each, six waiting', () => {
+    expect(parseStageConfig(shipped).toasts).toEqual({ maxVisible: 3, seconds: 3, maxQueued: 6 });
   });
 
   it('plays a level-up clip for as long as the 4-second placeholder clip', () => {
@@ -14,9 +14,11 @@ describe('stage config', () => {
 
   it.each([
     ['a missing toasts section', { ...shipped, toasts: undefined }],
-    ['no visible toasts', { ...shipped, toasts: { maxVisible: 0, seconds: 3 } }],
-    ['a fractional toast cap', { ...shipped, toasts: { maxVisible: 2.5, seconds: 3 } }],
-    ['a zero toast time', { ...shipped, toasts: { maxVisible: 3, seconds: 0 } }],
+    ['no visible toasts', { ...shipped, toasts: { maxVisible: 0, seconds: 3, maxQueued: 6 } }],
+    ['a fractional toast cap', { ...shipped, toasts: { maxVisible: 2.5, seconds: 3, maxQueued: 6 } }],
+    ['a zero toast time', { ...shipped, toasts: { maxVisible: 3, seconds: 0, maxQueued: 6 } }],
+    ['a missing toast queue cap', { ...shipped, toasts: { maxVisible: 3, seconds: 3 } }],
+    ['a negative toast queue cap', { ...shipped, toasts: { maxVisible: 3, seconds: 3, maxQueued: -1 } }],
     ['a missing catClips section', { ...shipped, catClips: undefined }],
     ['a zero level-up clip time', { ...shipped, catClips: { levelUpClipSeconds: 0 } }],
   ])('rejects %s', (_name, input) => {

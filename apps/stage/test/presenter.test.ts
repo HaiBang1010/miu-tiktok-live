@@ -15,7 +15,7 @@ import { createStagePresenter, type PresenterState } from '../src/presenter.js';
 
 const T0 = 1_000_000;
 
-const toastConfig = { maxVisible: 3, seconds: 3 };
+const toastConfig = { maxVisible: 3, seconds: 3, maxQueued: 6 };
 
 const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
 const CARE_STATES: CatClipState[] = ['eat', 'play', 'groom'];
@@ -760,6 +760,23 @@ describe('stage presenter: level-up clips', () => {
   });
 });
 
+const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
+const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
+const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
+const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
+
+const giftReceived = (
+  nickname: string,
+  catId: 1 | 2 | 3 | 4 | null,
+  item: Extract<StageEvent, { type: 'gift.received' }>['item'],
+): StageEvent => ({ type: 'gift.received', userId: `id-${nickname}`, nickname, catId, item });
+
+/** Every toast's text and kind, shown or queued, oldest first. */
+const allToasts = (state: PresenterState, now = T0) => {
+  const { visible, queued } = presenter.present(state, now).toasts;
+  return [...visible, ...queued].map(({ kind, text }) => ({ kind, text }));
+};
+
 const joined = (nickname: string, catId: 1 | 2 | 3 | 4 = 1, switched = false): StageEvent => ({
   type: 'team.joined',
   userId: `id-${nickname}`,
@@ -809,6 +826,82 @@ describe('stage presenter: toasts', () => {
     state = presenter.receive(state, joined('E'), T0 + 10_000);
     expect(texts(state, T0 + 10_000)).toEqual(['E vào đội Cam']);
     expect(texts(state, T0 + 12_999)).toEqual(['E vào đội Cam']);
+  });
+
+  it('keeps at most six toasts waiting, dropping the oldest waiting gift toast for a new one', () => {
+    // Three shown, then six waiting: a full queue.
+    const gift = (n: string) => giftReceived(`Viewer-${n}`, 1, kibble);
+    let state = feed(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map(gift), T0, withSession('lobby'));
+    state = presenter.receive(state, gift('J'), T0 + 100);
+    const givers = (toasts: { text: string }[]) => toasts.map((t) => /Viewer-(\w)/.exec(t.text)?.[1]).join('');
+    const { visible, queued } = presenter.present(state, T0 + 100).toasts;
+    expect(givers(visible)).toEqual('ABC');
+    // D, the oldest waiting gift toast, is dropped for J.
+    expect(givers(queued)).toEqual('EFGHIJ');
+  });
+
+  it('moves the toasts behind a dropped one up, so the queue never waits longer than six turns', () => {
+    const gifts = Array.from({ length: 30 }, (_, i) => giftReceived(`V${i}`, 1, kibble));
+    const state = feed(gifts, T0, withSession('lobby'));
+    // Three shown now, then six more in two turns of three seconds: the strip is empty after 9 s.
+    expect(presenter.present(state, T0).toasts.queued).toHaveLength(6);
+    expect(allToasts(state, T0 + 6_000).map((t) => t.text)).toEqual([
+      'Cam được ăn hạt khô của bạn V27',
+      'V28 mời Cam một phần hạt khô',
+      'Cam đang thưởng thức hạt khô từ V29',
+    ]);
+    expect(allToasts(state, T0 + 9_000)).toEqual([]);
+  });
+
+  it('never drops a level-up or team join toast; a gift toast gives way to them', () => {
+    let state = withSession('summary');
+    const gifts = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((n) => giftReceived(n, 1, kibble));
+    state = feed(gifts, T0, state);
+    state = feed(
+      [
+        { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+        joined('Lan', 2),
+        { type: 'cat.levelup', catId: 3, level: 3, outfitId: null },
+      ],
+      T0 + 100,
+      state,
+    );
+    const queued = presenter.present(state, T0 + 100).toasts.queued.map((t) => t.kind);
+    expect(queued).toEqual(['gift', 'gift', 'gift', 'levelUp', 'join', 'levelUp']);
+  });
+
+  it('still accepts level-up and join toasts when every waiting toast is one, and drops a new gift toast', () => {
+    let state = withSession('summary');
+    state = feed(
+      Array.from({ length: 9 }, (_, i) => joined(`P${i}`)),
+      T0,
+      state,
+    );
+    state = feed(
+      [{ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }, giftReceived('Lan', 1, kibble)],
+      T0 + 100,
+      state,
+    );
+    const queued = presenter.present(state, T0 + 100).toasts.queued.map((t) => t.kind);
+    expect(queued).toEqual(['join', 'join', 'join', 'join', 'join', 'join', 'levelUp']);
+  });
+
+  it('drops waiting follow toasts like gift toasts', () => {
+    let state = feed(
+      Array.from({ length: 9 }, (_, i) => ({ type: 'viewer.followed', userId: `u${i}`, nickname: `F${i}` }) as const),
+      T0,
+      withSession('lobby'),
+    );
+    state = presenter.receive(state, joined('Lan'), T0 + 100);
+    const { queued } = presenter.present(state, T0 + 100).toasts;
+    expect(queued.map((t) => t.text)).toEqual([
+      'F4 vừa theo dõi kênh',
+      'F5 vừa theo dõi kênh',
+      'F6 vừa theo dõi kênh',
+      'F7 vừa theo dõi kênh',
+      'F8 vừa theo dõi kênh',
+      'Lan vào đội Cam',
+    ]);
   });
 
   it.each<[string, StageEvent, string, string]>([
@@ -886,23 +979,6 @@ describe('stage presenter: toasts', () => {
     expect(presenter.present(state, T0).toasts).toEqual({ visible: [], queued: [] });
   });
 });
-
-const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
-const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
-const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
-const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
-
-const giftReceived = (
-  nickname: string,
-  catId: 1 | 2 | 3 | 4 | null,
-  item: Extract<StageEvent, { type: 'gift.received' }>['item'],
-): StageEvent => ({ type: 'gift.received', userId: `id-${nickname}`, nickname, catId, item });
-
-/** Every toast's text and kind, shown or queued, oldest first. */
-const allToasts = (state: PresenterState, now = T0) => {
-  const { visible, queued } = presenter.present(state, now).toasts;
-  return [...visible, ...queued].map(({ kind, text }) => ({ kind, text }));
-};
 
 describe('stage presenter: gift toasts', () => {
   it.each<[string, StageEvent, string]>([

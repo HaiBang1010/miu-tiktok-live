@@ -82,6 +82,12 @@ const stageConfigSchema = z.object({
     maxVisible: z.number().int().positive(),
     /** How long each toast stays on screen. */
     seconds: z.number().positive(),
+    /**
+     * Toasts waiting for a slot. When a new toast would go past it, the oldest
+     * waiting gift or follow toast is dropped; level-up, team join and other
+     * toasts are never dropped, so the queue may then grow past it.
+     */
+    maxQueued: z.number().int().nonnegative(),
   }),
   /** What the content zone shows and how it keeps text readable. */
   content: z.object({

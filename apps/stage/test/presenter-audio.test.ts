@@ -15,7 +15,7 @@ const T0 = 1_000_000;
 
 const presenter = createStagePresenter(
   {
-    toasts: { maxVisible: 3, seconds: 3 },
+    toasts: { maxVisible: 3, seconds: 3, maxQueued: 6 },
     catClips: { levelUpClipSeconds: 4 },
     content: {
       nicknameMaxChars: 16,
