@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
-import { parseConfig, type AudioConfig, type CatManifestEntry } from '@miu/shared';
-import { readAudioConfig, readCatManifest, readConfigFile } from '@miu/shared/config-files';
+import { parseConfig, type AudioConfig, type CatManifestEntry, type GiftCatalog } from '@miu/shared';
+import { readAudioConfig, readCatManifest, readConfigFile, readGiftCatalog } from '@miu/shared/config-files';
 import { z } from 'zod';
 
 export const ROOT_DIR = resolve(import.meta.dirname, '../../..');
@@ -152,6 +152,8 @@ export interface AppConfig {
   bridge: BridgeConfig;
   cats: CatManifestEntry[];
   audio: AudioConfig;
+  /** Items (`config/items.json`) and gift rules (`config/gifts.json`). */
+  gifts: GiftCatalog;
   bannedWords: string[];
 }
 
@@ -180,6 +182,7 @@ export function loadConfig(): AppConfig {
     cats: readCatManifest(ROOT_DIR),
     // Core only uses the audio defaults: the host's music switch and master volume.
     audio: readAudioConfig(ROOT_DIR),
+    gifts: readGiftCatalog(ROOT_DIR),
     bannedWords: readConfigFile(ROOT_DIR, 'banned-words.json', parseBannedWords).words,
   };
 }

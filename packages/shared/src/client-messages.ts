@@ -47,6 +47,22 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
    * some right and some wrong, before the answer window closes.
    */
   z.object({ type: z.literal('admin.simulateAnswers') }),
+  /**
+   * Admin only, mock bridge only: one finished gift streak of `repeatCount`
+   * gifts. `catId` picks a fake giver in that team (who comments the team
+   * number first); null picks a fake giver without a team. An unknown gift
+   * uses an id no config lists, such as 0.
+   */
+  z.object({
+    type: z.literal('admin.simulateGift'),
+    gift: z.object({
+      giftId: z.number().int().nonnegative(),
+      giftName: z.string().min(1),
+      diamonds: z.number().int().nonnegative(),
+    }),
+    repeatCount: z.number().int().positive(),
+    catId: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable(),
+  }),
   /** Stage only: the browser refused to play the overlay's audio (autoplay policy). */
   z.object({ type: z.literal('stage.audioBlocked') }),
   /** Stage only: the overlay's audio plays again after a block. */
@@ -55,3 +71,4 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export type ClientRole = Extract<ClientMessage, { type: 'hello' }>['role'];
+export type SimulatedGift = Extract<ClientMessage, { type: 'admin.simulateGift' }>['gift'];

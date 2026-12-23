@@ -521,6 +521,10 @@ body {
   background: rgb(245 158 11 / 85%);
 }
 
+.toast-roomEvent {
+  background: linear-gradient(90deg, rgb(217 70 239 / 90%), rgb(245 158 11 / 90%));
+}
+
 .toast-levelUp {
   background: rgb(22 163 74 / 85%);
 }

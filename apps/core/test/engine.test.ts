@@ -9,8 +9,9 @@ import {
   type StageEvent,
 } from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readGiftCatalog } from '@miu/shared/config-files';
 import { systemClock } from '../src/clock.js';
-import type { CatConfig, GameConfig } from '../src/config.js';
+import { ROOT_DIR, type CatConfig, type GameConfig } from '../src/config.js';
 import { MockBridge } from '../src/bridge/mock.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
@@ -62,6 +63,9 @@ const game = {
   },
 } as GameConfig;
 
+/** The shipped gift rules: a Rose (5655) is kibble, 3,000 diamonds or more is a room event. */
+const giftCatalog = readGiftCatalog(ROOT_DIR);
+
 const questions: MultipleChoiceQuestion[] = [
   {
     id: 'q1',
@@ -110,6 +114,7 @@ function setup(
       progression: { ...game.progression, ...options.progression },
     },
     cats,
+    gifts: giftCatalog,
     bridgeMode: 'mock',
     audio: options.audio ?? { musicOn: true, masterVolume: 1 },
     sanitize: createSanitizer(['badname']),
@@ -1854,7 +1859,7 @@ describe('GameEngine progression', () => {
 
   it('never lets gifts or likes change a score or EXP', () => {
     const ctx = setup();
-    const gift = (userId: string): LiveEvent => ({
+    const gift = (userId: string): Extract<LiveEvent, { type: 'gift' }> => ({
       type: 'gift',
       userId,
       nickname: userId,
@@ -1872,11 +1877,14 @@ describe('GameEngine progression', () => {
     ctx.engine.handle(gift('u2'));
     ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
     ctx.engine.handle(ctx.chat('u1', 'B'));
+    ctx.engine.handle(gift('u1'));
     vi.advanceTimersByTime(20_000);
     ctx.engine.handle(gift('u2'));
+    ctx.engine.handle({ ...gift('u1'), diamonds: 34999, repeatCount: 1 });
     vi.advanceTimersByTime(10_000);
     ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
     ctx.engine.command({ type: 'endSession' });
+    ctx.engine.handle(gift('u2'));
 
     expect(ctx.ofType('round.closed')[0]?.result.teamScores).toEqual({ 1: 15, 2: 0, 3: 0, 4: 0 });
     expect(ctx.engine.snapshot().sessionResult?.teams.map((t) => [t.catId, t.sessionScore])).toEqual([
@@ -1886,7 +1894,150 @@ describe('GameEngine progression', () => {
       [4, 0],
     ]);
     expect(ctx.store.cats().map((c) => c.exp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u1')).toMatchObject({ expTotal: 15, expWeek: 15 });
     expect(ctx.store.player('u2')).toMatchObject({ expTotal: 0, expWeek: 0 });
+    expect(ctx.store.gifts()).toHaveLength(5);
+  });
+});
+
+describe('GameEngine gifts', () => {
+  const NOW = 1_000_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const gift = (userId: string, overrides: Partial<Extract<LiveEvent, { type: 'gift' }>> = {}): LiveEvent => ({
+    type: 'gift',
+    userId,
+    nickname: userId,
+    giftId: 5655,
+    giftName: 'Rose',
+    diamonds: 1,
+    repeatCount: 3,
+    streakEnded: true,
+    ts: 0,
+    ...overrides,
+  });
+
+  const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' };
+
+  it('handles a gift streak only once it has ended', () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '2', 'Lan'));
+    engine.handle(gift('u1', { repeatCount: 1, streakEnded: false }));
+    engine.handle(gift('u1', { repeatCount: 2, streakEnded: false }));
+    expect(ofType('gift.received')).toEqual([]);
+    expect(store.gifts()).toEqual([]);
+
+    engine.handle(gift('u1', { repeatCount: 3, streakEnded: true }));
+    expect(ofType('gift.received')).toHaveLength(1);
+    expect(store.gifts()).toEqual([expect.objectContaining({ repeatCount: 3 })]);
+  });
+
+  it("turns a team member's gift into an item for their cat, stores it and thanks them", () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '2', 'badname'));
+    engine.command({ type: 'startSession' });
+    engine.handle(gift('u1', { nickname: 'badname' }));
+
+    expect(ofType('gift.received')).toEqual([
+      { type: 'gift.received', userId: 'u1', nickname: '*******', catId: 2, item: kibble },
+    ]);
+    expect(store.gifts()).toEqual([
+      {
+        id: 1,
+        sessionId: 1,
+        userId: 'u1',
+        giftName: 'Rose',
+        giftId: 5655,
+        repeatCount: 3,
+        diamonds: 1,
+        catId: 2,
+        itemId: 'food-kibble',
+        createdAt: NOW,
+      },
+    ]);
+  });
+
+  it('thanks a viewer without a team and reminds them to join, but gives no cat an item', () => {
+    const { engine, ofType, store } = setup();
+    engine.command({ type: 'startSession' });
+    engine.handle(gift('u9', { diamonds: 5000, repeatCount: 1 }));
+
+    expect(ofType('gift.received')).toEqual([
+      { type: 'gift.received', userId: 'u9', nickname: 'u9', catId: null, item: null },
+    ]);
+    expect(store.gifts()).toEqual([
+      expect.objectContaining({ sessionId: 1, userId: 'u9', diamonds: 5000, catId: null, itemId: null }),
+    ]);
+    expect(engine.snapshot().teams.every((t) => t.members === 0)).toBe(true);
+  });
+
+  it('stores a gift sent outside a session without a session', () => {
+    const { engine, chat, store } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(gift('u1'));
+    expect(store.gifts()).toEqual([expect.objectContaining({ sessionId: null, catId: 1, itemId: 'food-kibble' })]);
+  });
+
+  it('stores and thanks gifts during summary, with the ended session', () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '3'));
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session.state).toBe('summary');
+
+    engine.handle(gift('u1'));
+    engine.handle(gift('u2'));
+
+    expect(ofType('gift.received').map((e) => [e.userId, e.catId, e.item?.id ?? null])).toEqual([
+      ['u1', 3, 'food-kibble'],
+      ['u2', null, null],
+    ]);
+    expect(store.gifts().map((g) => [g.sessionId, g.catId])).toEqual([
+      [1, 3],
+      [1, null],
+    ]);
+  });
+
+  it('gives the giver the item of the team they belong to when the streak ends', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(chat('u1', '4'));
+    engine.handle(gift('u1'));
+    expect(ofType('gift.received')[0]?.catId).toBe(4);
+  });
+
+  it('rotates room events across large gifts, whoever sends them', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(chat('u2', '2'));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+    engine.handle(gift('u2', { diamonds: 1, repeatCount: 3000 }));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+
+    expect(ofType('gift.received').map((e) => e.item?.name)).toEqual([
+      'Mưa cá',
+      'Tiệc buffet',
+      'Disco',
+      'Mưa cá',
+    ]);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot', () => {
+    const { engine, chat, events } = setup();
+    const initial = engine.snapshot();
+    engine.handle(chat('u1', '1'));
+    engine.handle(gift('u1'));
+    engine.handle(gift('u2'));
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
   });
 });
 
@@ -2524,6 +2675,28 @@ describe("GameEngine with the mock bridge's simulated viewers", () => {
     if (!open) throw new Error('no question is open');
     ctx.bridge.simulateAnswers(open.question, open.endsAt - Date.now());
   }
+
+  it("turns the admin simulator's gifts into items for the chosen team, or thanks a giver without one", async () => {
+    const ctx = await withSimulatedViewers(questions);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 3, 2);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 150 }, 1, 4);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 1000 }, 3, 1);
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 1, null);
+
+    expect(ctx.ofType('gift.received').map((e) => [e.catId, e.item?.name ?? null])).toEqual([
+      [2, 'hạt khô'],
+      [4, 'cá hồi'],
+      [1, 'Mưa cá'],
+      [null, null],
+    ]);
+    expect(ctx.store.gifts().map((g) => [g.userId, g.catId, g.itemId, g.repeatCount])).toEqual([
+      ['mock-giver-2', 2, 'food-kibble', 3],
+      ['mock-giver-4', 4, 'food-salmon', 1],
+      ['mock-giver-1', 1, 'room-fish-rain', 3],
+      ['mock-giver-none', null, null, 1],
+    ]);
+  });
 
   it('offers the open question for simulation only while answers are accepted', async () => {
     const ctx = await withSimulatedViewers(questions);
