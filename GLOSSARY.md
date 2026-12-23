@@ -7,7 +7,7 @@ A TikTok LIVE quiz game where four AI cats represent four teams; viewers join a 
 ### Cats and teams
 
 **Cat**:
-One of the four persistent AI characters, carrying EXP, level, outfit and home across every session.
+One of the four persistent AI characters, carrying cat EXP, level and outfit across every session.
 _Avoid_: Mascot, avatar
 
 **Team**:
@@ -17,6 +17,10 @@ _Avoid_: Cat (when meaning the group), squad, house
 **Cat clip**:
 A pre-made, silent, looping video of one cat in one outfit performing one state (idle, dance, sad, level-up, or a care action), starting and ending on the same neutral pose.
 _Avoid_: Animation, video, sprite
+
+**Outfit**:
+A complete look of one cat (clothes and accessories drawn into its cat clips) that the cat unlocks for good by reaching a level; gifts never change it.
+_Avoid_: Costume, skin, accessory (as a separate piece)
 
 **Placeholder clip**:
 A generated stand-in cat clip (a coloured circle with the state written on it) used until the real AI cat clip for that cat, outfit and state exists.
@@ -131,9 +135,35 @@ The team or teams with the highest session score when the session ends, earning 
 _Avoid_: Champion, MVP team
 
 **Cat EXP**:
-A cat's lifetime experience, grown by its team's session score when the session ends; it drives the cat's level.
+A cat's lifetime experience, grown only by its team's session score when the session ends (never by gifts); it drives the cat's level.
 _Avoid_: XP, cat points
+
+**Level-up**:
+The moment a cat's EXP crosses the next level threshold; at some levels it unlocks a new outfit.
+_Avoid_: Upgrade, rank up
 
 **Player EXP**:
 A player's lifetime experience, grown by the points they earned in each session; it ranks players on the weekly leaderboard.
 _Avoid_: XP, player score
+
+### Gifts
+
+**Gift**:
+A TikTok gift a viewer sends during the live; it never changes points, cat EXP or player EXP, only what a cat does.
+_Avoid_: Donation, present
+
+**Gift streak**:
+A run of the same gift sent back to back by one viewer, handled once when it ends.
+_Avoid_: Combo, combo gift
+
+**Item**:
+What a gift turns into for the giver's cat: something to eat, something to play with, a grooming, or a room event, each with a tier.
+_Avoid_: Reward, prop (the prop is only its picture)
+
+**Care action**:
+A short cat clip the cat plays when it receives an item (eating, playing or grooming), one at a time per cat.
+_Avoid_: Animation, reaction
+
+**Room event**:
+An item from a very large gift that makes all four cats react together.
+_Avoid_: Global event, party
