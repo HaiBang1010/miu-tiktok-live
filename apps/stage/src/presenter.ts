@@ -14,6 +14,7 @@ import {
   type ChoiceLetter,
   DEFAULT_OUTFIT_ID,
   type GameSnapshot,
+  isRoomEvent,
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
@@ -33,6 +34,13 @@ const MAX_DEBUG_EVENTS = 30;
 export interface ChoiceView {
   letter: ChoiceLetter;
   text: string;
+}
+
+/** A team's level-up line on the summary; null on a row whose cat did not level up. */
+export interface SummaryLevelUp {
+  line: string;
+  /** The level-up unlocks an outfit: the line is longer and names the cat. */
+  newOutfit: boolean;
 }
 
 export interface TeamRowView {
@@ -97,7 +105,7 @@ export type ContentZone =
       mode: 'summary';
       /** Empty when no team scored; several when the win is shared. */
       winners: CatView[];
-      teams: (TeamRowView & { expGained: number; levelUp: number | null })[];
+      teams: (TeamRowView & { expGained: number; levelUp: SummaryLevelUp | null })[];
       players: PlayerRowView[];
     }
   /** The host paused: the pause message replaces whatever the session was showing. */
@@ -147,6 +155,13 @@ export type ToastSource =
 
 /** The kinds of gift thank-you line, each rotating through its own templates. */
 type GiftLine = keyof Pick<typeof vi.gift, 'food' | 'toy' | 'grooming' | 'roomEvent' | 'noTeam'>;
+
+/**
+ * Toasts that may be dropped while waiting, so a burst of gifts or follows
+ * cannot delay the strip for long: the thank-you lines. Level-ups, team joins,
+ * score replies and reminders always show.
+ */
+const DROPPABLE_TOASTS: ReadonlySet<ToastSource> = new Set(['gift', 'roomEvent', 'follow']);
 
 export interface ToastView {
   id: number;
@@ -258,16 +273,34 @@ export function createStagePresenter(
     };
     const toast = gift?.toast ?? toastFor(event, snapshot, cut);
     if (!toast) return next;
-    // Toasts are shown in arrival order, each for the same time, so a new one
-    // takes the slot of the toast `maxVisible` places before it once that ends.
-    const toasts = state.toasts.filter((t) => t.shownAt + toastMs > now);
-    const blocking = toasts[toasts.length - toastConfig.maxVisible];
-    const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
     return {
       ...next,
-      toasts: [...toasts, { ...toast, id: state.nextToastId, shownAt }],
+      toasts: enqueueToast(state.toasts, { ...toast, id: state.nextToastId }, now),
       nextToastId: state.nextToastId + 1,
     };
+  }
+
+  /**
+   * Adds a toast to the strip. Toasts are shown in arrival order, each for the
+   * same time, so a waiting one takes the slot of the toast `maxVisible` places
+   * before it once that ends. At most `maxQueued` wait: past that, the oldest
+   * waiting droppable toast (the new one included) is dropped, and the ones
+   * behind it move up. A queue of toasts that are never dropped still grows.
+   */
+  function enqueueToast(scheduled: ScheduledToast[], toast: ToastView, now: number): ScheduledToast[] {
+    const live = scheduled.filter((t) => t.shownAt + toastMs > now);
+    const shown = live.filter((t) => t.shownAt <= now);
+    const waiting: ToastView[] = [...live.filter((t) => t.shownAt > now), toast];
+    const freeSlots = Math.max(0, toastConfig.maxVisible - shown.length);
+    if (waiting.length - freeSlots > toastConfig.maxQueued) {
+      const oldest = waiting.findIndex((t) => DROPPABLE_TOASTS.has(t.kind));
+      if (oldest !== -1) waiting.splice(oldest, 1);
+    }
+    return waiting.reduce<ScheduledToast[]>((strip, t) => {
+      const blocking = strip[strip.length - toastConfig.maxVisible];
+      const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
+      return [...strip, { ...toView(t), shownAt }];
+    }, shown);
   }
 
   function present(state: PresenterState, now: number): StageView {
@@ -360,14 +393,14 @@ export function createStagePresenter(
           teams: result.teams.flatMap((t) => {
             const c = cat(t.catId);
             if (!c) return [];
-            const levelUp = result.levelUps.find((l) => l.catId === t.catId)?.level ?? null;
+            const levelUp = result.levelUps.find((l) => l.catId === t.catId);
             return [
               {
                 cat: c,
                 score: t.sessionScore,
                 roundsWon: t.roundsWon,
                 expGained: result.catExpGained[t.catId],
-                levelUp,
+                levelUp: levelUp ? summaryLevelUp(c.name, levelUp.level, levelUp.outfitId !== null) : null,
               },
             ];
           }),
@@ -511,6 +544,10 @@ function countdownFor(
   return { roundId: round.roundId, totalMs: Math.max(0, round.endsAt - now) };
 }
 
+function summaryLevelUp(catName: string, level: number, newOutfit: boolean): SummaryLevelUp {
+  return { line: vi.summary.levelUp(catName, level, newOutfit), newOutfit };
+}
+
 function choices(round: RoundView): ChoiceView[] | null {
   return (
     round.choices?.map((text, i) => ({ letter: CHOICE_LETTERS[i] ?? CHOICE_LETTERS[0], text })) ?? null
@@ -582,7 +619,7 @@ function giftToast(
     const thanks = next(vi.gift.noTeam, 'noTeam')(nickname);
     return { toast: { kind: 'gift', text: vi.gift.withJoinReminder(thanks) }, line: 'noTeam' };
   }
-  if (item.category === 'roomEvent') {
+  if (isRoomEvent(item)) {
     const text = next(vi.gift.roomEvent, 'roomEvent')(item.name, nickname);
     return { toast: { kind: 'roomEvent', text }, line: 'roomEvent' };
   }
@@ -591,7 +628,7 @@ function giftToast(
   return { toast: { kind: 'gift', text }, line: item.category };
 }
 
-function toView({ id, kind, text }: ScheduledToast): ToastView {
+function toView({ id, kind, text }: ToastView): ToastView {
   return { id, kind, text };
 }
 

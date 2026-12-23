@@ -14,6 +14,8 @@ export const vi = {
     menu: '!thucdon',
   },
   members: (n: number) => `${n} thành viên`,
+  /** A viewer TikTok sends with neither a nickname nor a handle, named after the end of their user id. */
+  unnamedViewer: (idDigits: string) => `Khách ${idDigits}`,
   catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
   /** Above the joining instructions while the host has opened the lobby. */
@@ -50,7 +52,9 @@ export const vi = {
   summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
     expGained: (exp: number) => `+${exp} EXP`,
-    levelUp: (level: number) => `Lên cấp ${level}!`,
+    /** On the team's row, which already names the cat; a level-up that unlocks an outfit names it again. */
+    levelUp: (catName: string, level: number, newOutfit: boolean) =>
+      newOutfit ? `${catName} lên cấp ${level}, mặc đồ mới!` : `Lên cấp ${level}!`,
     playersTitle: 'Top',
   },
   adminWarning: {
@@ -71,12 +75,12 @@ export const vi = {
     gaveUp: 'Bridge đã dừng thử kết nối lại. Kiểm tra kênh đang live và mạng, rồi bấm Kết nối lại.',
     restart: 'Kết nối lại',
   },
-  /** The host's audio controls (admin panel). */
   /** Admin's gift simulator. */
   giftSimulator: {
     /** Many fake viewers send random gifts at once, to test the care action queues. */
     rain: 'Mưa quà',
   },
+  /** The host's audio controls (admin panel). */
   audioControls: {
     title: 'Âm thanh',
     music: 'Nhạc nền',

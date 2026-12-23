@@ -54,7 +54,7 @@ pnpm dev
 
 Add `?debug=1` to an overlay URL to show the live event feed at the bottom.
 
-Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simulated viewers, press Start and Next round, and tick "Answer every round" so they answer each question (about 60% right). Rounds advance on their own; End saves cat and player EXP. The gift simulator sends one finished gift streak (a configured gift or an unknown one with its diamonds, a repeat count, and a giver in a team or without one); "Mưa quà" makes 30 fake viewers send random gifts at once. To test with real, read-only data, switch to `BRIDGE_MODE=tiktok` with `TIKTOK_USERNAME` set to any channel that is live; admin shows the bridge status ("đã kết nối", "kênh chưa live", reconnect attempts) and a "Kết nối lại" button.
+Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simulated viewers, press Start and Next round, and tick "Answer every round" so they answer each question (about 60% right). Rounds advance on their own; End saves cat and player EXP. The gift simulator sends one finished gift streak (a configured gift or an unknown one with its diamonds, a repeat count, and a giver in a team or without one); "Mưa quà" makes 30 fake viewers send random gifts at once. To test with real, read-only data, switch to `BRIDGE_MODE=tiktok` with `TIKTOK_USERNAME` set to any channel that is live; admin shows the bridge status ("đã kết nối", "kênh chưa live", reconnect attempts) and, once the bridge has given up, a "Kết nối lại" button.
 
 ## Environment
 
@@ -65,13 +65,13 @@ Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simul
 | `SIGN_API_KEY` | | Optional Euler Stream signing key: connecting works without one, a key only raises the signing rate limits |
 | `CORE_PORT` | `4000` | Core HTTP + WebSocket port |
 | `DB_PATH` | `./data/miu.db` | SQLite file |
-| `RECORD_LIVE` | `0` | `1` writes every live event the bridge emits to `data/recordings/live-<UTC time>.jsonl` (gitignored) |
+| `RECORD_LIVE` | `0` | `1` writes every live event the bridge emits to `data/recordings/live-<UTC time>.jsonl` (gitignored); not allowed together with `REPLAY_FILE` |
 | `REPLAY_FILE` | | Mock mode only: a recording to replay at startup, relative to the repo root |
 | `REPLAY_SPEED` | `1` | How many times faster than recorded the replay runs |
 
 ### Record and replay
 
-Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JSON line, `{"at": <arrival ms>, "event": <LiveEvent>}`. Replay it later without a stream with `BRIDGE_MODE=mock REPLAY_FILE=data/recordings/live-….jsonl REPLAY_SPEED=5`: the mock bridge sends the recorded events through the normal core path, keeping their spacing at the chosen speed and stamping them with the replay time. Recorded connection events are skipped, a malformed line is logged and skipped, and "Kết nối lại" (or stopping core) ends the replay.
+Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JSON line, `{"at": <arrival ms>, "event": <LiveEvent>}`. Replay it later without a stream with `BRIDGE_MODE=mock REPLAY_FILE=data/recordings/live-….jsonl REPLAY_SPEED=5`: the mock bridge sends the recorded events through the normal core path, keeping their spacing at the chosen speed and stamping them with the replay time. Recorded connection events are skipped, a malformed line is logged and skipped, and stopping core ends the replay (the mock bridge is always connected, so it has no "Kết nối lại" button). Core refuses to start with both `RECORD_LIVE=1` and `REPLAY_FILE`, so a replay is never recorded again.
 
 ## Gifts, levels and the bridge
 
@@ -79,8 +79,9 @@ Rules live in `config/*.json`; the numbers below are today's values.
 
 - **Gifts** (`config/items.json`, `config/gifts.json`): a finished gift streak becomes one item for the giver's cat. A known gift id gets its configured item; an unknown gift becomes food at a tier set by the streak's total diamonds (diamonds × repeat count): 1–9, 10–99, 100–499, 500–2,999. A total of 3,000 or more is a room event: all four cats dance together. The known gift ids are guesses until checked against a real recording. A viewer without a team is thanked and reminded to join; no cat gets an item. Every gift is stored in the `gifts` table.
 - **Care actions** (`care` in `config/game.json`): each cat plays its care actions one at a time, 4 seconds each (`actionSeconds`), with at most 5 waiting (`maxQueuedActions`); the celebration and the summary go first.
-- **Levels and outfits**: level n starts at `levelBase × n^levelExponent` = 70 × n^1.55 cat EXP, so level 2 at 205, level 4 at 601, level 7 at 1,429. Each cat unlocks an outfit for good at levels 2, 4 and 7 (`unlockLevel` in `config/cats.json`); add more by adding manifest entries and clips.
-- **TikTok bridge** (`config/bridge.json`): retries after 5, 15, 30, 60, 60… seconds, up to 10 attempts, then waits for "Kết nối lại"; closes a gift streak itself after 10 seconds without an update. It uses `tiktok-live-connector` 2.6.0 (AGPL-3.0), imported only by `apps/core/src/bridge/tiktok.ts`.
+- **Levels and outfits**: level n starts at `levelBase × n^levelExponent` = 70 × n^1.55 cat EXP, so level 2 at 205, level 4 at 601, level 7 at 1,429. Each cat unlocks an outfit for good at levels 2, 4 and 7 (`unlockLevel` in `config/cats.json`); add more by adding manifest entries and clips. The outfit is always worked out from the level and never stored. On the summary, a level-up that unlocks an outfit reads "Miu Cam lên cấp 4, mặc đồ mới!".
+- **Toasts** (`toasts` in `config/stage.json`): 3 on screen at once for 3 seconds each, at most 6 waiting (`maxQueued`). When the queue is full, the oldest waiting gift, room event or follow toast is dropped; level-up, team join and other toasts never are.
+- **TikTok bridge** (`config/bridge.json`): retries after 5, 15, 30, 60, 60… seconds, each attempt on a fresh library connection, up to 10 attempts, then waits for "Kết nối lại". The button is hidden, and core refuses the restart, while the bridge still retries on its own, since each attempt costs a signing request. It closes a gift streak itself after 10 seconds without an update. It uses `tiktok-live-connector` 2.6.0 (AGPL-3.0), imported only by `apps/core/src/bridge/tiktok.ts`.
 
 ## Scripts
 

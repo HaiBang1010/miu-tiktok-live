@@ -44,6 +44,6 @@ export function readStageConfig(rootDir: string): StageConfig {
 /** The item catalog from `config/items.json` and the gift rules from `config/gifts.json`, checked against each other. */
 export function readGiftCatalog(rootDir: string): GiftCatalog {
   const items = readConfigFile(rootDir, 'items.json', parseItemsConfig);
-  const gifts = readConfigFile(rootDir, 'gifts.json', (input, source) => parseGiftsConfig(input, items, source));
-  return { items: items.items, gifts };
+  const rules = readConfigFile(rootDir, 'gifts.json', (input, source) => parseGiftsConfig(input, items, source));
+  return { items: items.items, rules };
 }

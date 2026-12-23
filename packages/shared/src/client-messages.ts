@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { catIdSchema } from './cat-manifest.js';
+import { UNKNOWN_GIFT_ID, type KnownGift } from './gift-config.js';
 import { liveEventSchema } from './live-events.js';
 
 /**
@@ -22,8 +24,9 @@ export const hostCommandSchema = z.discriminatedUnion('type', [
   /** Master volume, 0–1: multiplies the music's and every SFX cue's own volume. */
   z.object({ type: z.literal('setMasterVolume'), volume: z.number().min(0).max(1) }),
   /**
-   * "Kết nối lại": stops and restarts the bridge, e.g. after it gave up
-   * reconnecting. Core handles it outside the session, in every state.
+   * "Kết nối lại": stops and restarts the bridge once it gave up reconnecting.
+   * Core handles it outside the session, in every state, and refuses it while
+   * the bridge still retries on its own (`canRestartBridge`).
    */
   z.object({ type: z.literal('restartBridge') }),
 ]);
@@ -61,7 +64,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
       diamonds: z.number().int().nonnegative(),
     }),
     repeatCount: z.number().int().positive(),
-    catId: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable(),
+    catId: catIdSchema.nullable(),
   }),
   /**
    * Admin only, mock bridge only ("Mưa quà"): `count` new fake viewers each
@@ -80,3 +83,16 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export type ClientRole = Extract<ClientMessage, { type: 'hello' }>['role'];
 export type SimulatedGift = Extract<ClientMessage, { type: 'admin.simulateGift' }>['gift'];
+
+/** Name the simulator gives a gift no config lists. */
+export const UNKNOWN_GIFT_NAME = 'Unknown gift';
+
+/** A configured gift as the simulator sends it, at its configured price. */
+export function simulatedGift({ giftId, name, diamonds }: KnownGift): SimulatedGift {
+  return { giftId, giftName: name, diamonds };
+}
+
+/** A gift no config lists, worth `diamonds` each, so core tiers it by diamonds. */
+export function unknownSimulatedGift(diamonds: number): SimulatedGift {
+  return { giftId: UNKNOWN_GIFT_ID, giftName: UNKNOWN_GIFT_NAME, diamonds };
+}

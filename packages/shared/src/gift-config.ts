@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseConfig } from './parse-config.js';
+import { SLUG_PATTERN, uniqueBy } from './schema-helpers.js';
 
 /**
  * The item catalog (`config/items.json`) and the gift rules (`config/gifts.json`).
@@ -10,19 +11,20 @@ import { parseConfig } from './parse-config.js';
 /** Item categories that become a care action for one cat. */
 export const CARE_CATEGORIES = ['food', 'toy', 'grooming'] as const;
 export type CareCategory = (typeof CARE_CATEGORIES)[number];
-export type ItemCategory = CareCategory | 'roomEvent';
 
 /** Tiers of the care items, smallest gift first. */
 export const ITEM_TIERS = [1, 2, 3, 4] as const;
+const tierSchema = z.literal(ITEM_TIERS);
 
-const itemIdSchema = z
-  .string()
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'item ids are lower-case slugs like "food-salmon"');
+/** A gift id no config lists (configured ids are positive), so core treats the gift as unknown. */
+export const UNKNOWN_GIFT_ID = 0;
+
+const itemIdSchema = z.string().regex(SLUG_PATTERN, 'item ids are lower-case slugs like "food-salmon"');
 
 const careItemSchema = z.object({
   id: itemIdSchema,
   category: z.enum(CARE_CATEGORIES),
-  tier: z.number().int().min(1).max(4),
+  tier: tierSchema,
   /** Shown to viewers in the gift toast. */
   name: z.string().min(1),
 });
@@ -35,12 +37,12 @@ const roomEventItemSchema = z.object({
 });
 
 const itemSchema = z.discriminatedUnion('category', [careItemSchema, roomEventItemSchema]);
-export type CareItem = z.infer<typeof careItemSchema>;
-export type RoomEventItem = z.infer<typeof roomEventItemSchema>;
 export type Item = z.infer<typeof itemSchema>;
 
-const uniqueBy = <T>(items: readonly T[], key: (item: T) => unknown) =>
-  new Set(items.map(key)).size === items.length;
+/** Whether an item is a room event (all four cats react) rather than a care item for one cat. */
+export function isRoomEvent(item: Item): item is z.infer<typeof roomEventItemSchema> {
+  return item.category === 'roomEvent';
+}
 
 const itemsConfigSchema = z.object({
   items: z
@@ -65,7 +67,7 @@ export function parseItemsConfig(input: unknown, source = 'items.json'): ItemsCo
 }
 
 const knownGiftSchema = z.object({
-  /** TikTok's gift id. Positive, so the simulator's id 0 is always an unknown gift. */
+  /** TikTok's gift id. Positive, so the simulator's `UNKNOWN_GIFT_ID` is always an unknown gift. */
   giftId: z.number().int().positive(),
   /** TikTok's gift name, for the host and the admin simulator. */
   name: z.string().min(1),
@@ -78,7 +80,7 @@ export type KnownGift = z.infer<typeof knownGiftSchema>;
 /** Unknown gifts whose streak totals fall in `[minDiamonds, maxDiamonds]` get an item of `tier`. */
 const tierBandSchema = z
   .object({
-    tier: z.number().int().min(1).max(4),
+    tier: tierSchema,
     minDiamonds: z.number().int().positive(),
     maxDiamonds: z.number().int().positive(),
   })
@@ -86,7 +88,6 @@ const tierBandSchema = z
     path: ['minDiamonds'],
     message: 'minDiamonds must not exceed maxDiamonds',
   });
-export type TierBand = z.infer<typeof tierBandSchema>;
 
 const giftsConfigSchema = (itemIds: ReadonlySet<string>) =>
   z
@@ -132,5 +133,13 @@ export function parseGiftsConfig(input: unknown, items: ItemsConfig, source = 'g
 /** Everything gift resolution needs: the items and the gift rules. */
 export interface GiftCatalog {
   items: Item[];
-  gifts: GiftsConfig;
+  rules: GiftsConfig;
+}
+
+/**
+ * Diamonds per gift of the unknown gifts in a gift rain: the bottom of each
+ * tier band and the room-event threshold, so a rain reaches every tier.
+ */
+export function giftRainUnknownDiamonds(rules: GiftsConfig): number[] {
+  return [...rules.tierBands.map((band) => band.minDiamonds), rules.roomEventMinDiamonds];
 }

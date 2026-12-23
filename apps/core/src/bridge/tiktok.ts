@@ -1,4 +1,5 @@
 import { liveEventSchema, type GiftEvent, type LiveEvent } from '@miu/shared';
+import { vi } from '@miu/shared/i18n/vi';
 import {
   TikTokLiveConnection,
   UserOfflineError,
@@ -121,9 +122,17 @@ const giftSchema = z.object({
 /** Gift type of a streakable (combo) gift: it repeats until `repeatEnd`. */
 const STREAKABLE_GIFT_TYPE = 1;
 
+/** The library's `disconnected` payload: the WebSocket close code and reason. */
+const disconnectedSchema = z.object({ reason: z.string() });
+/** The library's `error` payload: what it was doing, and what went wrong. */
+const libraryErrorSchema = z.object({ info: z.string().optional(), exception: z.unknown() });
+
+/** Digits of the user id that name a viewer with neither a nickname nor a handle. */
+const UNNAMED_VIEWER_ID_DIGITS = 4;
+
 const viewer = (user: TikTokUser) => ({
   userId: user.id,
-  nickname: user.nickname || user.displayId || '',
+  nickname: user.nickname || user.displayId || vi.unnamedViewer(user.id.slice(-UNNAMED_VIEWER_ID_DIGITS)),
 });
 
 // ---------------------------------------------------------------------------
@@ -145,6 +154,11 @@ interface OpenStreak {
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error ?? 'connection closed');
+
+/** The wait before retry `attempt` (1-based); the last configured wait repeats. */
+function reconnectDelaySeconds(delays: BridgeConfig['reconnectDelaysSeconds'], attempt: number): number {
+  return delays[Math.min(attempt, delays.length) - 1] ?? delays[0];
+}
 
 /**
  * Reads one channel's live, read-only. It drops everything that arrives while
@@ -174,10 +188,7 @@ export class TikTokBridge implements LiveBridge {
   async start(onEvent: (event: LiveEvent) => void): Promise<void> {
     this.onEvent = onEvent;
     this.attempt = 0;
-    const connection = this.options.createConnection();
-    this.connection = connection;
-    this.listen(connection);
-    void this.connect(connection);
+    this.open();
   }
 
   async stop(): Promise<void> {
@@ -187,17 +198,34 @@ export class TikTokBridge implements LiveBridge {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     for (const key of [...this.streaks.keys()]) this.closeStreak(key);
-    try {
-      await connection?.disconnect();
-    } catch (error) {
-      this.log(`disconnect failed: ${messageOf(error)}`);
-    }
+    if (connection) await this.release(connection);
     this.emit({ type: 'connection', status: 'disconnected', detail: this.channelDetail() });
     this.onEvent = undefined;
   }
 
   private channelDetail(): string {
     return `@${this.options.channel}`;
+  }
+
+  /**
+   * Builds a new library connection and connects it. Every attempt gets its
+   * own: a library connection is not reused once its connect failed or its
+   * socket closed.
+   */
+  private open(): void {
+    const connection = this.options.createConnection();
+    this.connection = connection;
+    this.listen(connection);
+    void this.connect(connection);
+  }
+
+  /** Lets go of a connection the bridge no longer uses. */
+  private async release(connection: TikTokConnection): Promise<void> {
+    try {
+      await connection.disconnect();
+    } catch (error) {
+      this.log(`disconnect failed: ${messageOf(error)}`);
+    }
   }
 
   private async connect(connection: TikTokConnection): Promise<void> {
@@ -214,7 +242,7 @@ export class TikTokBridge implements LiveBridge {
     this.emit({ type: 'connection', status: 'connected', detail: this.channelDetail() });
   }
 
-  /** Schedules the next attempt, or gives up after the last one. */
+  /** Schedules the next attempt on a fresh connection, or gives up after the last one. */
   private retry(error: unknown): void {
     const { reconnectDelaysSeconds: delays, maxReconnectAttempts: maxAttempts } = this.options.config;
     const detail = messageOf(error);
@@ -231,12 +259,13 @@ export class TikTokBridge implements LiveBridge {
     this.attempt++;
     const status = error instanceof ChannelNotLiveError ? 'notLive' : 'reconnecting';
     this.emit({ type: 'connection', status, attempt: this.attempt, maxAttempts, detail });
-    const seconds = delays[Math.min(this.attempt, delays.length) - 1] ?? 60;
-    const connection = this.connection;
+    const failed = this.connection;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      if (connection && connection === this.connection) void this.connect(connection);
-    }, seconds * 1000);
+      if (!failed || failed !== this.connection) return;
+      void this.release(failed);
+      this.open();
+    }, reconnectDelaySeconds(delays, this.attempt) * 1000);
   }
 
   private listen(connection: TikTokConnection): void {
@@ -277,14 +306,19 @@ export class TikTokBridge implements LiveBridge {
     connection.on('disconnected', (data) => {
       if (connection !== this.connection || !this.connected) return;
       this.connected = false;
-      const reason = (data as { reason?: unknown } | undefined)?.reason;
-      this.retry(new Error(typeof reason === 'string' && reason ? reason : 'connection closed'));
+      const reason = disconnectedSchema.safeParse(data).data?.reason;
+      this.retry(new Error(reason || 'connection closed'));
     });
     // The library reports failed connects both here and by rejecting connect();
     // the rejection drives the retries, so this only logs.
     connection.on('error', (data) => {
-      const { info, exception } = (data ?? {}) as { info?: unknown; exception?: unknown };
-      this.log(`tiktok-live-connector error: ${String(info ?? '')} ${messageOf(exception)}`);
+      const parsed = libraryErrorSchema.safeParse(data);
+      const text = parsed.success
+        ? [parsed.data.info, parsed.data.exception === undefined ? '' : messageOf(parsed.data.exception)]
+            .filter(Boolean)
+            .join(': ')
+        : 'unknown error';
+      this.log(`tiktok-live-connector error: ${text}`);
     });
   }
 

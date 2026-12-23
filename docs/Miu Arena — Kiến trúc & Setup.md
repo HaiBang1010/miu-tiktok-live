@@ -123,7 +123,7 @@ Khi nạp config, `zod` kiểm: mã quà đã biết không trùng và trỏ t�
 - Nhịp lên cấp: ước tính từ các lần chạy thử bằng mock, mỗi buổi mèo nhận khoảng 200 EXP, nên mèo lên cấp 2 sau khoảng 1 buổi, cấp 4 sau khoảng 3 buổi, cấp 7 sau khoảng 7 buổi. Chỉnh `levelBase` và `levelExponent` sau vài buổi live thật.
 - Core tính lại cấp từ EXP mỗi lần khởi động, nên đổi công thức không làm sai cấp đã lưu; EXP không bao giờ bị đổi.
 - **Trang phục theo cấp:** mỗi mèo mở khóa vĩnh viễn một trang phục mới ở cấp 2, 4 và 7 (`unlockLevel` trong manifest, mục 7) và luôn mặc trang phục cao nhất mà cấp của nó đã mở. Trang phục tính ra từ EXP nên giữ nguyên qua các buổi live mà không cần lưu gì thêm. Muốn thêm trang phục cho cấp cao hơn chỉ cần thêm một dòng manifest và clip, không sửa code. Phụ kiện vẽ luôn trong clip của trang phục; viền ô mèo đổi theo trang phục (mục 6). Quà không bao giờ đổi trang phục.
-- Lên cấp lúc End mà mở khóa trang phục: mèo phát clip lên cấp trong trang phục cũ, hết clip mới hiện trang phục mới; toast "Miu Cam lên cấp 4, mặc đồ mới!" (lên cấp không mở trang phục: "Miu Cam lên cấp 3!"). Dòng của mèo trên màn tổng kết vẫn ghi "Lên cấp 4!".
+- Lên cấp lúc End mà mở khóa trang phục: mèo phát clip lên cấp trong trang phục cũ, hết clip mới hiện trang phục mới; toast "Miu Cam lên cấp 4, mặc đồ mới!" (lên cấp không mở trang phục: "Miu Cam lên cấp 3!"). Dòng của mèo trên màn tổng kết cũng ghi "Miu Cam lên cấp 4, mặc đồ mới!" khi mở khóa trang phục, còn không thì "Lên cấp 3!".
 - Các phần thưởng cấp khác trong ý tưởng ban đầu (điệu nhảy mới, hiệu ứng ăn mừng) chưa làm.
 - Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
 - Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
@@ -223,7 +223,7 @@ Core là nguồn sự thật duy nhất: mọi sự kiện TikTok được chu�
 | Bảng | Cột chính | Ghi chú |
 | --- | --- | --- |
 | `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `xp_week_key`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được). `xp_week_key` là ngày thứ Hai của tuần mà `xp_week` thuộc về |
-| `cats` | `id` (1–4), `name`, `level`, `xp`, `outfit_id`, `full`, `fun`, `clean` | Trạng thái lâu dài của 4 mèo. Cấp được tính lại từ `xp` khi core khởi động; trang phục tính từ cấp nên `outfit_id` để trống, không dùng. `full`, `fun`, `clean` dành cho thanh nhu cầu (chưa dùng) |
+| `cats` | `id` (1–4), `name`, `level`, `xp`, `full`, `fun`, `clean` | Trạng thái lâu dài của 4 mèo. Cấp được tính lại từ `xp` khi core khởi động; trang phục luôn tính từ cấp nên không lưu (migration `0004_drop_cat_outfit_id` đã xóa cột `outfit_id`). `full`, `fun`, `clean` dành cho thanh nhu cầu (chưa dùng) |
 | `sessions` | `id`, `started_at`, `ended_at` | Mỗi lần live = 1 phiên; `ended_at` trống nghĩa là phiên chưa End (core hỏi Tiếp tục hay End khi khởi động lại) |
 | `session_winners` | `session_id`, `cat_id` | Đội thắng phiên; nhiều dòng khi hòa |
 | `memberships` | `session_id`, `user_id`, `cat_id`, `switches`, `joined_at` | Đội của người chơi trong phiên |
@@ -257,16 +257,17 @@ type LiveEvent =
 - Đọc live của kênh `TIKTOK_USERNAME` bằng `tiktok-live-connector`, chỉ đọc: không đăng nhập, không gửi session hay cookie, không bật `authenticateWs`, không gửi comment. Đọc được live của kênh khác, không cần tài khoản TikTok.
 - Thư viện ký mỗi lần kết nối qua máy chủ ký Euler Stream. `SIGN_API_KEY` không bắt buộc: không có key vẫn kết nối được, key chỉ nâng giới hạn ký. Theo trang giá Euler Stream (đọc ngày 22/12/2026), gói miễn phí có key cho khoảng 1.500 lượt ký mỗi ngày và 100 phòng live mỗi ngày; giới hạn khi không có key không được công bố. Mỗi lần kết nối lại tốn một lượt ký, nên số lần thử có giới hạn.
 - Tắt việc thư viện phát lại chat cũ khi vừa kết nối (`processInitialData: false`), và bỏ mọi sự kiện đến khi kết nối chưa xong, nên comment từ trước lúc kết nối không bao giờ thành câu trả lời.
-- Chuẩn hóa sự kiện thư viện sang `LiveEvent`: `chat`, `gift`, `like`, `follow`, `member` → `roomJoin`, `roomUser` → `viewers`, `streamEnd`. `userId` là id số của TikTok (`user.id`) dưới dạng chuỗi, để id 64 bit không mất chữ số; nickname lấy `user.nickname`, thiếu thì lấy `user.displayId` (tên @ của người xem). Sự kiện không đọc được bị bỏ và ghi log.
+- Chuẩn hóa sự kiện thư viện sang `LiveEvent`: `chat`, `gift`, `like`, `follow`, `member` → `roomJoin`, `roomUser` → `viewers`, `streamEnd`. `userId` là id số của TikTok (`user.id`) dưới dạng chuỗi, để id 64 bit không mất chữ số; nickname lấy `user.nickname`, thiếu thì lấy `user.displayId` (tên @ của người xem), thiếu cả hai thì là "Khách" kèm 4 số cuối của id (`unnamedViewer` trong `vi.ts`). Sự kiện không đọc được (kể cả `disconnected` và `error` của thư viện) được kiểm bằng zod; sự kiện hỏng bị bỏ và ghi log.
 - Streak quà: quà gửi liên tiếp được (loại streak của TikTok) chỉ chuyển cho core một lần, khi streak kết thúc. Nếu tín hiệu kết thúc không bao giờ đến (vd rớt mạng giữa streak), bridge tự đóng streak sau `giftStreakTimeoutSeconds` (10 giây) không có cập nhật, với số lần lặp cuối cùng. Quà không streak được chuyển ngay.
-- Kết nối lại: kết nối hỏng, rớt hoặc kênh chưa live thì bridge thử lại sau 5, 15, 30, 60, 60… giây (`reconnectDelaysSeconds`, số cuối lặp lại), tối đa `maxReconnectAttempts` (10) lần; kết nối được thì đếm lại từ đầu. Thử hết mà vẫn hỏng: bridge báo `error` và dừng. Các số này nằm trong `config/bridge.json`.
-- Admin hiện trạng thái bridge: "đã kết nối", "mất kết nối", "kênh chưa live", "đang kết nối lại (lần 3/10)", "đã dừng thử kết nối lại" kèm cảnh báo. Nút "Kết nối lại" hiện khi bridge chưa kết nối; bấm thì core dừng rồi khởi động lại bridge (lệnh host `restartBridge`).
+- Kết nối lại: kết nối hỏng, rớt hoặc kênh chưa live thì bridge thử lại sau 5, 15, 30, 60, 60… giây (`reconnectDelaysSeconds`, số cuối lặp lại), tối đa `maxReconnectAttempts` (10) lần; kết nối được thì đếm lại từ đầu. Mỗi lần thử tạo một kết nối mới của thư viện (gắn lại các handler) và bỏ kết nối vừa hỏng, không gọi lại `connect()` trên kết nối cũ. Thử hết mà vẫn hỏng: bridge báo `error` và dừng. Các số này nằm trong `config/bridge.json` và bắt buộc phải có (code không có giá trị mặc định).
+- Admin hiện trạng thái bridge: "đã kết nối", "mất kết nối", "kênh chưa live", "đang kết nối lại (lần 3/10)", "đã dừng thử kết nối lại" kèm cảnh báo. Nút "Kết nối lại" chỉ hiện khi bridge không còn tự thử: đã thử hết số lần (`error`) hoặc đã dừng (`disconnected`). Lúc bridge đang tự thử lại (`reconnecting` hoặc `notLive`) nút bị ẩn và core bỏ qua lệnh `restartBridge`, vì khởi động lại sẽ đếm lại số lần thử từ đầu, vượt giới hạn lượt ký. Bấm nút thì core dừng rồi khởi động lại bridge.
 - Game chỉ phụ thuộc `LiveEvent`; `tiktok.ts` là file duy nhất import thư viện, nên đổi thư viện chỉ sửa file này.
 
 **Ghi và phát lại live (`apps/core/src/bridge/recording.ts`):**
 
 - `RECORD_LIVE=1`: mọi `LiveEvent` bridge phát ra được ghi kèm giờ đến, mỗi sự kiện một dòng JSON `{"at": <ms>, "event": <LiveEvent>}`, vào `data/recordings/live-<giờ UTC>.jsonl` (không commit, vì có id, nickname và comment của người xem). Lỗi ghi file chỉ ghi log, không dừng core.
-- Phát lại (chỉ chế độ mock): `REPLAY_FILE` (đường dẫn tính từ thư mục gốc repo) và `REPLAY_SPEED` (vd 5 = nhanh gấp 5 lần). Bridge mock phát lại bản ghi lúc core khởi động, giữ khoảng cách giữa các sự kiện theo tốc độ đã chọn, đóng dấu giờ phát lại, qua đúng đường đi của sự kiện live. Bỏ qua sự kiện `connection` trong bản ghi; dòng hỏng được ghi log rồi bỏ qua; bấm "Kết nối lại" hoặc dừng core thì dừng phát lại.
+- Không bật `RECORD_LIVE=1` cùng `REPLAY_FILE`: core từ chối khởi động (lỗi env), vì bản phát lại sẽ bị ghi thành một bản ghi mới.
+- Phát lại (chỉ chế độ mock): `REPLAY_FILE` (đường dẫn tính từ thư mục gốc repo) và `REPLAY_SPEED` (vd 5 = nhanh gấp 5 lần). Bridge mock phát lại bản ghi lúc core khởi động, giữ khoảng cách giữa các sự kiện theo tốc độ đã chọn, đóng dấu giờ phát lại, qua đúng đường đi của sự kiện live. Bỏ qua sự kiện `connection` trong bản ghi; dòng hỏng được ghi log rồi bỏ qua; dừng core thì dừng phát lại (bridge mock luôn "đã kết nối" nên không có nút "Kết nối lại").
 
 **Sự kiện ra (core → stage/admin qua WebSocket):**
 
@@ -303,10 +304,10 @@ Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `s
 | --- | --- | --- |
 | `hello` | stage, admin | Báo vai trò khi kết nối |
 | `snapshot.request` | stage, admin | Xin `state.snapshot` mới |
-| `host.command` | admin | Lệnh của bạn: `startSession`, `nextRound`, `setAutoAdvance`, `pause`, `resume`, `endSession`, `resolveUnfinishedSession`, `setMusic` (bật/tắt nhạc nền), `setMasterVolume` (0–1), `restartBridge` (nút "Kết nối lại", dùng được ở mọi trạng thái) |
+| `host.command` | admin | Lệnh của bạn: `startSession`, `nextRound`, `setAutoAdvance`, `pause`, `resume`, `endSession`, `resolveUnfinishedSession`, `setMusic` (bật/tắt nhạc nền), `setMasterVolume` (0–1), `restartBridge` (nút "Kết nối lại", dùng được ở mọi trạng thái phiên, nhưng chỉ khi bridge đã thử hết số lần hoặc đã dừng) |
 | `admin.simulate`, `admin.simulateViewers`, `admin.simulateAnswers` | admin | Chỉ chế độ mock: sự kiện giả, người xem giả, trả lời giả |
 | `admin.simulateGift` | admin | Chỉ chế độ mock: một streak quà đã kết thúc (`gift`: mã, tên, kim cương; `repeatCount`; `catId` là đội của người tặng giả, `null` = người tặng chưa có đội). Quà lạ dùng mã 0, không config nào có |
-| `admin.simulateGiftRain` | admin | Chỉ chế độ mock, nút "Mưa quà": `count` người xem giả mới (admin gửi 30), mỗi người vào một đội ngẫu nhiên và gửi một quà ngẫu nhiên (quà đã biết hoặc quà lạ, có thể đủ lớn thành sự kiện cả phòng) cùng lúc |
+| `admin.simulateGiftRain` | admin | Chỉ chế độ mock, nút "Mưa quà": `count` người xem giả mới (admin gửi 30), mỗi người vào một đội ngẫu nhiên và gửi một quà ngẫu nhiên cùng lúc: quà đã biết theo giá trong `config/gifts.json`, hoặc quà lạ có số kim cương bằng mức đầu của một bậc (`tierBands`) hoặc bằng ngưỡng sự kiện cả phòng (`roomEventMinDiamonds`) |
 | `stage.audioBlocked` | stage | Trình duyệt chặn phát âm thanh; core bật cảnh báo `audioBlocked` cho admin |
 | `stage.audioResumed` | stage | Âm thanh phát lại được; core gỡ cảnh báo |
 
@@ -381,11 +382,11 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 **Toast:** mọi thông báo ngắn đi qua một dải toast duy nhất: vào đội hoặc đổi đội, follow, cảm ơn quà (mục 2), trả lời `!diem`, dòng nhắc vào đội, lên cấp. Thẻ `!diem` riêng của tuần 2 cũng đã chuyển thành toast.
 
 - Tối đa 3 toast trên màn hình (`toasts.maxVisible`), mới nhất ở dưới cùng, mỗi cái hiện 3 giây (`toasts.seconds`).
-- Toast dư xếp hàng chờ, hiện dần khi toast trước hết giờ. Hàng chờ chưa có giới hạn: dải toast hiện được khoảng 1 toast mỗi giây, nên live đông (nhiều người vào đội, tặng quà, follow cùng lúc) thì toast có thể hiện trễ nhiều phút (xem rủi ro ở mục 9).
+- Toast dư xếp hàng chờ, hiện dần khi toast trước hết giờ. Dải toast hiện được khoảng 1 toast mỗi giây, nên hàng chờ có giới hạn: tối đa 6 toast chờ (`toasts.maxQueued`). Hàng chờ đầy thì bỏ toast cảm ơn quà, sự kiện cả phòng hoặc follow cũ nhất đang chờ (kể cả toast vừa đến), các toast sau được hiện sớm lên. Toast lên cấp, vào đội, đổi đội, trả lời `!diem` và nhắc vào đội không bao giờ bị bỏ; nếu hàng chờ toàn những toast này thì vẫn nhận thêm.
 
 **Dễ đọc trên điện thoại:**
 
-- Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage).
+- Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage). Ngoại lệ duy nhất: dòng "<mèo> lên cấp N, mặc đồ mới!" trên màn tổng kết quá dài cho cột lên cấp, nên hiện thành 2 dòng cỡ 22px để hàng không cao thêm (4 mèo cùng mở khóa trang phục vẫn vừa vùng nội dung); toast lên cấp hiện đúng dòng này ở cỡ 36px.
 - Câu hỏi 56px khi vừa 2 dòng; đề dài hơn 38 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px, tối đa 3 dòng. Câu dài quá 75 ký tự bị từ chối lúc nạp (mục 2). Hai con số này tính từ khung chữ của câu hỏi rộng 688px (vùng nội dung 872px trừ lề panel 2×24px và 136px chừa cho vòng đếm ngược), mỗi ký tự khoảng 0,625em: dòng 44px chứa 25 ký tự, dòng 56px chứa 19 ký tự. Câu 56px chỉ được 2 dòng để bốn đáp án và dòng gợi ý vẫn vừa bên dưới.
 - Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
 - Chữ nằm trên panel tối bán trong suốt.
@@ -631,7 +632,7 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 | Thư viện đọc live hỏng khi TikTok đổi | Game không nhận comment/quà | Bridge là adapter riêng (`tiktok.ts`), thư viện ghim ở 2.6.0; cập nhật bản mới hoặc đổi sang bản Python; bridge tự kết nối lại, admin hiện trạng thái và nút "Kết nối lại"; tạm chơi bằng tay |
 | Giấy phép AGPL-3.0 của `tiktok-live-connector` (và `tiktok-live-proto`) | AGPL buộc công bố mã nguồn khi phân phối phần mềm hoặc cho người khác dùng nó qua mạng; đóng mã dự án sẽ vướng giấy phép | Chấp nhận được khi repo công khai và chạy local. Nếu điều đó thay đổi, chỉ cần thay thư viện trong `tiktok.ts`, game không đổi |
 | Hết lượt ký của Euler Stream | Bridge không kết nối được | Số lần kết nối lại có giới hạn (`maxReconnectAttempts`); thêm `SIGN_API_KEY` để nâng giới hạn |
-| Toast xếp hàng quá dài khi live đông | Dòng cảm ơn quà, vào đội, follow hiện trễ nhiều phút | Hàng chờ toast chưa có giới hạn (mục 6); xem lại sau khi thử với bản ghi live thật |
+| Toast xếp hàng quá dài khi live đông | Dòng cảm ơn quà, follow hiện trễ hoặc bị bỏ | Tối đa 6 toast chờ (`toasts.maxQueued`), quá thì bỏ toast cảm ơn quà hoặc follow cũ nhất (mục 6); toast vào đội, lên cấp không bao giờ bị bỏ. Chỉnh số này sau khi thử với bản ghi live thật |
 | Live không người lên hình, không giọng nói bị xếp là nội dung tĩnh hoặc không người trông | Mất tính năng LIVE, giảm đề xuất | Rủi ro cao nhất của dự án. Màn hình luôn thay đổi theo comment và quà; câu hỏi không lặp trong 7 ngày; bạn trông máy qua admin; không xin quà máy móc, không phần thưởng bằng tiền |
 | Clip AI không đồng nhất giữa các lần tạo | Mèo trông khác nhau, chuyển clip giật | Character sheet + ảnh tư thế gốc; tạo dư và lọc; kiểm tra SSIM |
 | Nhạc hoặc hình vi phạm bản quyền | Live bị tắt tiếng hoặc ngắt | Chỉ dùng asset tự tạo và nhạc có license; bị cảnh báo giữa live thì tắt nhạc nền ngay bằng công tắc trong admin (SFX vẫn phát) |

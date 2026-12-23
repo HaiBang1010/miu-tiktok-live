@@ -24,7 +24,7 @@ const items = parseItemsConfig({
 
 const catalog: GiftCatalog = {
   items: items.items,
-  gifts: parseGiftsConfig(
+  rules: parseGiftsConfig(
     {
       knownGifts: [
         { giftId: 5655, name: 'Rose', diamonds: 1, itemId: 'kibble' },

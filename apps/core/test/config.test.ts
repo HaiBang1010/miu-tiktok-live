@@ -20,6 +20,7 @@ const minimal = {
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
   progression: { levelBase: 500, levelExponent: 1.5, sessionWinnerBonus: 0.2 },
   commands: { scoreCooldownSeconds: 30, menuCooldownSeconds: 60 },
+  care: { maxQueuedActions: 5, actionSeconds: 4 },
 };
 
 describe('game config', () => {
@@ -97,13 +98,22 @@ describe('game config', () => {
     ).toBe(120);
   });
 
-  it('queues at most 5 care actions per cat, each playing for 4 s, in the shipped config and by default', () => {
+  it('queues at most 5 care actions per cat, each playing for 4 s, in the shipped config', () => {
     expect(readGameConfig().care).toEqual({ maxQueuedActions: 5, actionSeconds: 4 });
-    expect(parseGameConfig(minimal).care).toEqual({ maxQueuedActions: 5, actionSeconds: 4 });
     expect(parseGameConfig({ ...minimal, care: { maxQueuedActions: 3, actionSeconds: 2.5 } }).care).toEqual({
       maxQueuedActions: 3,
       actionSeconds: 2.5,
     });
+  });
+
+  it.each([
+    ['the care section', { care: undefined }, 'care'],
+    ['the care queue size', { care: { actionSeconds: 4 } }, 'maxQueuedActions'],
+    ['the care action length', { care: { maxQueuedActions: 5 } }, 'actionSeconds'],
+  ])('rejects a config without %s: the rule lives in game.json only', (_name, override, key) => {
+    expect(() => parseGameConfig({ ...minimal, ...override }, 'game.json')).toThrow(
+      new RegExp(`Invalid config game\\.json[\\s\\S]*${key}`),
+    );
   });
 
   it('rejects the old questionSeconds key, naming the answeringSeconds it replaces', () => {
@@ -151,6 +161,15 @@ describe('env', () => {
     expect(env.REPLAY_SPEED).toBe(1);
   });
 
+  it('rejects recording while replaying, which would record the replayed events again', () => {
+    expect(() => parseEnv({ RECORD_LIVE: '1', REPLAY_FILE: 'data/recordings/a.jsonl' })).toThrow(
+      /RECORD_LIVE[\s\S]*REPLAY_FILE/,
+    );
+    expect(parseEnv({ RECORD_LIVE: '0', REPLAY_FILE: 'data/recordings/a.jsonl' }).REPLAY_FILE).toBe(
+      'data/recordings/a.jsonl',
+    );
+  });
+
   it('reads the record flag, the replay file and the replay speed', () => {
     expect(parseEnv({ RECORD_LIVE: '1' }).RECORD_LIVE).toBe(true);
     expect(parseEnv({ RECORD_LIVE: 'true' }).RECORD_LIVE).toBe(true);
@@ -178,13 +197,16 @@ describe('bridge config', () => {
     expect(bridge.giftStreakTimeoutSeconds).toBe(10);
   });
 
-  it('fills in the defaults for omitted keys', () => {
-    expect(parseBridgeConfig({})).toEqual({
-      reconnectDelaysSeconds: [5, 15, 30, 60],
-      maxReconnectAttempts: 10,
-      giftStreakTimeoutSeconds: 10,
-    });
-  });
+  const valid = { reconnectDelaysSeconds: [5, 15, 30, 60], maxReconnectAttempts: 10, giftStreakTimeoutSeconds: 10 };
+
+  it.each(['reconnectDelaysSeconds', 'maxReconnectAttempts', 'giftStreakTimeoutSeconds'])(
+    'rejects a config without %s: the rule lives in bridge.json only',
+    (key) => {
+      expect(() => parseBridgeConfig({ ...valid, [key]: undefined }, 'bridge.json')).toThrow(
+        new RegExp(`Invalid config bridge\\.json[\\s\\S]*${key}`),
+      );
+    },
+  );
 
   it.each([
     [{ reconnectDelaysSeconds: [] }, 'reconnectDelaysSeconds'],
@@ -192,8 +214,8 @@ describe('bridge config', () => {
     [{ maxReconnectAttempts: 0 }, 'maxReconnectAttempts'],
     [{ maxReconnectAttempts: 2.5 }, 'maxReconnectAttempts'],
     [{ giftStreakTimeoutSeconds: 0 }, 'giftStreakTimeoutSeconds'],
-  ])('rejects an invalid value with an error naming the key (%o)', (input, key) => {
-    expect(() => parseBridgeConfig(input, 'bridge.json')).toThrow(
+  ])('rejects an invalid value with an error naming the key (%o)', (override, key) => {
+    expect(() => parseBridgeConfig({ ...valid, ...override }, 'bridge.json')).toThrow(
       new RegExp(`Invalid config bridge\\.json[\\s\\S]*${key}`),
     );
   });

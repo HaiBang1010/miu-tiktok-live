@@ -1,4 +1,15 @@
-import type { BridgeView, CatId, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import {
+  CAT_IDS,
+  canRestartBridge,
+  simulatedGift,
+  UNKNOWN_GIFT_NAME,
+  unknownSimulatedGift,
+  type BridgeView,
+  type ClientMessage,
+  type HostCommand,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { knownGifts } from './gift-config';
@@ -51,7 +62,8 @@ function BridgeStatus({ send }: { send: Send }) {
           {vi.bridgeStatus.gaveUp}
         </div>
       )}
-      {bridge.status !== 'connected' && (
+      {/* Hidden while the bridge retries on its own, so it cannot get round the attempt cap. */}
+      {canRestartBridge(bridge) && (
         <button
           className={buttonClass}
           onClick={() => send({ type: 'host.command', command: { type: 'restartBridge' } })}
@@ -389,8 +401,6 @@ const GIFT_RAIN_VIEWERS = 30;
 
 /** The simulator's choice for a gift no config lists. */
 const UNKNOWN_GIFT = 'unknown';
-/** A gift id no config lists (configured ids are positive), so core treats the gift as unknown. */
-const UNKNOWN_GIFT_ID = 0;
 
 /**
  * One finished gift streak: a configured gift or an unknown one with its
@@ -404,11 +414,10 @@ function GiftSimulator({ send }: { send: Send }) {
   const [giver, setGiver] = useState('1');
 
   const known = knownGifts.find((g) => String(g.giftId) === choice);
-  const gift = known
-    ? { giftId: known.giftId, giftName: known.name, diamonds: known.diamonds }
-    : { giftId: UNKNOWN_GIFT_ID, giftName: 'Unknown gift', diamonds: Math.max(0, Math.floor(unknownDiamonds)) };
+  const gift = known ? simulatedGift(known) : unknownSimulatedGift(Math.max(0, Math.floor(unknownDiamonds)));
   const repeatCount = Math.max(1, Math.floor(repeat));
-  const catId = giver === 'none' ? null : (Number(giver) as CatId);
+  // The giver select holds a cat id or "none", the giver without a team.
+  const catId = CAT_IDS.find((id) => String(id) === giver) ?? null;
   const teamName = (id: number) => cats?.find((c) => c.id === id)?.name ?? `team ${id}`;
 
   return (
@@ -420,7 +429,7 @@ function GiftSimulator({ send }: { send: Send }) {
               {g.name} ({g.diamonds} diamonds)
             </option>
           ))}
-          <option value={UNKNOWN_GIFT}>Unknown gift</option>
+          <option value={UNKNOWN_GIFT}>{UNKNOWN_GIFT_NAME}</option>
         </select>
         {!known && (
           <input
@@ -443,7 +452,7 @@ function GiftSimulator({ send }: { send: Send }) {
           title="repeat count"
         />
         <select className={inputClass} value={giver} onChange={(e) => setGiver(e.target.value)} title="giver">
-          {[1, 2, 3, 4].map((id) => (
+          {CAT_IDS.map((id) => (
             <option key={id} value={id}>
               Giver in {teamName(id)}
             </option>

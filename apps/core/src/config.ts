@@ -49,6 +49,13 @@ const envSchema = z
         message: 'REPLAY_FILE only works with BRIDGE_MODE=mock',
       });
     }
+    if (env.RECORD_LIVE && env.REPLAY_FILE !== '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RECORD_LIVE'],
+        message: 'RECORD_LIVE=1 cannot be combined with REPLAY_FILE: it would record the replayed events again',
+      });
+    }
   });
 export type Env = z.infer<typeof envSchema>;
 
@@ -62,11 +69,11 @@ const bridgeConfigSchema = z.object({
    * Wait before each reconnect attempt of the tiktok bridge, in order; the last
    * wait repeats for every later attempt.
    */
-  reconnectDelaysSeconds: z.array(z.number().positive()).min(1).default([5, 15, 30, 60]),
+  reconnectDelaysSeconds: z.tuple([z.number().positive()], z.number().positive()),
   /** Reconnect attempts before the bridge gives up and waits for the host's "Kết nối lại". */
-  maxReconnectAttempts: z.number().int().positive().default(10),
+  maxReconnectAttempts: z.number().int().positive(),
   /** A gift streak with no update for this long is closed with its last repeat count. */
-  giftStreakTimeoutSeconds: z.number().positive().default(10),
+  giftStreakTimeoutSeconds: z.number().positive(),
 });
 export type BridgeConfig = z.infer<typeof bridgeConfigSchema>;
 
@@ -139,14 +146,12 @@ const gameConfigSchema = z.object({
     menuCooldownSeconds: z.number().nonnegative(),
   }),
   /** Care actions: what a cat does with an item from a gift. */
-  care: z
-    .object({
-      /** Care actions one cat can have waiting; a gift beyond this is still stored and thanked. */
-      maxQueuedActions: z.number().int().positive().default(5),
-      /** How long one care action (or a room event's dance) plays. */
-      actionSeconds: z.number().positive().default(4),
-    })
-    .prefault({}),
+  care: z.object({
+    /** Care actions one cat can have waiting; a gift beyond this is still stored and thanked. */
+    maxQueuedActions: z.number().int().positive(),
+    /** How long one care action (or a room event's dance) plays. */
+    actionSeconds: z.number().positive(),
+  }),
 });
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 

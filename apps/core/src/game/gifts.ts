@@ -1,4 +1,4 @@
-import type { GiftCatalog, Item } from '@miu/shared';
+import { isRoomEvent, type GiftCatalog, type Item } from '@miu/shared';
 
 /** A gift streak that has ended: what decides its item. */
 export interface FinishedGift {
@@ -17,22 +17,22 @@ export interface FinishedGift {
  * below the first band counts as the first band).
  */
 export function resolveGift(gift: FinishedGift, catalog: GiftCatalog, roomEventTurn: number): Item {
-  const { items, gifts } = catalog;
+  const { items, rules } = catalog;
   const total = gift.diamonds * gift.repeatCount;
 
-  if (total >= gifts.roomEventMinDiamonds) {
-    const roomEvents = items.filter((item) => item.category === 'roomEvent');
+  if (total >= rules.roomEventMinDiamonds) {
+    const roomEvents = items.filter(isRoomEvent);
     return pick(roomEvents[roomEventTurn % roomEvents.length], 'room event');
   }
 
-  const known = gifts.knownGifts.find((g) => g.giftId === gift.giftId);
+  const known = rules.knownGifts.find((g) => g.giftId === gift.giftId);
   if (known) return pick(items.find((item) => item.id === known.itemId), `item ${known.itemId}`);
 
-  const band = gifts.tierBands.find((b) => total <= b.maxDiamonds) ?? gifts.tierBands.at(-1);
+  const band = rules.tierBands.find((b) => total <= b.maxDiamonds) ?? rules.tierBands.at(-1);
   const tier = band?.tier ?? 1;
   return pick(
-    items.find((item) => item.category === gifts.unknownGiftCategory && item.tier === tier),
-    `${gifts.unknownGiftCategory} item of tier ${tier}`,
+    items.find((item) => item.category === rules.unknownGiftCategory && item.tier === tier),
+    `${rules.unknownGiftCategory} item of tier ${tier}`,
   );
 }
 

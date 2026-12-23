@@ -9,21 +9,27 @@ import {
   type TikTokConnection,
   type TikTokEventName,
 } from '../src/bridge/tiktok.js';
+import type { BridgeConfig } from '../src/config.js';
+
+/** What one connect() does; it may emit on the connection while it runs. */
+type ConnectOutcome = (connection: FakeConnection) => Promise<void>;
 
 /**
  * Stands in for a tiktok-live-connector connection: tests decide how each
- * connect() ends and emit library-shaped (v3 protobuf) payloads.
+ * connect() ends and emit library-shaped (v3 protobuf) payloads. The outcomes
+ * queue is shared by every connection a test's bridge creates.
  */
 class FakeConnection implements TikTokConnection {
   private readonly handlers = new Map<string, ((data: unknown) => void)[]>();
   connectCalls = 0;
   disconnectCalls = 0;
-  /** What each connect() does, in order; once used up, connects succeed. */
-  readonly outcomes: (() => Promise<void>)[] = [];
+
+  /** `outcomes`: what each connect() does, in order; once used up, connects succeed. */
+  constructor(private readonly outcomes: ConnectOutcome[]) {}
 
   async connect(): Promise<void> {
     this.connectCalls++;
-    await this.outcomes.shift()?.();
+    await this.outcomes.shift()?.(this);
   }
 
   async disconnect(): Promise<void> {
@@ -36,10 +42,6 @@ class FakeConnection implements TikTokConnection {
 
   emit(event: TikTokEventName, data: unknown = {}): void {
     for (const handler of this.handlers.get(event) ?? []) handler(data);
-  }
-
-  failNext(error: Error, times = 1): void {
-    for (let i = 0; i < times; i++) this.outcomes.push(() => Promise.reject(error));
   }
 }
 
@@ -60,23 +62,27 @@ const gift = (overrides: Record<string, unknown> = {}, giftOverrides: Record<str
   ...overrides,
 });
 
-const config = { reconnectDelaysSeconds: [5, 15, 30, 60], maxReconnectAttempts: 10, giftStreakTimeoutSeconds: 10 };
+const config: BridgeConfig = {
+  reconnectDelaysSeconds: [5, 15, 30, 60],
+  maxReconnectAttempts: 10,
+  giftStreakTimeoutSeconds: 10,
+};
 
-function setup(overrides: Partial<typeof config> = {}) {
+function setup(overrides: Partial<BridgeConfig> = {}) {
   const connections: FakeConnection[] = [];
-  let next = new FakeConnection();
+  const outcomes: ConnectOutcome[] = [];
   const bridge = new TikTokBridge({
     channel: 'meomun',
     config: { ...config, ...overrides },
     createConnection: () => {
-      connections.push(next);
-      const created = next;
-      next = new FakeConnection();
+      const created = new FakeConnection(outcomes);
+      connections.push(created);
       return created;
     },
     now: () => NOW,
-    log: () => {},
+    log: (message) => logs.push(message),
   });
+  const logs: string[] = [];
   const events: LiveEvent[] = [];
   const start = async () => {
     await bridge.start((event) => events.push(event));
@@ -85,11 +91,16 @@ function setup(overrides: Partial<typeof config> = {}) {
   return {
     bridge,
     events,
+    logs,
     start,
-    /** The connection the next start() will create (to script it before starting). */
-    get upcoming() {
-      return next;
+    outcomes,
+    /** The next `times` connects, on whichever connection, fail with `error`. */
+    failNext(error: Error, times = 1) {
+      for (let i = 0; i < times; i++) outcomes.push(() => Promise.reject(error));
     },
+    /** Connects tried so far, over every connection. */
+    connectCalls: () => connections.reduce((sum, c) => sum + c.connectCalls, 0),
+    /** The latest connection the bridge created. */
     get connection() {
       const last = connections.at(-1);
       if (!last) throw new Error('not started');
@@ -138,6 +149,17 @@ describe('TikTokBridge: normalisation', () => {
     await t.start();
     t.connection.emit('chat', { user: { id: USER_ID, nickname: '', displayId: 'meomun' }, content: 'A' });
     expect(t.live()).toMatchObject([{ type: 'chat', nickname: 'meomun', avatar: '' }]);
+  });
+
+  it('names a viewer with neither a nickname nor a handle after the end of their user id', async () => {
+    const t = setup();
+    await t.start();
+    t.connection.emit('chat', { user: { id: USER_ID }, content: 'A' });
+    t.connection.emit('follow', { user: { id: '42', nickname: '', displayId: '' } });
+    expect(t.live()).toMatchObject([
+      { type: 'chat', userId: USER_ID, nickname: 'Khách 5678' },
+      { type: 'follow', userId: '42', nickname: 'Khách 42' },
+    ]);
   });
 
   it('turns like, follow, member and room user count into like, follow, room join and viewers', async () => {
@@ -193,14 +215,13 @@ describe('TikTokBridge: normalisation', () => {
 describe('TikTokBridge: chat replayed on connect', () => {
   it('drops chat and gifts that arrive before the connection is up', async () => {
     const t = setup();
-    const connection = t.upcoming;
-    connection.outcomes.push(async () => {
+    t.outcomes.push(async (connection) => {
       // The library replays recent room history while connect() is still running.
       connection.emit('chat', { user: user(), content: 'old answer' });
       connection.emit('gift', gift({ repeatEnd: 1 }, { type: 2 }));
     });
     await t.start();
-    connection.emit('chat', { user: user(), content: 'new answer' });
+    t.connection.emit('chat', { user: user(), content: 'new answer' });
     expect(t.live()).toMatchObject([{ type: 'chat', text: 'new answer' }]);
   });
 });
@@ -307,17 +328,16 @@ describe('TikTokBridge: reconnect', () => {
 
   it('retries a failed connect after 5, 15, 30, 60, 60… seconds and gives up after 10 attempts', async () => {
     const t = setup();
-    t.upcoming.failNext(dropped, 11);
+    t.failNext(dropped, 11);
     await t.start();
-    const connection = t.connection;
     expect(t.statuses()).toEqual([{ status: 'reconnecting', attempt: 1 }]);
 
     const waits = [5, 15, 30, 60, 60, 60, 60, 60, 60, 60];
     for (const [i, seconds] of waits.entries()) {
       await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
-      expect(connection.connectCalls).toBe(i + 1);
+      expect(t.connectCalls()).toBe(i + 1);
       await vi.advanceTimersByTimeAsync(1);
-      expect(connection.connectCalls).toBe(i + 2);
+      expect(t.connectCalls()).toBe(i + 2);
     }
     expect(t.statuses().at(-1)).toEqual({ status: 'error', attempt: 10 });
     const last = t.events.at(-1);
@@ -326,12 +346,40 @@ describe('TikTokBridge: reconnect', () => {
 
     // Gave up: no more attempts, ever.
     await vi.advanceTimersByTimeAsync(3_600_000);
-    expect(connection.connectCalls).toBe(11);
+    expect(t.connectCalls()).toBe(11);
+  });
+
+  it('builds a fresh connection for every attempt and lets go of the failed one', async () => {
+    const t = setup();
+    t.failNext(dropped, 2);
+    await t.start();
+    await vi.advanceTimersByTimeAsync(5_000 + 15_000);
+    expect(t.statuses().at(-1)?.status).toBe('connected');
+    // The first connect and two retries, each on its own connection.
+    expect(t.connections.map((c) => c.connectCalls)).toEqual([1, 1, 1]);
+    expect(t.connections.map((c) => c.disconnectCalls)).toEqual([1, 1, 0]);
+
+    // Only the live connection reaches the game.
+    t.connections[0]?.emit('chat', { user: user(), content: 'stale' });
+    t.connection.emit('chat', { user: user(), content: 'fresh' });
+    expect(t.live()).toMatchObject([{ type: 'chat', text: 'fresh' }]);
+  });
+
+  it('builds a fresh connection to reconnect after an established one drops', async () => {
+    const t = setup();
+    await t.start();
+    const dropped = t.connection;
+    dropped.emit('disconnected', { code: 1006, reason: 'abnormal' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(t.connections).toHaveLength(2);
+    expect(t.connection).not.toBe(dropped);
+    expect(dropped.connectCalls).toBe(1);
+    expect(t.statuses().at(-1)?.status).toBe('connected');
   });
 
   it('reports the attempt number and the limit while reconnecting', async () => {
     const t = setup();
-    t.upcoming.failNext(dropped, 2);
+    t.failNext(dropped, 2);
     await t.start();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(t.events).toEqual([
@@ -344,29 +392,52 @@ describe('TikTokBridge: reconnect', () => {
 
   it('follows the configured waits and attempt limit', async () => {
     const t = setup({ reconnectDelaysSeconds: [1, 2], maxReconnectAttempts: 3 });
-    t.upcoming.failNext(dropped, 4);
+    t.failNext(dropped, 4);
     await t.start();
     await vi.advanceTimersByTimeAsync(1_000 + 2_000 + 2_000);
-    expect(t.connection.connectCalls).toBe(4);
+    expect(t.connectCalls()).toBe(4);
     expect(t.statuses().map((s) => s.status)).toEqual(['reconnecting', 'reconnecting', 'reconnecting', 'error']);
   });
 
   it('reconnects with the same backoff when an established connection drops, and starts counting again once back', async () => {
     const t = setup();
     await t.start();
-    const connection = t.connection;
-    connection.failNext(dropped);
-    connection.emit('disconnected', { code: 1006, reason: 'abnormal' });
+    t.failNext(dropped);
+    t.connection.emit('disconnected', { code: 1006, reason: 'abnormal' });
     expect(t.statuses().at(-1)).toEqual({ status: 'reconnecting', attempt: 1 });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(t.statuses().at(-1)).toEqual({ status: 'reconnecting', attempt: 2 });
     await vi.advanceTimersByTimeAsync(15_000);
     expect(t.statuses().at(-1)?.status).toBe('connected');
 
-    connection.emit('disconnected', { code: 1006, reason: 'abnormal' });
+    t.connection.emit('disconnected', { code: 1006, reason: 'abnormal' });
     expect(t.statuses().at(-1)).toEqual({ status: 'reconnecting', attempt: 1 });
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(connection.connectCalls).toBe(4);
+    expect(t.connectCalls()).toBe(4);
+  });
+
+  it('reports the reason the library gives for a drop, or a plain one when it gives none it can read', async () => {
+    const t = setup();
+    await t.start();
+    t.connection.emit('disconnected', { code: 1006, reason: 'abnormal' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    t.connection.emit('disconnected', { code: 1006, reason: Buffer.from('raw') });
+    await vi.advanceTimersByTimeAsync(5_000);
+    t.connection.emit('disconnected', undefined);
+    const details = t.events.flatMap((e) => (e.type === 'connection' && e.status === 'reconnecting' ? [e.detail] : []));
+    expect(details).toEqual(['abnormal', 'connection closed', 'connection closed']);
+  });
+
+  it('logs library errors with their info and message, without retrying on them', async () => {
+    const t = setup();
+    await t.start();
+    t.connection.emit('error', { info: 'Websocket message decoding failed', exception: new Error('bad frame') });
+    t.connection.emit('error', 'not an object');
+    expect(t.logs).toEqual([
+      'tiktok-live-connector error: Websocket message decoding failed: bad frame',
+      'tiktok-live-connector error: unknown error',
+    ]);
+    expect(t.statuses().map((s) => s.status)).toEqual(['connected']);
   });
 
   it('drops events from a connection that is down until it is back', async () => {
@@ -379,7 +450,7 @@ describe('TikTokBridge: reconnect', () => {
 
   it('reports a channel that is not live as its own status and retries on the same backoff', async () => {
     const t = setup();
-    t.upcoming.failNext(new ChannelNotLiveError('The requested user is not online'), 2);
+    t.failNext(new ChannelNotLiveError('The requested user is not online'), 2);
     await t.start();
     expect(t.events).toEqual([
       { type: 'connection', status: 'notLive', attempt: 1, maxAttempts: 10, detail: 'The requested user is not online' },
@@ -392,17 +463,18 @@ describe('TikTokBridge: reconnect', () => {
 
   it('stops retrying when stopped, and a new start connects afresh with a new connection', async () => {
     const t = setup({ maxReconnectAttempts: 1 });
-    t.upcoming.failNext(dropped, 2);
+    t.failNext(dropped, 2);
     await t.start();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(t.statuses().at(-1)?.status).toBe('error');
 
     await t.bridge.stop();
     expect(t.statuses().at(-1)?.status).toBe('disconnected');
-    expect(t.connections[0]?.disconnectCalls).toBe(1);
+    expect(t.connections.every((c) => c.disconnectCalls >= 1)).toBe(true);
 
+    const before = t.connections.length;
     await t.start();
-    expect(t.connections).toHaveLength(2);
+    expect(t.connections).toHaveLength(before + 1);
     expect(t.statuses().at(-1)?.status).toBe('connected');
   });
 
