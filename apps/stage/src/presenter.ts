@@ -12,6 +12,7 @@ import {
   CHOICE_LETTERS,
   type CatView,
   type ChoiceLetter,
+  DEFAULT_OUTFIT_ID,
   type GameSnapshot,
   type LiveEvent,
   type PlayerResultView,
@@ -147,15 +148,20 @@ interface ScheduledToast extends ToastView {
   shownAt: number;
 }
 
+/** The cat tile's border, from the outfit the cat wears. */
+export type TileBorder = { kind: 'solid'; color: string } | { kind: 'gradient'; colors: string[] };
+
 export interface CatTileView {
   cat: CatView;
   members: number;
   play: CatPlayState;
   /**
    * URL of the clip the tile plays, from the cat manifest: the level-up clip
-   * while it plays, otherwise the clip for the cat's outfit and play state.
+   * while it plays, otherwise the clip for the cat's outfit and play state
+   * (the default outfit's clip for a state the outfit has none for).
    */
   clip: string;
+  border: TileBorder;
   /** The cat's level-up clip is playing (once, not looped). */
   levelUp: boolean;
   /** How far the cat is from its level's start (0) to its next level (1). */
@@ -488,6 +494,7 @@ function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTi
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
       play,
       clip: levelUp ? clipUrl(levelUpClipPath(cat.id)) : clipFor(cat, play),
+      border: tileBorder(cat),
       levelUp,
       levelProgress: levelProgress(cat),
       // Until round.closed arrives the round is still in its answer window, as in the content zone.
@@ -503,10 +510,22 @@ function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {
   return Math.min(1, Math.max(0, (exp - levelStartExp) / span));
 }
 
-/** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */
+/**
+ * The cat's clip for a play state: its outfit's clip, else the default
+ * outfit's clip for that state, else its outfit's idle clip.
+ */
 function clipFor(cat: CatView, play: CatPlayState): string {
-  const state = cat.states.includes(play) ? play : 'idle';
-  return clipUrl(catClipPath(cat.id, cat.outfitId, state));
+  const worn = cat.outfits.find((o) => o.id === cat.outfitId);
+  const fallback = cat.outfits.find((o) => o.id === DEFAULT_OUTFIT_ID);
+  if (worn?.states.includes(play)) return clipUrl(catClipPath(cat.id, worn.id, play));
+  if (fallback?.states.includes(play)) return clipUrl(catClipPath(cat.id, fallback.id, play));
+  return clipUrl(catClipPath(cat.id, cat.outfitId, 'idle'));
+}
+
+/** The worn outfit's border; the team colour for an outfit the cat's manifest does not list. */
+function tileBorder(cat: CatView): TileBorder {
+  const border = cat.outfits.find((o) => o.id === cat.outfitId)?.border ?? cat.color;
+  return typeof border === 'string' ? { kind: 'solid', color: border } : { kind: 'gradient', colors: [...border] };
 }
 
 function toView({ id, kind, text }: ScheduledToast): ToastView {

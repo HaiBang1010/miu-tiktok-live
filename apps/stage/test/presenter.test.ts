@@ -2,6 +2,7 @@ import {
   byTeam,
   CAT_IDS,
   type CatClipState,
+  type CatOutfit,
   type CatView,
   type GameSnapshot,
   type RoundView,
@@ -17,16 +18,28 @@ const toastConfig = { maxVisible: 3, seconds: 3 };
 
 const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
 
+/** Outfits as the manifest lists them: default in the team colour, then two unlocks, the last with a gradient border. */
+function outfits(color: string, states: CatClipState[] = ALL_STATES): CatOutfit[] {
+  return [
+    { id: 'default', unlockLevel: 1, border: color, states },
+    { id: 'outfit-a', unlockLevel: 2, border: '#CBD5E1', states },
+    { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#EC4899', '#8B5CF6'], states },
+  ];
+}
+
 /** A level 1 cat with no EXP yet; level 2 starts at 1415 EXP. */
-function cat(view: Pick<CatView, 'id' | 'name' | 'color'> & Partial<CatView>): CatView {
+function cat(
+  view: Pick<CatView, 'id' | 'name' | 'color'> & Partial<CatView> & { states?: CatClipState[] },
+): CatView {
+  const { states, ...rest } = view;
   return {
     level: 1,
     exp: 0,
     levelStartExp: 0,
     nextLevelExp: 1415,
     outfitId: 'default',
-    states: ALL_STATES,
-    ...view,
+    outfits: outfits(view.color, states),
+    ...rest,
   };
 }
 
@@ -36,7 +49,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       cat({ id: 1, name: 'Cam', color: '#111111' }),
       cat({ id: 2, name: 'Xam', color: '#222222' }),
       cat({ id: 3, name: 'Mun', color: '#333333' }),
-      // Tam's manifest has no sad clip yet.
+      // No outfit of Tam's has a sad clip.
       cat({ id: 4, name: 'Tam', color: '#444444', states: ['idle', 'dance'] }),
     ],
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
@@ -484,7 +497,7 @@ describe('stage presenter: cat tiles', () => {
     ]);
   });
 
-  it('falls back to the idle clip for a state the cat manifest has no clip for', () => {
+  it('falls back to the idle clip for a state no outfit of the cat has a clip for', () => {
     const state = feed(
       [{ type: 'cat.play', catId: 4, state: 'sad', outfitId: 'default' }],
       T0,
@@ -495,11 +508,49 @@ describe('stage presenter: cat tiles', () => {
 
   it('plays the clip of the outfit a cat.play names', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'ao-hoodie' }],
+      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }],
       T0,
       withSession('celebrate'),
     );
-    expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/ao-hoodie/dance.webm');
+    expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
+  });
+
+  it("plays the default outfit's clip for a state the cat's outfit has no clip for", () => {
+    const xam = cat({ id: 2, name: 'Xam', color: '#222222', outfitId: 'outfit-a' });
+    const [defaultOutfit, outfitA] = xam.outfits;
+    // Outfit A has no sad clip of its own (as with care clips, which only the default outfit has).
+    xam.outfits = [defaultOutfit!, { ...outfitA!, states: ['idle', 'dance'] }];
+    const base = withSession('celebrate', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
+    const sad = feed([{ type: 'cat.play', catId: 2, state: 'sad', outfitId: 'outfit-a' }], T0, base);
+    expect(presenter.present(sad, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/sad.webm');
+    const dance = feed([{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }], T0, base);
+    expect(presenter.present(dance, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
+  });
+
+  it("draws each tile's border from the outfit the cat wears: a colour, or a gradient", () => {
+    const state = withSession('idle', {
+      cats: [
+        cat({ id: 1, name: 'Cam', color: '#111111' }),
+        cat({ id: 2, name: 'Xam', color: '#222222', level: 2, outfitId: 'outfit-a' }),
+        cat({ id: 3, name: 'Mun', color: '#333333', level: 7, outfitId: 'outfit-c' }),
+      ],
+    });
+    expect(presenter.present(state, T0).catTiles.map((t) => [t.cat.id, t.border])).toEqual([
+      [1, { kind: 'solid', color: '#111111' }],
+      [2, { kind: 'solid', color: '#CBD5E1' }],
+      [3, { kind: 'gradient', colors: ['#F59E0B', '#EC4899', '#8B5CF6'] }],
+    ]);
+  });
+
+  it('switches the tile border when core dresses the cat in a new outfit', () => {
+    const before = withSession('idle');
+    const dressed = cat({ id: 1, name: 'Cam', color: '#111111', level: 2, outfitId: 'outfit-a' });
+    const after = feed([{ type: 'cats.updated', cats: [dressed, ...before.snapshot!.cats.slice(1)] }], T0, before);
+    expect(presenter.present(before, T0).catTiles[0]?.border).toEqual({ kind: 'solid', color: '#111111' });
+    expect(presenter.present(after, T0).catTiles[0]).toMatchObject({
+      border: { kind: 'solid', color: '#CBD5E1' },
+      clip: '/assets/cats/1/outfit-a/idle.webm',
+    });
   });
 
   it("shows each cat's level and its progress from this level's start to the next", () => {

@@ -26,8 +26,8 @@
     "comebackMultiplier": 1.2
   },
   "progression": {
-    "levelBase": 500,
-    "levelExponent": 1.5,
+    "levelBase": 70,
+    "levelExponent": 1.55,
     "sessionWinnerBonus": 0.2,
     "weeklyResetUtcOffsetHours": 7
   },

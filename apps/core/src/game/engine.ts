@@ -41,7 +41,7 @@ import type {
 import { activeTeamMembers } from './activity.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
-import { levelStartExp } from './progression.js';
+import { levelForExp, levelStartExp, outfitForLevel } from './progression.js';
 import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
@@ -189,8 +189,6 @@ export class GameEngine {
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
-  /** The outfit each cat wears. Gift outfits arrive later; until then every cat wears the default. */
-  private readonly outfits: Record<CatId, string> = byTeam(() => DEFAULT_OUTFIT_ID);
   private reminders = new TeamReminders();
   /** Set on entering `summary`, cleared when the session returns to idle. */
   private sessionResult: SessionResultView | null = null;
@@ -211,7 +209,11 @@ export class GameEngine {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     this.audio = { ...deps.audio };
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
-    const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, exp: 0, level: 1 };
+    // Levels are recomputed from lifetime EXP, so a change of level curve never leaves a stale level.
+    const progressOf = (id: CatId): CatProgress => {
+      const exp = stored.get(id)?.exp ?? 0;
+      return { id, exp, level: levelForExp(exp, deps.game.progression) };
+    };
     this.catProgress = byTeam(progressOf);
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
@@ -747,7 +749,7 @@ export class GameEngine {
   /** Every cat as the overlay shows it: its look, level and progress towards the next level. */
   private catViews(): CatView[] {
     const rules = this.deps.game.progression;
-    return this.deps.cats.map(({ id, name, color, states }) => {
+    return this.deps.cats.map(({ id, name, color, outfits }) => {
       const { exp, level } = this.catProgress[id];
       return {
         id,
@@ -757,8 +759,8 @@ export class GameEngine {
         exp,
         levelStartExp: levelStartExp(level, rules),
         nextLevelExp: levelStartExp(level + 1, rules),
-        outfitId: this.outfits[id],
-        states: [...states],
+        outfitId: this.outfitOf(id),
+        outfits: outfits.map((o) => ({ ...o, states: [...o.states] })),
       };
     });
   }
@@ -803,7 +805,13 @@ export class GameEngine {
   private playCat(catId: CatId, state: CatPlayState): void {
     if (this.catPlay[catId] === state) return;
     this.catPlay[catId] = state;
-    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.outfits[catId] });
+    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.outfitOf(catId) });
+  }
+
+  /** The outfit a cat wears: the highest its level unlocks, so it follows cat EXP and needs no storage. */
+  private outfitOf(catId: CatId): string {
+    const outfits = this.deps.cats.find((c) => c.id === catId)?.outfits ?? [];
+    return outfits.length > 0 ? outfitForLevel(outfits, this.catProgress[catId].level).id : DEFAULT_OUTFIT_ID;
   }
 
   private roundView(round: OpenRound): RoundView {
