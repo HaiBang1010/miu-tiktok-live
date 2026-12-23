@@ -64,6 +64,13 @@ Start with `BRIDGE_MODE=mock` and drive the game from the admin panel: add simul
 | `SIGN_API_KEY` | | Only if the live connector library requires it |
 | `CORE_PORT` | `4000` | Core HTTP + WebSocket port |
 | `DB_PATH` | `./data/miu.db` | SQLite file |
+| `RECORD_LIVE` | `0` | `1` writes every live event the bridge emits to `data/recordings/live-<UTC time>.jsonl` (gitignored) |
+| `REPLAY_FILE` | | Mock mode only: a recording to replay at startup, relative to the repo root |
+| `REPLAY_SPEED` | `1` | How many times faster than recorded the replay runs |
+
+### Record and replay
+
+Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JSON line, `{"at": <arrival ms>, "event": <LiveEvent>}`. Replay it later without a stream with `BRIDGE_MODE=mock REPLAY_FILE=data/recordings/live-….jsonl REPLAY_SPEED=5`: the mock bridge sends the recorded events through the normal core path, keeping their spacing at the chosen speed and stamping them with the replay time. Recorded connection events are skipped, a malformed line is logged and skipped, and "Kết nối lại" (or stopping core) ends the replay.
 
 ## Scripts
 
