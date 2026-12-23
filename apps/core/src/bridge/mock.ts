@@ -1,4 +1,5 @@
 import { CHOICE_LETTERS, type CatId, type LiveEvent, type SimulatedGift } from '@miu/shared';
+import type { RecordedEvent } from './recording.js';
 import type { LiveBridge } from './types.js';
 
 const MAX_JOIN_DELAY_MS = 3000;
@@ -24,9 +25,9 @@ interface FakeViewer {
 }
 
 /**
- * Bridge for development without a live stream. Events come only from the
- * admin panel: single injected events, a batch of fake viewers, or those
- * viewers answering the open question.
+ * Bridge for development without a live stream. Events come from the admin
+ * panel (single injected events, a batch of fake viewers, a gift, or those
+ * viewers answering the open question) or from replaying a recording.
  */
 export class MockBridge implements LiveBridge {
   readonly mode = 'mock' as const;
@@ -140,6 +141,31 @@ export class MockBridge implements LiveBridge {
     });
   }
 
+  /**
+   * Replays a recording through the normal event path, keeping the recorded
+   * spacing between events, `speed` times faster. Each event is stamped with
+   * the time it is replayed. Recorded connection events are skipped: they
+   * describe the original connection, not this one. `stop()` ends the replay.
+   */
+  replay(entries: readonly RecordedEvent[], speed: number): void {
+    const playable = entries.filter((entry) => entry.event.type !== 'connection');
+    const first = playable[0];
+    if (!first) return;
+    const startedAt = Date.now();
+    const dueAt = (entry: RecordedEvent) => startedAt + (entry.at - first.at) / speed;
+
+    let next = 0;
+    const playDue = () => {
+      while (next < playable.length && dueAt(playable[next] as RecordedEvent) <= Date.now()) {
+        this.emit(restamped((playable[next] as RecordedEvent).event, Date.now()));
+        next++;
+      }
+      const upcoming = playable[next];
+      if (upcoming) this.later(Math.max(0, dueAt(upcoming) - Date.now()), playDue);
+    };
+    playDue();
+  }
+
   private wrongAnswer(question: SimulatedQuestion): string {
     if (question.kind === 'fillIn') return WRONG_GUESS;
     const wrong = CHOICE_LETTERS.filter((letter) => letter !== question.answer);
@@ -166,4 +192,8 @@ export class MockBridge implements LiveBridge {
     }, ms);
     this.timers.add(timer);
   }
+}
+
+function restamped(event: LiveEvent, ts: number): LiveEvent {
+  return 'ts' in event ? { ...event, ts } : event;
 }

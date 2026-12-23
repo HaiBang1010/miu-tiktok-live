@@ -43,6 +43,11 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
         ...snapshot,
         cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, level: event.level } : cat)),
       };
+    case 'cat.outfit':
+      return {
+        ...snapshot,
+        cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat)),
+      };
     case 'cat.play':
       return {
         ...snapshot,

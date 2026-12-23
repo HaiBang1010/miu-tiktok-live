@@ -143,6 +143,31 @@ describe('env', () => {
     const keyed = parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: 'miu', SIGN_API_KEY: 'k-123' });
     expect(keyed.SIGN_API_KEY).toBe('k-123');
   });
+
+  it('records and replays nothing by default', () => {
+    const env = parseEnv({});
+    expect(env.RECORD_LIVE).toBe(false);
+    expect(env.REPLAY_FILE).toBe('');
+    expect(env.REPLAY_SPEED).toBe(1);
+  });
+
+  it('reads the record flag, the replay file and the replay speed', () => {
+    expect(parseEnv({ RECORD_LIVE: '1' }).RECORD_LIVE).toBe(true);
+    expect(parseEnv({ RECORD_LIVE: 'true' }).RECORD_LIVE).toBe(true);
+    expect(parseEnv({ RECORD_LIVE: '0' }).RECORD_LIVE).toBe(false);
+    const replay = parseEnv({ REPLAY_FILE: ' data/recordings/a.jsonl ', REPLAY_SPEED: '5' });
+    expect(replay.REPLAY_FILE).toBe('data/recordings/a.jsonl');
+    expect(replay.REPLAY_SPEED).toBe(5);
+  });
+
+  it('rejects an unknown record flag, a speed that is not positive, and a replay outside mock mode', () => {
+    expect(() => parseEnv({ RECORD_LIVE: 'yes please' })).toThrow(/RECORD_LIVE/);
+    expect(() => parseEnv({ REPLAY_SPEED: '0' })).toThrow(/REPLAY_SPEED/);
+    expect(() => parseEnv({ REPLAY_SPEED: 'fast' })).toThrow(/REPLAY_SPEED/);
+    expect(() =>
+      parseEnv({ BRIDGE_MODE: 'tiktok', TIKTOK_USERNAME: 'miu', REPLAY_FILE: 'data/recordings/a.jsonl' }),
+    ).toThrow(/REPLAY_FILE/);
+  });
 });
 
 describe('bridge config', () => {

@@ -350,8 +350,8 @@ describe('stage presenter: summary', () => {
     rounds: 10,
     catExpGained: { 1: 107, 2: 67, 3: 70, 4: 0 },
     levelUps: [
-      { catId: 1 as const, level: 3 },
-      { catId: 3 as const, level: 2 },
+      { catId: 1 as const, level: 3, outfitId: null },
+      { catId: 3 as const, level: 2, outfitId: 'outfit-a' },
     ],
   };
 
@@ -642,8 +642,8 @@ describe('stage presenter: level-up clips', () => {
       },
     ]);
     // Core sends the level-ups back to back; the second can land a moment after the first.
-    const first = feed([{ type: 'cat.levelup', catId: 1, level: 2 }], T0, inSummary);
-    return feed([{ type: 'cat.levelup', catId: 3, level: 4 }], T0 + 5, first);
+    const first = feed([{ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }], T0, inSummary);
+    return feed([{ type: 'cat.levelup', catId: 3, level: 4, outfitId: null }], T0 + 5, first);
   }
 
   const clips = (state: PresenterState, now: number) =>
@@ -670,7 +670,7 @@ describe('stage presenter: level-up clips', () => {
   });
 
   it('plays the level-up clip again for the level-ups of a later session', () => {
-    const later = feed([{ type: 'cat.levelup', catId: 3, level: 5 }], T0 + 60_000, sessionEndedWithLevelUps());
+    const later = feed([{ type: 'cat.levelup', catId: 3, level: 5, outfitId: null }], T0 + 60_000, sessionEndedWithLevelUps());
     expect(clips(later, T0 + 61_000).map(([levelUp]) => levelUp)).toEqual([false, false, true, false]);
     expect(clips(later, T0 + 64_000).map(([levelUp]) => levelUp)).toEqual([false, false, false, false]);
   });
@@ -690,6 +690,66 @@ describe('stage presenter: level-up clips', () => {
       [false, '/assets/cats/2/default/idle.webm'],
       [false, '/assets/cats/3/default/idle.webm'],
       [false, '/assets/cats/4/default/idle.webm'],
+    ]);
+  });
+
+  /**
+   * The host ended the session: Cam (dancing) reaches level 2 and Mun level 7,
+   * each unlocking an outfit, and Xam reaches level 3, which unlocks none. Core
+   * sends the level-ups, then the new outfits.
+   */
+  function sessionEndedWithOutfitUnlocks(): PresenterState {
+    const inSummary = feed([
+      {
+        type: 'state.snapshot',
+        snapshot: snapshot({
+          session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: false },
+          cats: [
+            cat({ id: 1, name: 'Cam', color: '#111111', level: 2 }),
+            cat({ id: 2, name: 'Xam', color: '#222222', level: 3, outfitId: 'outfit-a' }),
+            cat({ id: 3, name: 'Mun', color: '#333333', level: 7, outfitId: 'outfit-a' }),
+            cat({ id: 4, name: 'Tam', color: '#444444', states: ['idle', 'dance'] }),
+          ],
+          catPlay: { 1: 'dance', 2: 'sad', 3: 'sad', 4: 'idle' },
+        }),
+      },
+    ]);
+    const levelUps = feed(
+      [
+        { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+        { type: 'cat.levelup', catId: 2, level: 3, outfitId: null },
+      ],
+      T0,
+      inSummary,
+    );
+    return feed(
+      [
+        { type: 'cat.levelup', catId: 3, level: 7, outfitId: 'outfit-c' },
+        { type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' },
+        { type: 'cat.outfit', catId: 3, outfitId: 'outfit-c' },
+      ],
+      T0 + 5,
+      levelUps,
+    );
+  }
+
+  const looks = (state: PresenterState, now: number) =>
+    presenter.present(state, now).catTiles.map((t) => [t.clip, t.border]);
+
+  it('plays the level-up clip in the old outfit, then shows the cat in its new outfit and border', () => {
+    const state = sessionEndedWithOutfitUnlocks();
+    expect(looks(state, T0 + 3_999)).toEqual([
+      ['/assets/cats/1/levelup.webm', { kind: 'solid', color: '#111111' }],
+      ['/assets/cats/2/levelup.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/3/levelup.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/4/default/idle.webm', { kind: 'solid', color: '#444444' }],
+    ]);
+    // All three clips end together; the unlocking cats appear in their new outfits at that moment.
+    expect(looks(state, T0 + 4_000)).toEqual([
+      ['/assets/cats/1/outfit-a/dance.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/2/outfit-a/sad.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/3/outfit-c/sad.webm', { kind: 'gradient', colors: ['#F59E0B', '#EC4899', '#8B5CF6'] }],
+      ['/assets/cats/4/default/idle.webm', { kind: 'solid', color: '#444444' }],
     ]);
   });
 
@@ -777,7 +837,13 @@ describe('stage presenter: toasts', () => {
       'reminder',
       'An, Binh và 2 bạn khác: comment 1–4 để vào đội nhé',
     ],
-    ['level-up line', { type: 'cat.levelup', catId: 3, level: 4 }, 'levelUp', 'Mun lên cấp 4!'],
+    ['level-up line', { type: 'cat.levelup', catId: 3, level: 4, outfitId: null }, 'levelUp', 'Mun lên cấp 4!'],
+    [
+      'level-up line that unlocks an outfit',
+      { type: 'cat.levelup', catId: 3, level: 4, outfitId: 'outfit-b' },
+      'levelUp',
+      'Mun lên cấp 4, mặc đồ mới!',
+    ],
   ])('shows a %s as a toast', (_name, event, kind, text) => {
     const state = feed([event], T0, withSession('summary'));
     expect(presenter.present(state, T0).toasts.visible).toEqual([

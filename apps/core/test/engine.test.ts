@@ -1590,12 +1590,12 @@ describe('GameEngine progression', () => {
 
     playOneRoundAndEnd(ctx);
 
-    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' }]);
     expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
     // The session result names the EXP and the level-ups too, so the summary survives a reconnect.
     expect(ctx.engine.snapshot().sessionResult).toMatchObject({
       catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
-      levelUps: [{ catId: 1, level: 2 }],
+      levelUps: [{ catId: 1, level: 2, outfitId: 'outfit-a' }],
     });
     const order = ctx.events.map((e) => e.type).filter((t) => t === 'session.result' || t === 'cat.levelup');
     expect(order).toEqual(['session.result', 'cat.levelup']);
@@ -1630,7 +1630,7 @@ describe('GameEngine progression', () => {
     const ctx = setup(questions, {}, { progression: { levelBase: 1 } });
     playOneRoundAndEnd(ctx);
     // 18 EXP with 1 × n^1.5: level 6 needs 14.7, level 7 needs 18.5.
-    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 6 }]);
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 6, outfitId: 'outfit-b' }]);
   });
 
   it('keeps EXP and levels across sessions and restarts', () => {
@@ -1644,7 +1644,7 @@ describe('GameEngine progression', () => {
     playOneRoundAndEnd(later);
 
     expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', exp: 36, level: 3 });
-    expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3 }]);
+    expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3, outfitId: null }]);
     expect(later.store.player('u1')).toMatchObject({ expTotal: 30, expWeek: 30 });
   });
 
@@ -1698,7 +1698,7 @@ describe('GameEngine progression', () => {
     playOneRoundAndEnd(ctx);
 
     expect(looks(ctx.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
-    expect(ctx.ofType('cats.updated').at(-1)?.cats[0]?.outfitId).toBe('outfit-a');
+    expect(ctx.ofType('cat.outfit')).toEqual([{ type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' }]);
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
 
     // Back to idle after the summary: cat 1 plays its clips in the new outfit.
@@ -1712,6 +1712,45 @@ describe('GameEngine progression', () => {
 
     const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
     expect(looks(later.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+  });
+
+  it('announces a level-up that unlocks an outfit, then dresses the cat in it', () => {
+    // Cat 1 is 18 EXP short of level 2 (205), unlocking outfit A; cat 2 is 13 short of level 3 (385), which unlocks nothing.
+    const store = storeWithCatExp({ 1: 187, 2: 372, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    const initial = ctx.engine.snapshot();
+    // Team 1 and team 2 both answer right after 3 s, so each cat gains at least 15 cat EXP.
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(3_000);
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', 'B', 'Minh'));
+    vi.advanceTimersByTime(17_000 + 4_000 + 6_000);
+    const from = ctx.events.length;
+    ctx.engine.command({ type: 'endSession' });
+
+    const ending = ctx.events.slice(from).filter((e) => ['cats.updated', 'cat.levelup', 'cat.outfit'].includes(e.type));
+    expect(ending.map((e) => e.type)).toEqual(['cats.updated', 'cat.levelup', 'cat.levelup', 'cat.outfit']);
+    // The cats arrive at their new level still in the outfit they wore.
+    expect(ctx.ofType('cats.updated')[0]?.cats.map((c) => [c.level, c.outfitId])).toEqual([
+      [2, 'default'],
+      [3, 'outfit-a'],
+      [1, 'default'],
+      [1, 'default'],
+    ]);
+    expect(ctx.ofType('cat.levelup')).toEqual([
+      { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 2, level: 3, outfitId: null },
+    ]);
+    expect(ctx.ofType('cat.outfit')).toEqual([{ type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' }]);
+    expect(ctx.engine.snapshot().sessionResult?.levelUps).toEqual([
+      { catId: 1, level: 2, outfitId: 'outfit-a' },
+      { catId: 2, level: 3, outfitId: null },
+    ]);
+    expect(looks(ctx.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
   });
 
   it('does not count a stored level from an older curve as a level-up', () => {
@@ -2811,9 +2850,9 @@ describe('GameEngine full session (week 2 acceptance)', () => {
       { id: 4, exp: 48, level: 1 },
     ]);
     expect(ofType('cat.levelup')).toEqual([
-      { type: 'cat.levelup', catId: 1, level: 3 },
-      { type: 'cat.levelup', catId: 2, level: 2 },
-      { type: 'cat.levelup', catId: 3, level: 2 },
+      { type: 'cat.levelup', catId: 1, level: 3, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 2, level: 2, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 3, level: 2, outfitId: 'outfit-a' },
     ]);
 
     // Player EXP: the points each player earned in the session.

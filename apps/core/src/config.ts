@@ -21,6 +21,18 @@ const envSchema = z
       .transform((key) => key.trim()),
     CORE_PORT: z.coerce.number().int().positive().default(4000),
     DB_PATH: z.string().default('./data/miu.db'),
+    /** Writes every live event the bridge emits to data/recordings/ as JSON lines. */
+    RECORD_LIVE: z
+      .enum(['0', '1', 'false', 'true'])
+      .default('0')
+      .transform((flag) => flag === '1' || flag === 'true'),
+    /** A recording the mock bridge replays at startup, relative to the repo root. */
+    REPLAY_FILE: z
+      .string()
+      .default('')
+      .transform((path) => path.trim()),
+    /** How many times faster than recorded the replay runs (1 keeps the original pace). */
+    REPLAY_SPEED: z.coerce.number().positive().default(1),
   })
   .superRefine((env, ctx) => {
     if (env.BRIDGE_MODE === 'tiktok' && env.TIKTOK_USERNAME === '') {
@@ -28,6 +40,13 @@ const envSchema = z
         code: 'custom',
         path: ['TIKTOK_USERNAME'],
         message: 'TIKTOK_USERNAME is required with BRIDGE_MODE=tiktok',
+      });
+    }
+    if (env.BRIDGE_MODE !== 'mock' && env.REPLAY_FILE !== '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REPLAY_FILE'],
+        message: 'REPLAY_FILE only works with BRIDGE_MODE=mock',
       });
     }
   });

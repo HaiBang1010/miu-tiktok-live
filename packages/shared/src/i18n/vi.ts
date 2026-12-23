@@ -146,6 +146,8 @@ export const vi = {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
     switched: (nickname: string, catName: string) => `${nickname} chuyển sang đội ${catName}`,
-    levelUp: (catName: string, level: number) => `${catName} lên cấp ${level}!`,
+    /** At session end, once per cat that levelled up; `newOutfit` when the level-up unlocks an outfit. */
+    levelUp: (catName: string, level: number, newOutfit: boolean) =>
+      newOutfit ? `${catName} lên cấp ${level}, mặc đồ mới!` : `${catName} lên cấp ${level}!`,
   },
 } as const;
