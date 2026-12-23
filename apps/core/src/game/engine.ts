@@ -13,6 +13,7 @@ import {
   type GameSnapshot,
   type GiftCatalog,
   type GiftEvent,
+  isRoomEvent,
   type HostCommand,
   type LeaderboardView,
   type PlayerResultView,
@@ -380,7 +381,7 @@ export class GameEngine {
   private receiveGift(gift: GiftEvent): void {
     const catId = this.memberships.get(gift.userId)?.catId ?? null;
     const item = catId === null ? null : resolveGift(gift, this.deps.gifts, this.roomEventTurn);
-    if (item?.category === 'roomEvent') this.roomEventTurn += 1;
+    if (item && isRoomEvent(item)) this.roomEventTurn += 1;
     this.deps.store.recordGift({
       sessionId: this.sessionId,
       userId: gift.userId,
@@ -394,7 +395,7 @@ export class GameEngine {
     });
     this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
     if (catId === null || item === null) return;
-    if (item.category === 'roomEvent') this.care.addRoomEvent();
+    if (isRoomEvent(item)) this.care.addRoomEvent();
     else this.care.add(catId, item.category);
   }
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parseConfig } from './parse-config.js';
-import type { CatId } from './stage-events.js';
+import { SLUG_PATTERN, uniqueBy } from './schema-helpers.js';
+import { CAT_IDS, type CatId } from './stage-events.js';
 
 /**
  * The cat manifest (`config/cats.json`): every cat, its outfits, the level
@@ -47,18 +48,17 @@ export function clipUrl(path: string): string {
   return `/${path}`;
 }
 
-const uniqueBy = <T>(items: readonly T[], key: (item: T) => unknown) =>
-  new Set(items.map(key)).size === items.length;
+/** A team's cat id, 1–4. */
+export const catIdSchema = z.literal(CAT_IDS);
 
 const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'colours are hex colours like "#F59E0B"');
 
 /** The cat tile's border in an outfit: one colour, or the stops of a gradient. */
 const outfitBorderSchema = z.union([hexColorSchema, z.array(hexColorSchema).min(2)]);
-export type OutfitBorder = z.infer<typeof outfitBorderSchema>;
 
 const outfitSchema = z.object({
   /** Folder name of the outfit's clips, so it must be a lower-case slug. */
-  id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'outfit ids are lower-case slugs like "ao-hoodie"'),
+  id: z.string().regex(SLUG_PATTERN, 'outfit ids are lower-case slugs like "ao-hoodie"'),
   /** The cat level from which the cat wears this outfit; 1 for the default outfit. */
   unlockLevel: z.number().int().min(1),
   border: outfitBorderSchema,
@@ -75,7 +75,7 @@ export type CatOutfit = z.infer<typeof outfitSchema>;
 
 const catEntrySchema = z
   .object({
-    id: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+    id: catIdSchema,
     name: z.string().min(1),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'color must be a hex colour like "#F59E0B"'),
     outfits: z

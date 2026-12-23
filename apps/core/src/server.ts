@@ -101,13 +101,6 @@ function restartBridge(): Promise<void> {
 /** Simulated answers all arrive at least this long before the answer window closes. */
 const SIMULATED_ANSWER_MARGIN_MS = 1000;
 
-/** The configured gifts a gift rain picks from, besides unknown ones. */
-const rainGifts = config.gifts.gifts.knownGifts.map(({ giftId, name, diamonds }) => ({
-  giftId,
-  giftName: name,
-  diamonds,
-}));
-
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
 }
@@ -203,7 +196,7 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
           bridge.simulateGift(message.gift, message.repeatCount, message.catId);
           return;
         case 'admin.simulateGiftRain':
-          bridge.simulateGiftRain(message.count, rainGifts);
+          bridge.simulateGiftRain(message.count, config.gifts.rules);
           return;
         case 'admin.simulateAnswers': {
           const open = engine.openQuestion();

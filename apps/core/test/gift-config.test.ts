@@ -124,8 +124,8 @@ describe('gifts config', () => {
       'Tiệc buffet',
       'Disco',
     ]);
-    expect(shipped.gifts.tierBands).toEqual(bands);
-    expect(shipped.gifts.roomEventMinDiamonds).toBe(3000);
-    expect(shipped.gifts.unknownGiftCategory).toBe('food');
+    expect(shipped.rules.tierBands).toEqual(bands);
+    expect(shipped.rules.roomEventMinDiamonds).toBe(3000);
+    expect(shipped.rules.unknownGiftCategory).toBe('food');
   });
 });

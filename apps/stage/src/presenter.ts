@@ -14,6 +14,7 @@ import {
   type ChoiceLetter,
   DEFAULT_OUTFIT_ID,
   type GameSnapshot,
+  isRoomEvent,
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
@@ -618,7 +619,7 @@ function giftToast(
     const thanks = next(vi.gift.noTeam, 'noTeam')(nickname);
     return { toast: { kind: 'gift', text: vi.gift.withJoinReminder(thanks) }, line: 'noTeam' };
   }
-  if (item.category === 'roomEvent') {
+  if (isRoomEvent(item)) {
     const text = next(vi.gift.roomEvent, 'roomEvent')(item.name, nickname);
     return { toast: { kind: 'roomEvent', text }, line: 'roomEvent' };
   }
