@@ -1,6 +1,6 @@
 import { vi } from '@miu/shared/i18n/vi';
-import { useState } from 'react';
-import type { CatTileView } from './presenter';
+import { useState, type CSSProperties } from 'react';
+import type { CatTileView, TileBorder } from './presenter';
 
 /** One clip layer; a new layer fades in over the one below, which is dropped once it is covered. */
 interface ClipLayer {
@@ -81,6 +81,15 @@ function AnsweredIcon() {
   );
 }
 
+/** Class and style that draw the outfit's border: a solid border colour, or a gradient ring (see the CSS). */
+function borderStyle(border: TileBorder): { className: string; style: CSSProperties } {
+  if (border.kind === 'solid') return { className: '', style: { borderColor: border.color } };
+  return {
+    className: ' cat-tile-gradient-border',
+    style: { '--tile-border': `linear-gradient(135deg, ${border.colors.join(', ')})` } as CSSProperties,
+  };
+}
+
 /**
  * A cat tile: the cat's clip and its team details. All cat tile rendering lives
  * here. The details column is narrow (about 170px), so every line viewers read is
@@ -88,8 +97,12 @@ function AnsweredIcon() {
  */
 export function CatTile({ tile }: { tile: CatTileView }) {
   const { cat, members, levelProgress, answered, roundScore, levelUp } = tile;
+  const border = borderStyle(tile.border);
   return (
-    <div className={levelUp ? 'cat-tile cat-tile-level-up' : 'cat-tile'} style={{ borderColor: cat.color }}>
+    <div
+      className={`cat-tile${levelUp ? ' cat-tile-level-up' : ''}${border.className}`}
+      style={border.style}
+    >
       <CatClip tile={tile} />
       <div className="cat-details">
         <div className="cat-name">{cat.name}</div>
