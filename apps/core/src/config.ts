@@ -49,6 +49,13 @@ const envSchema = z
         message: 'REPLAY_FILE only works with BRIDGE_MODE=mock',
       });
     }
+    if (env.RECORD_LIVE && env.REPLAY_FILE !== '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RECORD_LIVE'],
+        message: 'RECORD_LIVE=1 cannot be combined with REPLAY_FILE: it would record the replayed events again',
+      });
+    }
   });
 export type Env = z.infer<typeof envSchema>;
 

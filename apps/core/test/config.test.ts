@@ -161,6 +161,15 @@ describe('env', () => {
     expect(env.REPLAY_SPEED).toBe(1);
   });
 
+  it('rejects recording while replaying, which would record the replayed events again', () => {
+    expect(() => parseEnv({ RECORD_LIVE: '1', REPLAY_FILE: 'data/recordings/a.jsonl' })).toThrow(
+      /RECORD_LIVE[\s\S]*REPLAY_FILE/,
+    );
+    expect(parseEnv({ RECORD_LIVE: '0', REPLAY_FILE: 'data/recordings/a.jsonl' }).REPLAY_FILE).toBe(
+      'data/recordings/a.jsonl',
+    );
+  });
+
   it('reads the record flag, the replay file and the replay speed', () => {
     expect(parseEnv({ RECORD_LIVE: '1' }).RECORD_LIVE).toBe(true);
     expect(parseEnv({ RECORD_LIVE: 'true' }).RECORD_LIVE).toBe(true);
