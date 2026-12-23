@@ -135,6 +135,8 @@ export interface SessionResultView {
 export interface CatLevelUpView {
   catId: CatId;
   level: number;
+  /** The outfit this level-up unlocks, which the cat wears once its level-up clip has played; null when it unlocks none. */
+  outfitId: string | null;
 }
 
 export interface RoundView {
@@ -251,11 +253,21 @@ export type StageEvent =
   | { type: 'session.result'; result: SessionResultView }
   /**
    * Every cat with its cat EXP and level after the session that just ended; sent
-   * on entering `summary`, before any `cat.levelup`.
+   * on entering `summary`, before any `cat.levelup`. Each cat still wears the
+   * outfit it wore before: a newly unlocked one follows in `cat.outfit`.
    */
   | { type: 'cats.updated'; cats: CatView[] }
-  /** A cat reached a new level from the EXP of the session that just ended; `level` is the new level. */
-  | { type: 'cat.levelup'; catId: CatId; level: number }
+  /**
+   * A cat reached a new level from the EXP of the session that just ended; `level`
+   * is the new level, `outfitId` the outfit it unlocks (null for none). Core sends
+   * every level-up of a session back to back, before any `cat.outfit`.
+   */
+  | ({ type: 'cat.levelup' } & CatLevelUpView)
+  /**
+   * A cat now wears a newly unlocked outfit; sent after the session's level-ups.
+   * The stage keeps the old outfit until the cat's level-up clip has played.
+   */
+  | { type: 'cat.outfit'; catId: CatId; outfitId: string }
   /**
    * One grouped line per round asking viewers without a team to comment 1–4.
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.
