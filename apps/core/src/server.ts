@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH, type LiveEvent } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
+import { openRecordingFile, parseRecording, recordEvents, RECORDINGS_DIR } from './bridge/recording.js';
 import { systemClock } from './clock.js';
 import { loadConfig, ROOT_DIR } from './config.js';
 import { GameEngine } from './game/engine.js';
@@ -50,7 +51,31 @@ const engine = new GameEngine({
   }),
 });
 const bridge = createBridge(config.env, config.bridge, (message) => app.log.warn(`bridge: ${message}`));
-const handleLiveEvent = (event: LiveEvent) => engine.handle(event);
+// RECORD_LIVE=1: every event the bridge emits is also written to data/recordings/.
+const recording = config.env.RECORD_LIVE
+  ? openRecordingFile(join(ROOT_DIR, RECORDINGS_DIR), {
+      onError: (error) => app.log.error(error, 'recording write failed'),
+    })
+  : undefined;
+if (recording) app.log.info(`recording live events to ${recording.path}`);
+const handleEngineEvent = (event: LiveEvent) => engine.handle(event);
+const handleLiveEvent = recording ? recordEvents(handleEngineEvent, recording.sink) : handleEngineEvent;
+
+/**
+ * REPLAY_FILE (mock mode only): replays a recording through the mock bridge,
+ * so its events take the same path as live ones. Malformed lines are logged
+ * and skipped; a missing file stops core with a readable error.
+ */
+function startReplay(file: string, speed: number): void {
+  if (!(bridge instanceof MockBridge)) return;
+  const path = resolve(ROOT_DIR, file);
+  const { entries, problems } = parseRecording(readFileSync(path, 'utf8'));
+  for (const problem of problems) {
+    app.log.warn(`replay ${file} line ${problem.line} skipped: ${problem.message}`);
+  }
+  app.log.info(`replaying ${entries.length} events from ${file} at ${speed}x`);
+  bridge.replay(entries, speed);
+}
 
 /** Restarts in order, so two quick clicks never leave an old connection open. */
 let bridgeRestart: Promise<void> = Promise.resolve();
@@ -210,11 +235,13 @@ if (existsSync(stageDist)) {
 
 app.log.info(`loaded ${questions.length} approved questions into the question bank`);
 await bridge.start(handleLiveEvent);
+if (config.env.REPLAY_FILE !== '') startReplay(config.env.REPLAY_FILE, config.env.REPLAY_SPEED);
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 
 const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);
   await bridge.stop();
+  await recording?.close();
   await app.close();
   store.close();
   process.exit(0);
