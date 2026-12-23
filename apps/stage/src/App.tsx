@@ -226,9 +226,7 @@ function SummaryPanel({ zone }: { zone: ZoneOf<'summary'> }) {
             <span className="name">{team.cat.name}</span>
             <span className="score">{vi.summary.teamScore(team.score)}</span>
             <b className="exp">{vi.summary.expGained(team.expGained)}</b>
-            <span className={`level-up${team.levelUp?.newOutfit ? ' new-outfit' : ''}`}>
-              {team.levelUp?.line}
-            </span>
+            <span className="level-up">{team.levelUp}</span>
           </li>
         ))}
       </ol>

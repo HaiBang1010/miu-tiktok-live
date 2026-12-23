@@ -123,7 +123,7 @@ Khi nạp config, `zod` kiểm: mã quà đã biết không trùng và trỏ t�
 - Nhịp lên cấp: ước tính từ các lần chạy thử bằng mock, mỗi buổi mèo nhận khoảng 200 EXP, nên mèo lên cấp 2 sau khoảng 1 buổi, cấp 4 sau khoảng 3 buổi, cấp 7 sau khoảng 7 buổi. Chỉnh `levelBase` và `levelExponent` sau vài buổi live thật.
 - Core tính lại cấp từ EXP mỗi lần khởi động, nên đổi công thức không làm sai cấp đã lưu; EXP không bao giờ bị đổi.
 - **Trang phục theo cấp:** mỗi mèo mở khóa vĩnh viễn một trang phục mới ở cấp 2, 4 và 7 (`unlockLevel` trong manifest, mục 7) và luôn mặc trang phục cao nhất mà cấp của nó đã mở. Trang phục tính ra từ EXP nên giữ nguyên qua các buổi live mà không cần lưu gì thêm. Muốn thêm trang phục cho cấp cao hơn chỉ cần thêm một dòng manifest và clip, không sửa code. Phụ kiện vẽ luôn trong clip của trang phục; viền ô mèo đổi theo trang phục (mục 6). Quà không bao giờ đổi trang phục.
-- Lên cấp lúc End mà mở khóa trang phục: mèo phát clip lên cấp trong trang phục cũ, hết clip mới hiện trang phục mới; toast "Miu Cam lên cấp 4, mặc đồ mới!" (lên cấp không mở trang phục: "Miu Cam lên cấp 3!"). Dòng của mèo trên màn tổng kết cũng ghi "Miu Cam lên cấp 4, mặc đồ mới!" khi mở khóa trang phục, còn không thì "Lên cấp 3!".
+- Lên cấp lúc End mà mở khóa trang phục: mèo phát clip lên cấp trong trang phục cũ, hết clip mới hiện trang phục mới; toast "Miu Cam lên cấp 4, mặc đồ mới!" (lên cấp không mở trang phục: "Miu Cam lên cấp 3!"). Hàng của mèo trên màn tổng kết đã có tên mèo nên cột lên cấp chỉ ghi ngắn: "Cấp 4 · đồ mới!" khi mở khóa trang phục, còn không thì "Lên cấp 3!".
 - Các phần thưởng cấp khác trong ý tưởng ban đầu (điệu nhảy mới, hiệu ứng ăn mừng) chưa làm.
 - Người chơi cũng có EXP cá nhân để xếp hạng tuần: kết thúc phiên, EXP của mỗi người += tổng điểm cá nhân họ kiếm được trong phiên. Quà và like không cộng vào EXP cá nhân.
 - Bảng tuần reset vào thứ Hai 00:00 giờ Việt Nam (UTC+7), không theo giờ máy. Phiên kéo dài qua mốc này thì toàn bộ điểm của phiên tính cho tuần mà phiên bắt đầu.
@@ -386,7 +386,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 
 **Dễ đọc trên điện thoại:**
 
-- Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage). Ngoại lệ duy nhất: dòng "<mèo> lên cấp N, mặc đồ mới!" trên màn tổng kết quá dài cho cột lên cấp, nên hiện thành 2 dòng cỡ 22px để hàng không cao thêm (4 mèo cùng mở khóa trang phục vẫn vừa vùng nội dung); toast lên cấp hiện đúng dòng này ở cỡ 36px.
+- Mọi chữ người xem cần đọc tối thiểu 36px (đơn vị stage), không có ngoại lệ. Trên màn tổng kết, mỗi đội một dòng 36px: tên mèo, điểm đội, EXP và cột lên cấp ("Cấp N · đồ mới!" hoặc "Lên cấp N!"). Cột lên cấp rộng 264px, đủ cho "Cấp N · đồ mới!" trên một dòng, nên 4 mèo cùng mở khóa trang phục vẫn vừa vùng nội dung; toast lên cấp vẫn ghi đủ "<mèo> lên cấp N, mặc đồ mới!".
 - Câu hỏi 56px khi vừa 2 dòng; đề dài hơn 38 ký tự (`content.largePromptMaxChars`) hiện ở cỡ 44px, tối đa 3 dòng. Câu dài quá 75 ký tự bị từ chối lúc nạp (mục 2). Hai con số này tính từ khung chữ của câu hỏi rộng 688px (vùng nội dung 872px trừ lề panel 2×24px và 136px chừa cho vòng đếm ngược), mỗi ký tự khoảng 0,625em: dòng 44px chứa 25 ký tự, dòng 56px chứa 19 ký tự. Câu 56px chỉ được 2 dòng để bốn đáp án và dòng gợi ý vẫn vừa bên dưới.
 - Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
 - Chữ nằm trên panel tối bán trong suốt.

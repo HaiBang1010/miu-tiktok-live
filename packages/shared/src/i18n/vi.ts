@@ -52,9 +52,8 @@ export const vi = {
   summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
     expGained: (exp: number) => `+${exp} EXP`,
-    /** On the team's row, which already names the cat; a level-up that unlocks an outfit names it again. */
-    levelUp: (catName: string, level: number, newOutfit: boolean) =>
-      newOutfit ? `${catName} lên cấp ${level}, mặc đồ mới!` : `Lên cấp ${level}!`,
+    /** On the team's row, which already names the cat; short enough for one 36px line in the level-up column. */
+    levelUp: (level: number, newOutfit: boolean) => (newOutfit ? `Cấp ${level} · đồ mới!` : `Lên cấp ${level}!`),
     playersTitle: 'Top',
   },
   adminWarning: {
