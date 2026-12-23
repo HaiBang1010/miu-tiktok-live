@@ -107,6 +107,27 @@ export interface SessionCheckpoint {
   nicknames: Map<string, string>;
 }
 
+/** One finished gift streak as stored; see the `gifts` table. */
+export interface GiftRecord {
+  /** Null for a gift sent while no session is running. */
+  sessionId: number | null;
+  userId: string;
+  giftName: string;
+  giftId: number;
+  repeatCount: number;
+  /** Diamonds per gift; the streak total is `diamonds × repeatCount`. */
+  diamonds: number;
+  /** The giver's team when the streak ended; null when they had none. */
+  catId: CatId | null;
+  /** The item the gift became; null when the giver had no team. */
+  itemId: string | null;
+  createdAt: number;
+}
+
+export interface StoredGift extends GiftRecord {
+  id: number;
+}
+
 /**
  * What GameEngine needs from persistence. Kept narrow so the engine never
  * sees SQL.
@@ -128,6 +149,8 @@ export interface GameStore {
   unfinishedSession(): SessionCheckpoint | undefined;
   /** Deletes the session's given rounds and their answers, so resumed play can number rounds from there. */
   dropRounds(sessionId: number, numbers: readonly number[]): void;
+  /** Stores a finished gift streak. */
+  recordGift(gift: GiftRecord): void;
 }
 
 export interface StoredCat extends CatProgress {
@@ -182,6 +205,8 @@ export interface Store extends GameStore, QuestionBankStore {
   player(userId: string): StoredPlayer | undefined;
   /** A session with its rounds (by number, answers in arrival order) and memberships (by user id). */
   sessionHistory(sessionId: number): StoredSession | undefined;
+  /** Every stored gift, oldest first. */
+  gifts(): StoredGift[];
   close(): void;
 }
 
@@ -242,7 +267,7 @@ export function openStore(path: string): Store {
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: MIGRATIONS_DIR });
 
-  const { answers, cats, memberships, players, questions, rounds, sessionWinners, sessions } = schema;
+  const { answers, cats, gifts, memberships, players, questions, rounds, sessionWinners, sessions } = schema;
   type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
   /** Ids of the session's rounds by number. */
@@ -474,6 +499,10 @@ export function openStore(path: string): Store {
       });
     },
 
+    recordGift(gift) {
+      db.insert(gifts).values(gift).run();
+    },
+
     questionUsage() {
       return db
         .select()
@@ -564,6 +593,15 @@ export function openStore(path: string): Store {
         })),
         memberships: sessionMemberships(sessionId),
       };
+    },
+
+    gifts() {
+      return db
+        .select()
+        .from(gifts)
+        .orderBy(asc(gifts.id))
+        .all()
+        .map((g) => ({ ...g, catId: g.catId as CatId | null }));
     },
 
     close() {
