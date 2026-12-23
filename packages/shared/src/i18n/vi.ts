@@ -14,6 +14,8 @@ export const vi = {
     menu: '!thucdon',
   },
   members: (n: number) => `${n} thành viên`,
+  /** A viewer TikTok sends with neither a nickname nor a handle, named after the end of their user id. */
+  unnamedViewer: (idDigits: string) => `Khách ${idDigits}`,
   catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
   /** Above the joining instructions while the host has opened the lobby. */
