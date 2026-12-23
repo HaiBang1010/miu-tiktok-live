@@ -19,7 +19,7 @@ A pre-made, silent video of one cat performing one state, starting and ending on
 _Avoid_: Animation, video, sprite
 
 **Outfit**:
-A complete look of one cat (clothes and accessories drawn into its cat clips) that the cat unlocks for good by reaching a level; gifts never change it.
+A complete look of one cat (clothes and accessories drawn into its cat clips) that the cat unlocks for good by reaching a level; it is always worked out from the level, never stored, and gifts never change it.
 _Avoid_: Costume, skin, accessory (as a separate piece)
 
 **Placeholder clip**:
@@ -45,7 +45,7 @@ The single area of the stage, above the cat tiles, that shows whatever the sessi
 _Avoid_: Main panel, center area
 
 **Toast**:
-A short one-line notice to viewers (a team join, a follow, a gift, a `!diem` reply, a reminder to join) that shows for a few seconds and then disappears.
+A short one-line notice to viewers (a team join, a follow, a gift, a `!diem` reply, a reminder to join, a level-up) that shows for a few seconds and then disappears. A few at most wait for a free slot; when too many wait, the oldest waiting gift or follow toast is dropped.
 _Avoid_: Notification, popup, alert
 
 ### People
