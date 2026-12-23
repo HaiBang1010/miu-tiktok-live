@@ -3,6 +3,8 @@ dist/
 .env
 data/*.db
 data/*.db-*
+# Live event recordings (RECORD_LIVE=1) hold viewers' ids, nicknames and comments
+data/recordings/
 assets/cats/**/raw/
 # Generated placeholder clips (pnpm studio:placeholders) and processed clips stay off the public repo
 assets/cats/**/*.webm

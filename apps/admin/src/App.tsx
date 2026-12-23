@@ -1,6 +1,18 @@
-import type { ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import {
+  CAT_IDS,
+  canRestartBridge,
+  simulatedGift,
+  UNKNOWN_GIFT_NAME,
+  unknownSimulatedGift,
+  type BridgeView,
+  type ClientMessage,
+  type HostCommand,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { knownGifts } from './gift-config';
 import { useAdmin } from './store';
 
 type Send = (message: ClientMessage) => void;
@@ -21,7 +33,49 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Status() {
+/** The bridge status in words: connected, channel not live, reconnecting (attempt n), gave up. */
+function bridgeStatusText(bridge: BridgeView): string {
+  const text = vi.bridgeStatus[bridge.status];
+  return bridge.attempt !== undefined && bridge.maxAttempts !== undefined
+    ? `${text} (${vi.bridgeStatus.attempt(bridge.attempt, bridge.maxAttempts)})`
+    : text;
+}
+
+function BridgeStatus({ send }: { send: Send }) {
+  const bridge = useAdmin((s) => s.snapshot?.bridge);
+  if (!bridge) return <div>Bridge: -</div>;
+  const color =
+    bridge.status === 'connected'
+      ? 'bg-emerald-400'
+      : bridge.status === 'error' || bridge.status === 'disconnected'
+        ? 'bg-rose-500'
+        : 'bg-amber-400';
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${color}`} />
+        Bridge ({bridge.mode}): {bridgeStatusText(bridge)}
+      </div>
+      {bridge.detail && <div className="break-all text-xs text-slate-400">{bridge.detail}</div>}
+      {bridge.status === 'error' && (
+        <div role="alert" className="rounded-md bg-rose-600/20 p-2 text-rose-100 ring-1 ring-rose-500">
+          {vi.bridgeStatus.gaveUp}
+        </div>
+      )}
+      {/* Hidden while the bridge retries on its own, so it cannot get round the attempt cap. */}
+      {canRestartBridge(bridge) && (
+        <button
+          className={buttonClass}
+          onClick={() => send({ type: 'host.command', command: { type: 'restartBridge' } })}
+        >
+          {vi.bridgeStatus.restart}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Status({ send }: { send: Send }) {
   const { socket, snapshot } = useAdmin();
   const dot = (ok: boolean) => (ok ? 'bg-emerald-400' : 'bg-rose-500');
   return (
@@ -31,10 +85,7 @@ function Status() {
           <span className={`h-2 w-2 rounded-full ${dot(socket === 'open')}`} />
           Core socket: {socket}
         </div>
-        <div className="flex items-center gap-2">
-          <span className={`h-2 w-2 rounded-full ${dot(snapshot?.bridge.status === 'connected')}`} />
-          Bridge: {snapshot?.bridge.mode ?? '-'} / {snapshot?.bridge.status ?? '-'}
-        </div>
+        <BridgeStatus send={send} />
         <div>Viewers: {snapshot?.viewers ?? 0}</div>
       </div>
     </Panel>
@@ -250,9 +301,6 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   const [userId, setUserId] = useState('test-user');
   const [nickname, setNickname] = useState('Tester');
   const [text, setText] = useState('1');
-  const [giftName, setGiftName] = useState('Rose');
-  const [diamonds, setDiamonds] = useState(1);
-  const [repeat, setRepeat] = useState(1);
 
   const [autoAnswer, setAutoAnswer] = useState(false);
   const answering = useAdmin(
@@ -327,27 +375,7 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
           <button className={buttonClass}>Comment</button>
         </form>
 
-        <div className="flex gap-2">
-          <input className={inputClass} value={giftName} onChange={(e) => setGiftName(e.target.value)} placeholder="gift name" />
-          <input className={`${inputClass} w-24`} type="number" min={0} value={diamonds} onChange={(e) => setDiamonds(Number(e.target.value))} title="diamonds" />
-          <input className={`${inputClass} w-20`} type="number" min={1} value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} title="repeat" />
-          <button
-            className={buttonClass}
-            onClick={() =>
-              simulate({
-                type: 'gift',
-                ...user(),
-                giftId: 0,
-                giftName,
-                diamonds,
-                repeatCount: Math.max(1, repeat),
-                streakEnded: true,
-              })
-            }
-          >
-            Gift
-          </button>
-        </div>
+        <GiftSimulator send={send} />
 
         <div className="flex gap-2">
           <button className={buttonClass} onClick={() => simulate({ type: 'like', userId, count: 15, ts: Date.now() })}>
@@ -365,6 +393,85 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
         </div>
       </fieldset>
     </Panel>
+  );
+}
+
+/** Fake viewers in one "Mưa quà". */
+const GIFT_RAIN_VIEWERS = 30;
+
+/** The simulator's choice for a gift no config lists. */
+const UNKNOWN_GIFT = 'unknown';
+
+/**
+ * One finished gift streak: a configured gift or an unknown one with its
+ * diamonds, a repeat count, and a fake giver in a chosen team or without one.
+ */
+function GiftSimulator({ send }: { send: Send }) {
+  const cats = useAdmin((s) => s.snapshot?.cats);
+  const [choice, setChoice] = useState(String(knownGifts[0]?.giftId ?? UNKNOWN_GIFT));
+  const [unknownDiamonds, setUnknownDiamonds] = useState(10);
+  const [repeat, setRepeat] = useState(1);
+  const [giver, setGiver] = useState('1');
+
+  const known = knownGifts.find((g) => String(g.giftId) === choice);
+  const gift = known ? simulatedGift(known) : unknownSimulatedGift(Math.max(0, Math.floor(unknownDiamonds)));
+  const repeatCount = Math.max(1, Math.floor(repeat));
+  // The giver select holds a cat id or "none", the giver without a team.
+  const catId = CAT_IDS.find((id) => String(id) === giver) ?? null;
+  const teamName = (id: number) => cats?.find((c) => c.id === id)?.name ?? `team ${id}`;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <select className={inputClass} value={choice} onChange={(e) => setChoice(e.target.value)} title="gift">
+          {knownGifts.map((g) => (
+            <option key={g.giftId} value={g.giftId}>
+              {g.name} ({g.diamonds} diamonds)
+            </option>
+          ))}
+          <option value={UNKNOWN_GIFT}>{UNKNOWN_GIFT_NAME}</option>
+        </select>
+        {!known && (
+          <input
+            className={`${inputClass} w-28`}
+            type="number"
+            min={0}
+            value={unknownDiamonds}
+            onChange={(e) => setUnknownDiamonds(Number(e.target.value))}
+            title="diamonds per gift"
+          />
+        )}
+      </div>
+      <div className="flex gap-2">
+        <input
+          className={`${inputClass} w-20`}
+          type="number"
+          min={1}
+          value={repeat}
+          onChange={(e) => setRepeat(Number(e.target.value))}
+          title="repeat count"
+        />
+        <select className={inputClass} value={giver} onChange={(e) => setGiver(e.target.value)} title="giver">
+          {CAT_IDS.map((id) => (
+            <option key={id} value={id}>
+              Giver in {teamName(id)}
+            </option>
+          ))}
+          <option value="none">Giver without a team</option>
+        </select>
+        <button className={buttonClass} onClick={() => send({ type: 'admin.simulateGift', gift, repeatCount, catId })}>
+          Gift
+        </button>
+      </div>
+      <div className="text-xs text-slate-400">Streak total: {gift.diamonds * repeatCount} diamonds</div>
+      <button
+        className={buttonClass}
+        onClick={() => send({ type: 'admin.simulateGiftRain', count: GIFT_RAIN_VIEWERS })}
+        title={`${GIFT_RAIN_VIEWERS} fake viewers each send a random gift`}
+      >
+        {vi.giftSimulator.rain}
+      </button>
+    </div>
   );
 }
 
@@ -411,7 +518,7 @@ export function App({ send }: { send: Send }) {
         <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
         <UnfinishedSession send={send} />
         <Warnings send={send} />
-        <Status />
+        <Status send={send} />
         <Session send={send} />
         <Audio send={send} />
         <Teams />

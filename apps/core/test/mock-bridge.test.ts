@@ -1,4 +1,4 @@
-import { clientMessageSchema, type LiveEvent } from '@miu/shared';
+import { clientMessageSchema, type GiftsConfig, type LiveEvent } from '@miu/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockBridge } from '../src/bridge/mock.js';
 
@@ -30,6 +30,82 @@ describe('MockBridge', () => {
     if (message.type === 'admin.simulate') bridge.inject(message.event);
 
     expect(events.at(-1)).toEqual({ type: 'streamEnd', ts: 5 });
+  });
+
+  it('sends a gift from a giver who first comments their team number, as one finished streak', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge();
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 5, 3);
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'chat', userId: 'mock-giver-3', text: '3' }),
+      expect.objectContaining({
+        type: 'gift',
+        userId: 'mock-giver-3',
+        giftId: 5655,
+        giftName: 'Rose',
+        diamonds: 1,
+        repeatCount: 5,
+        streakEnded: true,
+      }),
+    ]);
+  });
+
+  it('sends a gift from a giver without a team without any team comment', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge();
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 40 }, 1, null);
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'gift', userId: 'mock-giver-none', giftId: 0, diamonds: 40 }),
+    ]);
+  });
+
+  const rainRules: GiftsConfig = {
+    knownGifts: [
+      { giftId: 5655, name: 'Rose', diamonds: 1, itemId: 'food-kibble' },
+      { giftId: 7168, name: 'Money Gun', diamonds: 500, itemId: 'grooming-spa' },
+    ],
+    unknownGiftCategory: 'food',
+    tierBands: [
+      { tier: 1, minDiamonds: 1, maxDiamonds: 19 },
+      { tier: 2, minDiamonds: 20, maxDiamonds: 999 },
+    ],
+    roomEventMinDiamonds: 1000,
+  };
+
+  it('makes a gift rain: many new fake viewers each join a team and send one random gift at once', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge(seeded(3));
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGiftRain(40, rainRules);
+
+    const gifts = events.filter((e) => e.type === 'gift');
+    expect(gifts).toHaveLength(40);
+    expect(new Set(gifts.map((g) => g.userId)).size).toBe(40);
+    expect(gifts.every((g) => g.streakEnded && g.repeatCount >= 1)).toBe(true);
+    // Configured gifts and unknown ones (id 0), with no time between them.
+    expect(new Set(gifts.map((g) => g.giftId))).toEqual(new Set([5655, 7168, 0]));
+    // Configured gifts at their configured price.
+    expect(gifts.find((g) => g.giftId === 7168)).toMatchObject({ giftName: 'Money Gun', diamonds: 500 });
+    // Unknown gifts at the bottom of each tier band or at the room-event threshold.
+    const unknownDiamonds = new Set(gifts.filter((g) => g.giftId === 0).map((g) => g.diamonds));
+    expect([...unknownDiamonds].every((d) => [1, 20, 1000].includes(d))).toBe(true);
+    expect(unknownDiamonds.size).toBeGreaterThan(1);
+    // Each giver comments a team number just before their gift.
+    for (const gift of gifts) {
+      const comment = events[events.indexOf(gift) - 1];
+      expect(comment).toMatchObject({ type: 'chat', userId: gift.userId, text: expect.stringMatching(/^[1-4]$/) });
+    }
+    expect(events.filter((e) => e.type === 'viewers').at(-1)).toMatchObject({ count: 40 });
   });
 
   it('simulates viewers that each join the room, then comment a team number', async () => {

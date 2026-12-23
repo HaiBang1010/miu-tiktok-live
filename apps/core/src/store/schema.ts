@@ -1,7 +1,7 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Tables follow section 5 of the design doc. Every timestamp is epoch ms.
-// Gift, home and menu tables arrive with their features (weeks 4–6).
+// Home and menu tables arrive with their features (weeks 5–6).
 
 /** A player is known by their TikTok user id; the nickname can change. */
 export const players = sqliteTable('players', {
@@ -22,8 +22,6 @@ export const cats = sqliteTable('cats', {
   name: text('name').notNull(),
   level: integer('level').notNull().default(1),
   exp: integer('xp').notNull().default(0),
-  outfitId: text('outfit_id'),
-  outfitByUser: text('outfit_by_user'),
   full: integer('full').notNull().default(100),
   fun: integer('fun').notNull().default(100),
   clean: integer('clean').notNull().default(100),
@@ -123,6 +121,31 @@ export const answers = sqliteTable(
     latencyMs: integer('latency_ms').notNull(),
   },
   (t) => [index('answers_round').on(t.roundId)],
+);
+
+/**
+ * Every finished gift streak, including gifts from viewers without a team
+ * (no cat, no item). `diamonds` is per gift; the streak total is
+ * `diamonds × repeat_count`. Gifts never touch points or EXP.
+ */
+export const gifts = sqliteTable(
+  'gifts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** Null for a gift sent while no session is running. */
+    sessionId: integer('session_id').references(() => sessions.id),
+    userId: text('user_id').notNull(),
+    giftName: text('gift_name').notNull(),
+    giftId: integer('gift_id').notNull(),
+    repeatCount: integer('repeat_count').notNull(),
+    diamonds: integer('diamonds').notNull(),
+    /** The giver's team when the streak ended; null when they had none. */
+    catId: integer('cat_id'),
+    /** Null when the giver had no team. */
+    itemId: text('item_id'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('gifts_session').on(t.sessionId), index('gifts_user').on(t.userId)],
 );
 
 /** Raw event journal for debugging. */

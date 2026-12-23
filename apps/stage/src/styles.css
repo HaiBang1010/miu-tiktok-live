@@ -455,6 +455,16 @@ body {
   animation: slide-in-up 450ms ease-out;
 }
 
+/*
+ * One 36px line per team. The row is 824px wide: 12px padding each side, the
+ * 24px dot and four 8px gaps leave 744px for name 150, score 170, EXP 160 and
+ * the level-up column 264, which holds "Cấp N · đồ mới!" (about 258px).
+ */
+.summary-teams li {
+  gap: 8px;
+  padding: 0 12px;
+}
+
 .summary-teams li > * {
   flex: none;
 }
@@ -465,18 +475,18 @@ body {
 }
 
 .summary-teams .score {
-  width: 200px;
+  width: 170px;
   text-align: right;
 }
 
 .summary-teams .exp {
-  width: 170px;
+  width: 160px;
   text-align: right;
   color: #86efac;
 }
 
 .summary-teams .level-up {
-  width: 190px;
+  width: 264px;
   text-align: right;
   font-weight: 900;
   color: #fde047;
@@ -519,6 +529,10 @@ body {
 
 .toast-gift {
   background: rgb(245 158 11 / 85%);
+}
+
+.toast-roomEvent {
+  background: linear-gradient(90deg, rgb(217 70 239 / 90%), rgb(245 158 11 / 90%));
 }
 
 .toast-levelUp {
@@ -564,6 +578,33 @@ body {
 }
 
 /* While the level-up clip plays, the tile glows in its team colour. */
+/*
+ * An outfit with a gradient border: the tile drops its own border and a ring of
+ * the same width is drawn just inside its edge, so the layout does not move and
+ * the ring follows the rounded corners (border-image would not).
+ */
+.cat-tile-gradient-border {
+  border-width: 0;
+  padding: 16px;
+}
+
+.cat-tile-gradient-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 4px solid transparent;
+  border-radius: inherit;
+  background: var(--tile-border) border-box;
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
 .cat-tile-level-up {
   animation: cat-tile-level-up 1s ease-in-out infinite alternate;
 }

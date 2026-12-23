@@ -1,7 +1,8 @@
 {
   "toasts": {
     "maxVisible": 3,
-    "seconds": 3
+    "seconds": 3,
+    "maxQueued": 6
   },
   "content": {
     "nicknameMaxChars": 16,

@@ -11,6 +11,9 @@ import {
   type CatPlayState,
   type CatView,
   type GameSnapshot,
+  type GiftCatalog,
+  type GiftEvent,
+  isRoomEvent,
   type HostCommand,
   type LeaderboardView,
   type PlayerResultView,
@@ -39,9 +42,11 @@ import type {
   SessionCheckpoint,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
+import { CareActions } from './care-actions.js';
+import { resolveGift } from './gifts.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
-import { levelStartExp } from './progression.js';
+import { levelForExp, levelStartExp, outfitForLevel } from './progression.js';
 import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
@@ -69,6 +74,8 @@ import { roundWinner, sessionWinners } from './winners.js';
 export interface GameEngineDeps {
   game: GameConfig;
   cats: CatConfig[];
+  /** Items and gift rules: what a finished gift streak becomes. */
+  gifts: GiftCatalog;
   bridgeMode: BridgeMode;
   /** The music switch and master volume until the host changes them (from the audio config). */
   audio: AudioSettings;
@@ -121,8 +128,11 @@ interface OpenRound {
 
 export type HostCommandResult = { ok: true } | { ok: false; error: string };
 
+/** The host commands the engine handles; the server restarts the bridge itself. */
+export type GameCommand = Exclude<HostCommand, { type: 'restartBridge' }>;
+
 type SessionCommand = Exclude<
-  HostCommand,
+  GameCommand,
   { type: 'resolveUnfinishedSession' | 'setMusic' | 'setMasterVolume' }
 >;
 
@@ -181,6 +191,11 @@ export class GameEngine {
   private readonly sightings = new Map<string, Sighting>();
   /** Every cat's lifetime EXP and level, as stored. */
   private catProgress: Record<CatId, CatProgress>;
+  /**
+   * The outfit each cat wears: the highest its level unlocks, so it follows cat
+   * EXP and needs no storage. At End it switches only after the level-up.
+   */
+  private readonly wornOutfits: Record<CatId, string>;
   private round: OpenRound | null = null;
   /** When each player last made a chat comment that was not an answer. */
   private readonly lastCommentAt = new Map<string, number>();
@@ -188,9 +203,11 @@ export class GameEngine {
   private totals: SessionTotals = emptySessionTotals();
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
+  /** The clip each cat shows: its care action while one plays, otherwise its game state. */
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
-  /** The outfit each cat wears. Gift outfits arrive later; until then every cat wears the default. */
-  private readonly outfits: Record<CatId, string> = byTeam(() => DEFAULT_OUTFIT_ID);
+  /** The clip the game itself wants each cat in (idle, or dance and sad at celebrate and summary). */
+  private readonly gameState: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
+  private readonly care: CareActions;
   private reminders = new TeamReminders();
   /** Set on entering `summary`, cleared when the session returns to idle. */
   private sessionResult: SessionResultView | null = null;
@@ -204,15 +221,28 @@ export class GameEngine {
   private lostRounds: number[] = [];
   /** The host's music switch and master volume; kept in memory only. */
   private audio: AudioSettings;
+  /** Room events shown since core started; picks the next one in rotation. */
+  private roomEventTurn = 0;
   /** Stages whose browser currently blocks their audio. */
   private readonly blockedStages = new Set<string>();
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     this.audio = { ...deps.audio };
+    this.care = new CareActions({
+      clock: deps.clock,
+      maxQueued: deps.game.care.maxQueuedActions,
+      actionMs: deps.game.care.actionSeconds * 1000,
+      changed: (catId) => this.showCat(catId),
+    });
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
-    const progressOf = (id: CatId): CatProgress => stored.get(id) ?? { id, exp: 0, level: 1 };
+    // Levels are recomputed from lifetime EXP, so a change of level curve never leaves a stale level.
+    const progressOf = (id: CatId): CatProgress => {
+      const exp = stored.get(id)?.exp ?? 0;
+      return { id, exp, level: levelForExp(exp, deps.game.progression) };
+    };
     this.catProgress = byTeam(progressOf);
+    this.wornOutfits = byTeam((id) => this.unlockedOutfit(id));
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
@@ -245,10 +275,12 @@ export class GameEngine {
       ) {
         return;
       }
+      const pauseChanged = paused !== this.paused;
       this.sessionState = state;
       this.paused = paused;
       this.autoAdvance = autoAdvance;
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
+      if (pauseChanged) for (const catId of CAT_IDS) this.showCat(catId);
     });
     this.session.start();
     this.unfinished = deps.store.unfinishedSession() ?? null;
@@ -258,7 +290,7 @@ export class GameEngine {
   }
 
   /** Applies a host command from the admin panel. */
-  command(command: HostCommand): HostCommandResult {
+  command(command: GameCommand): HostCommandResult {
     if (command.type === 'resolveUnfinishedSession') return this.resolveUnfinished(command.choice);
     // Audio settings are independent of the session and apply in every state.
     if (command.type === 'setMusic') return this.setAudio({ ...this.audio, musicOn: command.enabled });
@@ -312,7 +344,14 @@ export class GameEngine {
         break;
       case 'connection':
         // Never ends a session: only the host does that.
-        this.bridge = { ...this.bridge, status: event.status, detail: event.detail };
+        // Rebuilt from the event, so an old attempt number never outlives a reconnect.
+        this.bridge = {
+          mode: this.bridge.mode,
+          status: event.status,
+          ...(event.detail !== undefined && { detail: event.detail }),
+          ...(event.attempt !== undefined && { attempt: event.attempt }),
+          ...(event.maxAttempts !== undefined && { maxAttempts: event.maxAttempts }),
+        };
         this.deps.emit({ type: 'bridge.status', bridge: this.bridge });
         break;
       case 'streamEnd':
@@ -322,13 +361,42 @@ export class GameEngine {
         }
         break;
       case 'gift':
+        // A streak counts once, when it ends.
+        if (event.streakEnded) this.receiveGift(event);
+        break;
       case 'like':
       case 'roomJoin':
-        // Handled in later milestones (gifts → items, likes → petting). They
-        // never touch scores or EXP.
+        // Likes as petting arrive in a later milestone; neither touches scores or EXP.
         break;
     }
     if (raw.type === 'chat') this.sawPlayer(raw.userId, raw.nickname);
+  }
+
+  /**
+   * A finished gift streak, in any session state: it becomes an item for the
+   * giver's cat (their team at this moment), is stored, and the overlay thanks
+   * the giver. A viewer without a team is thanked and reminded to join, and no
+   * cat gets an item. Gifts never touch points, scores or EXP.
+   */
+  private receiveGift(gift: GiftEvent): void {
+    const catId = this.memberships.get(gift.userId)?.catId ?? null;
+    const item = catId === null ? null : resolveGift(gift, this.deps.gifts, this.roomEventTurn);
+    if (item && isRoomEvent(item)) this.roomEventTurn += 1;
+    this.deps.store.recordGift({
+      sessionId: this.sessionId,
+      userId: gift.userId,
+      giftName: gift.giftName,
+      giftId: gift.giftId,
+      repeatCount: gift.repeatCount,
+      diamonds: gift.diamonds,
+      catId,
+      itemId: item?.id ?? null,
+      createdAt: this.deps.clock.now(),
+    });
+    this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
+    if (catId === null || item === null) return;
+    if (isRoomEvent(item)) this.care.addRoomEvent();
+    else this.care.add(catId, item.category);
   }
 
   /**
@@ -624,10 +692,11 @@ export class GameEngine {
     };
   }
 
-  /** The round winner's cat dances; the other cats look sad. */
+  /** The round winner's cat dances; the other cats look sad. Care actions wait until intermission. */
   private celebrate(): void {
     const winner = this.round?.result?.winnerCatId;
     for (const catId of CAT_IDS) this.playCat(catId, catId === winner ? 'dance' : 'sad');
+    this.care.hold();
   }
 
   private finishRound(): void {
@@ -646,6 +715,8 @@ export class GameEngine {
       }
     }
     this.round = null;
+    // Care actions held through the celebration go first, so a cat never flashes idle in between.
+    this.care.release();
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.publishLeaderboard();
   }
@@ -682,6 +753,8 @@ export class GameEngine {
     }
     const outcome = this.sessionOutcome();
     this.showSessionWinners(outcome.winnerCatIds);
+    // The summary and its level-up clips come first; care actions wait until idle.
+    this.care.hold();
     const { catExpGained, levelUps } = this.applyProgression(outcome, discardedRounds);
     this.sessionResult = {
       teams: rankTeams(outcome.sessionScores, outcome.roundsWon),
@@ -693,7 +766,13 @@ export class GameEngine {
     };
     this.deps.emit({ type: 'session.result', result: this.sessionResult });
     this.deps.emit({ type: 'cats.updated', cats: this.catViews() });
-    for (const { catId, level } of levelUps) this.deps.emit({ type: 'cat.levelup', catId, level });
+    // Every level-up goes out before any new outfit, so the stage plays the level-up clips together.
+    for (const levelUp of levelUps) this.deps.emit({ type: 'cat.levelup', ...levelUp });
+    for (const { catId, outfitId } of levelUps) {
+      if (outfitId === null) continue;
+      this.wornOutfits[catId] = outfitId;
+      this.deps.emit({ type: 'cat.outfit', catId, outfitId });
+    }
   }
 
   /**
@@ -722,7 +801,8 @@ export class GameEngine {
 
   /**
    * Stores the ended session with its cat and player EXP. Returns the EXP each
-   * cat earned and the cats that reached a new level.
+   * cat earned and the cats that reached a new level, with the outfit each
+   * level-up unlocks.
    */
   private applyProgression(
     outcome: SessionOutcome,
@@ -741,13 +821,19 @@ export class GameEngine {
       this.catProgress,
     );
     this.catProgress = cats;
-    return { catExpGained, levelUps };
+    return {
+      catExpGained,
+      levelUps: levelUps.map(({ catId, level }) => {
+        const unlocked = this.unlockedOutfit(catId);
+        return { catId, level, outfitId: unlocked === this.wornOutfits[catId] ? null : unlocked };
+      }),
+    };
   }
 
   /** Every cat as the overlay shows it: its look, level and progress towards the next level. */
   private catViews(): CatView[] {
     const rules = this.deps.game.progression;
-    return this.deps.cats.map(({ id, name, color, states }) => {
+    return this.deps.cats.map(({ id, name, color, outfits }) => {
       const { exp, level } = this.catProgress[id];
       return {
         id,
@@ -757,8 +843,8 @@ export class GameEngine {
         exp,
         levelStartExp: levelStartExp(level, rules),
         nextLevelExp: levelStartExp(level + 1, rules),
-        outfitId: this.outfits[id],
-        states: [...states],
+        outfitId: this.wornOutfits[id],
+        outfits: outfits.map((o) => ({ ...o, states: [...o.states] })),
       };
     });
   }
@@ -788,6 +874,7 @@ export class GameEngine {
     this.totals = emptySessionTotals();
     this.reminders = new TeamReminders();
     this.lastScoreCardAt.clear();
+    this.care.release();
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
     this.publishLeaderboard();
@@ -800,10 +887,27 @@ export class GameEngine {
     };
   }
 
+  /** Sets the clip the game wants a cat in; a care action playing stays on screen until it ends. */
   private playCat(catId: CatId, state: CatPlayState): void {
+    this.gameState[catId] = state;
+    this.showCat(catId);
+  }
+
+  /**
+   * Tells the overlay when the clip a cat shows changes: its care action, else
+   * its game state, which is idle while the host pauses.
+   */
+  private showCat(catId: CatId): void {
+    const state = this.care.playing(catId) ?? (this.paused ? 'idle' : this.gameState[catId]);
     if (this.catPlay[catId] === state) return;
     this.catPlay[catId] = state;
-    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.outfits[catId] });
+    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.wornOutfits[catId] });
+  }
+
+  /** The highest outfit the cat's level unlocks. */
+  private unlockedOutfit(catId: CatId): string {
+    const outfits = this.deps.cats.find((c) => c.id === catId)?.outfits ?? [];
+    return outfits.length > 0 ? outfitForLevel(outfits, this.catProgress[catId].level).id : DEFAULT_OUTFIT_ID;
   }
 
   private roundView(round: OpenRound): RoundView {

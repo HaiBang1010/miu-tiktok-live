@@ -7,7 +7,7 @@ A TikTok LIVE quiz game where four AI cats represent four teams; viewers join a 
 ### Cats and teams
 
 **Cat**:
-One of the four persistent AI characters, carrying EXP, level, outfit and home across every session.
+One of the four persistent AI characters, carrying cat EXP, level and outfit across every session.
 _Avoid_: Mascot, avatar
 
 **Team**:
@@ -15,8 +15,12 @@ The group of players backing one cat during a single session, identified by that
 _Avoid_: Cat (when meaning the group), squad, house
 
 **Cat clip**:
-A pre-made, silent, looping video of one cat in one outfit performing one state (idle, dance, sad, level-up, or a care action), starting and ending on the same neutral pose.
+A pre-made, silent video of one cat performing one state, starting and ending on the same neutral pose: idle, dance, sad or a care action loop in one outfit, and the level-up clip plays once in any outfit.
 _Avoid_: Animation, video, sprite
+
+**Outfit**:
+A complete look of one cat (clothes and accessories drawn into its cat clips) that the cat unlocks for good by reaching a level; it is always worked out from the level, never stored, and gifts never change it.
+_Avoid_: Costume, skin, accessory (as a separate piece)
 
 **Placeholder clip**:
 A generated stand-in cat clip (a coloured circle with the state written on it) used until the real AI cat clip for that cat, outfit and state exists.
@@ -25,7 +29,7 @@ _Avoid_: Dummy clip, mock clip
 ### Overlay
 
 **Stage**:
-The 1080×1920 transparent overlay that viewers see on the stream; it only renders what core sends.
+The 1080×1920 overlay that viewers see on the stream, with its own background; it only renders what core sends.
 _Avoid_: Screen, scene, canvas
 
 **Safe area**:
@@ -41,7 +45,7 @@ The single area of the stage, above the cat tiles, that shows whatever the sessi
 _Avoid_: Main panel, center area
 
 **Toast**:
-A short one-line notice to viewers (a team join, a follow, a gift, a `!diem` reply, a reminder to join) that shows for a few seconds and then disappears.
+A short one-line notice to viewers (a team join, a follow, a gift, a `!diem` reply, a reminder to join, a level-up) that shows for a few seconds and then disappears. A few at most wait for a free slot; when too many wait, the oldest waiting gift or follow toast is dropped.
 _Avoid_: Notification, popup, alert
 
 ### People
@@ -131,9 +135,35 @@ The team or teams with the highest session score when the session ends, earning 
 _Avoid_: Champion, MVP team
 
 **Cat EXP**:
-A cat's lifetime experience, grown by its team's session score when the session ends; it drives the cat's level.
+A cat's lifetime experience, grown only by its team's session score when the session ends (never by gifts); it drives the cat's level.
 _Avoid_: XP, cat points
+
+**Level-up**:
+The moment a cat's EXP crosses the next level threshold; at some levels it unlocks a new outfit.
+_Avoid_: Upgrade, rank up
 
 **Player EXP**:
 A player's lifetime experience, grown by the points they earned in each session; it ranks players on the weekly leaderboard.
 _Avoid_: XP, player score
+
+### Gifts
+
+**Gift**:
+A TikTok gift a viewer sends during the live; it never changes points, cat EXP or player EXP, only what a cat does.
+_Avoid_: Donation, present
+
+**Gift streak**:
+A run of the same gift sent back to back by one viewer, handled once when it ends.
+_Avoid_: Combo, combo gift
+
+**Item**:
+What a gift turns into for the giver's cat: something to eat, something to play with, or a grooming, each with a tier from 1 to 4, or a room event, which has none.
+_Avoid_: Reward, prop (the prop is only its picture)
+
+**Care action**:
+A short cat clip the cat plays when it receives an item (eating, playing or grooming), one at a time per cat.
+_Avoid_: Animation, reaction
+
+**Room event**:
+An item from a very large gift that makes all four cats react together.
+_Avoid_: Global event, party

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseAudioConfig, type AudioConfig } from './audio-config.js';
 import { parseCatManifest, type CatManifestEntry } from './cat-manifest.js';
+import { parseGiftsConfig, parseItemsConfig, type GiftCatalog } from './gift-config.js';
 import { parseStageConfig, type StageConfig } from './stage-config.js';
 
 /**
@@ -38,4 +39,11 @@ export function readAudioConfig(rootDir: string): AudioConfig {
 /** Overlay rules from `config/stage.json`. */
 export function readStageConfig(rootDir: string): StageConfig {
   return readConfigFile(rootDir, 'stage.json', parseStageConfig);
+}
+
+/** The item catalog from `config/items.json` and the gift rules from `config/gifts.json`, checked against each other. */
+export function readGiftCatalog(rootDir: string): GiftCatalog {
+  const items = readConfigFile(rootDir, 'items.json', parseItemsConfig);
+  const rules = readConfigFile(rootDir, 'gifts.json', (input, source) => parseGiftsConfig(input, items, source));
+  return { items: items.items, rules };
 }

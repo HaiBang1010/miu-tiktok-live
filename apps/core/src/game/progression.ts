@@ -39,6 +39,19 @@ export function levelStartExp(level: number, rules: LevelRules): number {
 }
 
 /**
+ * The outfit a cat at `level` wears: the one with the highest unlock level at
+ * or below it. The cat manifest guarantees an outfit unlocking at level 1.
+ */
+export function outfitForLevel<T extends { unlockLevel: number }>(outfits: readonly T[], level: number): T {
+  let worn: T | undefined;
+  for (const outfit of outfits) {
+    if (outfit.unlockLevel <= level && (!worn || outfit.unlockLevel > worn.unlockLevel)) worn = outfit;
+  }
+  if (!worn) throw new Error(`no outfit unlocks at level ${level} or below`);
+  return worn;
+}
+
+/**
  * The weekly leaderboard week a moment belongs to: the date (YYYY-MM-DD) of
  * the Monday that starts it, with weeks starting Monday 00:00 at
  * `utcOffsetHours` (not the machine's time zone).
