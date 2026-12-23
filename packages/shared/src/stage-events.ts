@@ -46,6 +46,17 @@ export interface BridgeView {
 }
 
 /**
+ * Whether the host may restart the bridge ("Kết nối lại"): only once nothing is
+ * retrying, after it gave up (`error`) or stopped. While it retries on its own
+ * (`reconnecting`, `notLive`) a restart would reset the attempt count, and each
+ * attempt costs a signing request, so admin hides the button and core ignores
+ * the command.
+ */
+export function canRestartBridge(bridge: BridgeView): boolean {
+  return bridge.status === 'error' || bridge.status === 'disconnected';
+}
+
+/**
  * Phases of the session machine. A paused session keeps the phase it was paused
  * in and sets `SessionView.paused`.
  */

@@ -3,7 +3,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH, type LiveEvent } from '@miu/shared';
+import {
+  canRestartBridge,
+  CAT_CLIPS_DIR,
+  clientMessageSchema,
+  SOUNDS_DIR,
+  WS_PATH,
+  type LiveEvent,
+} from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
@@ -80,7 +87,7 @@ function startReplay(file: string, speed: number): void {
 /** Restarts in order, so two quick clicks never leave an old connection open. */
 let bridgeRestart: Promise<void> = Promise.resolve();
 
-/** "Kết nối lại": restarts the bridge, e.g. after it gave up reconnecting. */
+/** "Kết nối lại": restarts the bridge once it gave up reconnecting (see `canRestartBridge`). */
 function restartBridge(): Promise<void> {
   bridgeRestart = bridgeRestart
     .catch(() => {})
@@ -146,6 +153,12 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
         return;
       }
       if (message.command.type === 'restartBridge') {
+        // Each attempt costs a signing request: a restart must not reset the
+        // attempt count while the bridge still retries on its own.
+        if (!canRestartBridge(engine.snapshot().bridge)) {
+          sendError(socket, 'the bridge is still reconnecting on its own; restart it once it gives up');
+          return;
+        }
         restartBridge().catch((error: unknown) => {
           app.log.error(error, 'bridge restart failed');
           sendError(socket, 'bridge restart failed');

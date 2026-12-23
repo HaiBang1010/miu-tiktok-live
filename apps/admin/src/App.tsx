@@ -1,4 +1,12 @@
-import type { BridgeView, CatId, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import {
+  canRestartBridge,
+  type BridgeView,
+  type CatId,
+  type ClientMessage,
+  type HostCommand,
+  type LiveEvent,
+  type StageEvent,
+} from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { knownGifts } from './gift-config';
@@ -51,7 +59,8 @@ function BridgeStatus({ send }: { send: Send }) {
           {vi.bridgeStatus.gaveUp}
         </div>
       )}
-      {bridge.status !== 'connected' && (
+      {/* Hidden while the bridge retries on its own, so it cannot get round the attempt cap. */}
+      {canRestartBridge(bridge) && (
         <button
           className={buttonClass}
           onClick={() => send({ type: 'host.command', command: { type: 'restartBridge' } })}
