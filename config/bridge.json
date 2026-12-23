@@ -1,0 +1,5 @@
+{
+  "reconnectDelaysSeconds": [5, 15, 30, 60],
+  "maxReconnectAttempts": 10,
+  "giftStreakTimeoutSeconds": 10
+}

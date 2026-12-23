@@ -1,4 +1,4 @@
-import type { CatId, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
+import type { BridgeView, CatId, ClientMessage, HostCommand, LiveEvent, StageEvent } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { knownGifts } from './gift-config';
@@ -22,7 +22,48 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Status() {
+/** The bridge status in words: connected, channel not live, reconnecting (attempt n), gave up. */
+function bridgeStatusText(bridge: BridgeView): string {
+  const text = vi.bridgeStatus[bridge.status];
+  return bridge.attempt !== undefined && bridge.maxAttempts !== undefined
+    ? `${text} (${vi.bridgeStatus.attempt(bridge.attempt, bridge.maxAttempts)})`
+    : text;
+}
+
+function BridgeStatus({ send }: { send: Send }) {
+  const bridge = useAdmin((s) => s.snapshot?.bridge);
+  if (!bridge) return <div>Bridge: -</div>;
+  const color =
+    bridge.status === 'connected'
+      ? 'bg-emerald-400'
+      : bridge.status === 'error' || bridge.status === 'disconnected'
+        ? 'bg-rose-500'
+        : 'bg-amber-400';
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${color}`} />
+        Bridge ({bridge.mode}): {bridgeStatusText(bridge)}
+      </div>
+      {bridge.detail && <div className="break-all text-xs text-slate-400">{bridge.detail}</div>}
+      {bridge.status === 'error' && (
+        <div role="alert" className="rounded-md bg-rose-600/20 p-2 text-rose-100 ring-1 ring-rose-500">
+          {vi.bridgeStatus.gaveUp}
+        </div>
+      )}
+      {bridge.status !== 'connected' && (
+        <button
+          className={buttonClass}
+          onClick={() => send({ type: 'host.command', command: { type: 'restartBridge' } })}
+        >
+          {vi.bridgeStatus.restart}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Status({ send }: { send: Send }) {
   const { socket, snapshot } = useAdmin();
   const dot = (ok: boolean) => (ok ? 'bg-emerald-400' : 'bg-rose-500');
   return (
@@ -32,10 +73,7 @@ function Status() {
           <span className={`h-2 w-2 rounded-full ${dot(socket === 'open')}`} />
           Core socket: {socket}
         </div>
-        <div className="flex items-center gap-2">
-          <span className={`h-2 w-2 rounded-full ${dot(snapshot?.bridge.status === 'connected')}`} />
-          Bridge: {snapshot?.bridge.mode ?? '-'} / {snapshot?.bridge.status ?? '-'}
-        </div>
+        <BridgeStatus send={send} />
         <div>Viewers: {snapshot?.viewers ?? 0}</div>
       </div>
     </Panel>
@@ -461,7 +499,7 @@ export function App({ send }: { send: Send }) {
         <h1 className="text-xl font-bold">Miu Arena · Admin</h1>
         <UnfinishedSession send={send} />
         <Warnings send={send} />
-        <Status />
+        <Status send={send} />
         <Session send={send} />
         <Audio send={send} />
         <Teams />

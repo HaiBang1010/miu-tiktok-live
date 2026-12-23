@@ -50,3 +50,17 @@ describe('client messages: gift simulator', () => {
     expect(clientMessageSchema.safeParse(message).success).toBe(false);
   });
 });
+
+describe('client messages: bridge', () => {
+  it('accepts the host command that restarts the bridge ("Kết nối lại")', () => {
+    expect(
+      clientMessageSchema.safeParse({ type: 'host.command', command: { type: 'restartBridge' } }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an unknown bridge command', () => {
+    expect(
+      clientMessageSchema.safeParse({ type: 'host.command', command: { type: 'reconnectBridge' } }).success,
+    ).toBe(false);
+  });
+});

@@ -60,6 +60,17 @@ export const vi = {
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
   },
+  /** The bridge's connection status and restart button (admin panel). */
+  bridgeStatus: {
+    connected: 'đã kết nối',
+    disconnected: 'mất kết nối',
+    notLive: 'kênh chưa live',
+    reconnecting: 'đang kết nối lại',
+    error: 'đã dừng thử kết nối lại',
+    attempt: (attempt: number, maxAttempts: number) => `lần ${attempt}/${maxAttempts}`,
+    gaveUp: 'Bridge đã dừng thử kết nối lại. Kiểm tra kênh đang live và mạng, rồi bấm Kết nối lại.',
+    restart: 'Kết nối lại',
+  },
   /** The host's audio controls (admin panel). */
   audioControls: {
     title: 'Âm thanh',
@@ -89,6 +100,8 @@ export const vi = {
     dance: 'Nhảy',
     sad: 'Buồn',
     levelUp: 'Lên cấp',
+    /** Third line on the clips of an outfit unlocked by levelling up: the level it unlocks at. */
+    outfit: (unlockLevel: number) => `Đồ cấp ${unlockLevel}`,
   },
   /**
    * Thank-you toasts for gifts, rotated in order per kind. They name the cat,

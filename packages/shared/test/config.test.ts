@@ -10,39 +10,79 @@ import { z } from 'zod';
 const ROOT_DIR = resolve(import.meta.dirname, '../../..');
 
 describe('cat manifest', () => {
+  const states = ['idle', 'dance', 'sad'];
+  const outfit = (id: string, unlockLevel: number, border: string | string[] = '#123456') => ({
+    id,
+    unlockLevel,
+    border,
+    states,
+  });
+  const outfits = [
+    outfit('default', 1),
+    outfit('outfit-a', 2, '#38BDF8'),
+    outfit('outfit-b', 4, '#A855F7'),
+    outfit('outfit-c', 7, ['#F59E0B', '#EC4899', '#8B5CF6']),
+  ];
   const cat = (id: number) => ({
     id,
     name: `Cat ${id}`,
     color: '#123456',
-    outfits: [{ id: 'default', tier: 0 }],
-    states: ['idle', 'dance', 'sad'],
+    outfits,
     levelup: `assets/cats/${id}/levelup.webm`,
   });
   const manifest = { cats: [cat(1), cat(2), cat(3), cat(4)] };
 
-  it('loads the shipped config/cats.json in the design doc shape', () => {
+  it('loads the shipped config/cats.json: four outfits per cat, unlocking at levels 1, 2, 4 and 7', () => {
     const cats = readCatManifest(ROOT_DIR);
     expect(cats.map((c) => c.id)).toEqual([1, 2, 3, 4]);
     for (const c of cats) {
-      expect(c.outfits).toEqual([{ id: 'default', tier: 0 }]);
-      expect(c.states).toEqual(['idle', 'dance', 'sad']);
+      expect(c.outfits.map((o) => [o.id, o.unlockLevel])).toEqual([
+        ['default', 1],
+        ['outfit-a', 2],
+        ['outfit-b', 4],
+        ['outfit-c', 7],
+      ]);
+      for (const o of c.outfits) expect(o.states).toEqual(expect.arrayContaining(['idle', 'dance', 'sad']));
+      // The default outfit keeps the team colour; the highest one has a gradient border.
+      expect(c.outfits[0]?.border).toBe(c.color);
+      expect(Array.isArray(c.outfits[3]?.border)).toBe(true);
       expect(c.levelup).toBe(`assets/cats/${c.id}/levelup.webm`);
     }
   });
 
-  it('accepts a valid manifest', () => {
-    expect(parseCatManifest(manifest).cats).toHaveLength(4);
+  it('accepts a valid manifest with solid and gradient borders', () => {
+    const parsed = parseCatManifest(manifest);
+    expect(parsed.cats).toHaveLength(4);
+    expect(parsed.cats[0]?.outfits.map((o) => o.border)).toEqual([
+      '#123456',
+      '#38BDF8',
+      '#A855F7',
+      ['#F59E0B', '#EC4899', '#8B5CF6'],
+    ]);
   });
+
+  it('accepts more outfits for higher levels', () => {
+    const more = { ...cat(1), outfits: [...outfits, outfit('outfit-d', 10)] };
+    expect(parseCatManifest({ cats: [more, cat(2), cat(3), cat(4)] }).cats[0]?.outfits).toHaveLength(5);
+  });
+
+  const withStates = (s: string[]) => [outfits[0], { ...outfit('outfit-a', 2), states: s }];
 
   it.each([
     ['a cat without outfits', { ...cat(1), outfits: [] }, 'outfits'],
-    ['a cat without the default outfit', { ...cat(1), outfits: [{ id: 'hoodie', tier: 1 }] }, 'default'],
-    ['a default outfit above tier 0', { ...cat(1), outfits: [{ id: 'default', tier: 1 }] }, 'default'],
-    ['an outfit id that is not a folder-safe slug', { ...cat(1), outfits: [{ id: 'default', tier: 0 }, { id: 'Áo hoodie', tier: 1 }] }, 'outfits'],
-    ['a duplicated outfit', { ...cat(1), outfits: [{ id: 'default', tier: 0 }, { id: 'default', tier: 0 }] }, 'outfits'],
-    ['an unknown state', { ...cat(1), states: ['idle', 'fly'] }, 'states'],
-    ['a duplicated state', { ...cat(1), states: ['idle', 'idle'] }, 'states'],
-    ['a cat without the idle state', { ...cat(1), states: ['dance', 'sad'] }, 'idle'],
+    ['a cat without the default outfit', { ...cat(1), outfits: [outfit('hoodie', 1)] }, 'default'],
+    ['a default outfit above level 1', { ...cat(1), outfits: [outfit('default', 2)] }, 'default'],
+    ['an outfit unlocking below level 1', { ...cat(1), outfits: [outfit('default', 1), outfit('outfit-a', 0)] }, 'unlockLevel'],
+    ['outfits not in increasing unlock level', { ...cat(1), outfits: [outfit('default', 1), outfit('outfit-b', 4), outfit('outfit-a', 2)] }, 'unlockLevel'],
+    ['two outfits unlocking at the same level', { ...cat(1), outfits: [outfit('default', 1), outfit('outfit-a', 2), outfit('outfit-b', 2)] }, 'unlockLevel'],
+    ['an outfit id that is not a folder-safe slug', { ...cat(1), outfits: [outfit('default', 1), outfit('Áo hoodie', 2)] }, 'outfits'],
+    ['a duplicated outfit', { ...cat(1), outfits: [outfit('default', 1), outfit('default', 2)] }, 'outfits'],
+    ['an outfit without a sad clip', { ...cat(1), outfits: withStates(['idle', 'dance']) }, 'sad'],
+    ['an outfit without an idle clip', { ...cat(1), outfits: withStates(['dance', 'sad']) }, 'idle'],
+    ['an unknown state', { ...cat(1), outfits: withStates(['idle', 'dance', 'sad', 'fly']) }, 'states'],
+    ['a duplicated state', { ...cat(1), outfits: withStates(['idle', 'dance', 'sad', 'sad']) }, 'states'],
+    ['a border that is not a colour', { ...cat(1), outfits: [outfit('default', 1, 'gold')] }, 'border'],
+    ['a gradient border with one colour', { ...cat(1), outfits: [outfit('default', 1, ['#123456'])] }, 'border'],
     ['a level-up clip off the clip path convention', { ...cat(1), levelup: 'clips/levelup.webm' }, 'levelup'],
     ['a bad team colour', { ...cat(1), color: 'orange' }, 'color'],
   ])('rejects %s with an error naming the problem', (_case, broken, key) => {

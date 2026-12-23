@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH } from '@miu/shared';
+import { CAT_CLIPS_DIR, clientMessageSchema, SOUNDS_DIR, WS_PATH, type LiveEvent } from '@miu/shared';
 import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { createBridge, MockBridge } from './bridge/index.js';
@@ -49,7 +49,22 @@ const engine = new GameEngine({
     repeatWindowDays: config.game.questions.repeatWindowDays,
   }),
 });
-const bridge = createBridge(config.env);
+const bridge = createBridge(config.env, config.bridge, (message) => app.log.warn(`bridge: ${message}`));
+const handleLiveEvent = (event: LiveEvent) => engine.handle(event);
+
+/** Restarts in order, so two quick clicks never leave an old connection open. */
+let bridgeRestart: Promise<void> = Promise.resolve();
+
+/** "Kết nối lại": restarts the bridge, e.g. after it gave up reconnecting. */
+function restartBridge(): Promise<void> {
+  bridgeRestart = bridgeRestart
+    .catch(() => {})
+    .then(async () => {
+      await bridge.stop();
+      await bridge.start(handleLiveEvent);
+    });
+  return bridgeRestart;
+}
 
 /** Simulated answers all arrive at least this long before the answer window closes. */
 const SIMULATED_ANSWER_MARGIN_MS = 1000;
@@ -96,6 +111,13 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       // Host commands drive the real game, so they work with every bridge mode.
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'host commands require role admin');
+        return;
+      }
+      if (message.command.type === 'restartBridge') {
+        restartBridge().catch((error: unknown) => {
+          app.log.error(error, 'bridge restart failed');
+          sendError(socket, 'bridge restart failed');
+        });
         return;
       }
       const result = engine.command(message.command);
@@ -187,7 +209,7 @@ if (existsSync(stageDist)) {
 }
 
 app.log.info(`loaded ${questions.length} approved questions into the question bank`);
-await bridge.start((event) => engine.handle(event));
+await bridge.start(handleLiveEvent);
 await app.listen({ port: config.env.CORE_PORT, host: '127.0.0.1' });
 
 const shutdown = async (signal: string) => {

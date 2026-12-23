@@ -21,6 +21,11 @@ export const hostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('setMusic'), enabled: z.boolean() }),
   /** Master volume, 0–1: multiplies the music's and every SFX cue's own volume. */
   z.object({ type: z.literal('setMasterVolume'), volume: z.number().min(0).max(1) }),
+  /**
+   * "Kết nối lại": stops and restarts the bridge, e.g. after it gave up
+   * reconnecting. Core handles it outside the session, in every state.
+   */
+  z.object({ type: z.literal('restartBridge') }),
 ]);
 export type HostCommand = z.infer<typeof hostCommandSchema>;
 
