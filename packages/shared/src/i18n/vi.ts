@@ -90,6 +90,37 @@ export const vi = {
     sad: 'Buồn',
     levelUp: 'Lên cấp',
   },
+  /**
+   * Thank-you toasts for gifts, rotated in order per kind. They name the cat,
+   * the item and the giver, and never ask for gifts.
+   */
+  gift: {
+    food: [
+      (cat: string, item: string, nickname: string) => `${cat} được ăn ${item} của bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} mời ${cat} một phần ${item}`,
+      (cat: string, item: string, nickname: string) => `${cat} đang thưởng thức ${item} từ ${nickname}`,
+    ],
+    toy: [
+      (cat: string, item: string, nickname: string) => `${cat} được chơi ${item} của bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} mang ${item} tới cho ${cat}`,
+      (cat: string, item: string, nickname: string) => `${cat} mê tít ${item} của bạn ${nickname}`,
+    ],
+    grooming: [
+      (cat: string, item: string, nickname: string) => `${cat} được ${item} nhờ bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} chiều ${cat} bằng ${item}`,
+      (cat: string, item: string, nickname: string) => `${cat} lim dim nhờ ${item} của bạn ${nickname}`,
+    ],
+    roomEvent: [
+      (item: string, nickname: string) => `${item}! Cả 4 mèo cảm ơn bạn ${nickname}`,
+      (item: string, nickname: string) => `${nickname} mở ${item} cho cả phòng!`,
+    ],
+    /** For a viewer without a team; always followed by the join reminder. */
+    noTeam: [
+      (nickname: string) => `Cảm ơn bạn ${nickname}!`,
+      (nickname: string) => `${nickname} ơi, cảm ơn bạn nhiều!`,
+    ],
+    withJoinReminder: (thanks: string) => `${thanks} Comment 1–4 để vào đội nhé`,
+  },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
