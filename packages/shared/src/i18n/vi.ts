@@ -72,6 +72,11 @@ export const vi = {
     restart: 'Kết nối lại',
   },
   /** The host's audio controls (admin panel). */
+  /** Admin's gift simulator. */
+  giftSimulator: {
+    /** Many fake viewers send random gifts at once, to test the care action queues. */
+    rain: 'Mưa quà',
+  },
   audioControls: {
     title: 'Âm thanh',
     music: 'Nhạc nền',
@@ -99,6 +104,9 @@ export const vi = {
     idle: 'Nghỉ',
     dance: 'Nhảy',
     sad: 'Buồn',
+    eat: 'Ăn',
+    play: 'Chơi',
+    groom: 'Chải lông',
     levelUp: 'Lên cấp',
     /** Third line on the clips of an outfit unlocked by levelling up: the level it unlocks at. */
     outfit: (unlockLevel: number) => `Đồ cấp ${unlockLevel}`,

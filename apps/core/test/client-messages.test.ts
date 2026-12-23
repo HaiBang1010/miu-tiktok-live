@@ -51,6 +51,18 @@ describe('client messages: gift simulator', () => {
   });
 });
 
+describe('client messages: gift rain', () => {
+  it('accepts a gift rain of 1 to 200 fake viewers', () => {
+    for (const count of [1, 30, 200]) {
+      expect(clientMessageSchema.safeParse({ type: 'admin.simulateGiftRain', count }).success).toBe(true);
+    }
+  });
+
+  it.each([0, 201, 2.5])('rejects a gift rain of %s fake viewers', (count) => {
+    expect(clientMessageSchema.safeParse({ type: 'admin.simulateGiftRain', count }).success).toBe(false);
+  });
+});
+
 describe('client messages: bridge', () => {
   it('accepts the host command that restarts the bridge ("Kết nối lại")', () => {
     expect(

@@ -11,11 +11,13 @@ const ROOT_DIR = resolve(import.meta.dirname, '../../..');
 
 describe('cat manifest', () => {
   const states = ['idle', 'dance', 'sad'];
+  /** The default outfit also has the care clips; other outfits borrow them. */
+  const defaultStates = [...states, 'eat', 'play', 'groom'];
   const outfit = (id: string, unlockLevel: number, border: string | string[] = '#123456') => ({
     id,
     unlockLevel,
     border,
-    states,
+    states: id === 'default' ? defaultStates : states,
   });
   const outfits = [
     outfit('default', 1),
@@ -43,6 +45,7 @@ describe('cat manifest', () => {
         ['outfit-c', 7],
       ]);
       for (const o of c.outfits) expect(o.states).toEqual(expect.arrayContaining(['idle', 'dance', 'sad']));
+      expect(c.outfits[0]?.states).toEqual(expect.arrayContaining(['eat', 'play', 'groom']));
       // The default outfit keeps the team colour; the highest one has a gradient border.
       expect(c.outfits[0]?.border).toBe(c.color);
       expect(Array.isArray(c.outfits[3]?.border)).toBe(true);
@@ -79,6 +82,8 @@ describe('cat manifest', () => {
     ['a duplicated outfit', { ...cat(1), outfits: [outfit('default', 1), outfit('default', 2)] }, 'outfits'],
     ['an outfit without a sad clip', { ...cat(1), outfits: withStates(['idle', 'dance']) }, 'sad'],
     ['an outfit without an idle clip', { ...cat(1), outfits: withStates(['dance', 'sad']) }, 'idle'],
+    ['a default outfit without an eating clip', { ...cat(1), outfits: [{ ...outfit('default', 1), states: ['idle', 'dance', 'sad', 'play', 'groom'] }] }, 'eat'],
+    ['a default outfit without care clips', { ...cat(1), outfits: [{ ...outfit('default', 1), states }] }, 'groom'],
     ['an unknown state', { ...cat(1), outfits: withStates(['idle', 'dance', 'sad', 'fly']) }, 'states'],
     ['a duplicated state', { ...cat(1), outfits: withStates(['idle', 'dance', 'sad', 'sad']) }, 'states'],
     ['a border that is not a colour', { ...cat(1), outfits: [outfit('default', 1, 'gold')] }, 'border'],

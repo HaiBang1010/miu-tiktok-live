@@ -41,6 +41,7 @@ import type {
   SessionCheckpoint,
 } from '../store/index.js';
 import { activeTeamMembers } from './activity.js';
+import { CareActions } from './care-actions.js';
 import { resolveGift } from './gifts.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
@@ -201,7 +202,11 @@ export class GameEngine {
   private totals: SessionTotals = emptySessionTotals();
   /** The leaderboard as last published at intermission. */
   private leaderboard: LeaderboardView = this.buildLeaderboard();
+  /** The clip each cat shows: its care action while one plays, otherwise its game state. */
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
+  /** The clip the game itself wants each cat in (idle, or dance and sad at celebrate and summary). */
+  private readonly gameState: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
+  private readonly care: CareActions;
   private reminders = new TeamReminders();
   /** Set on entering `summary`, cleared when the session returns to idle. */
   private sessionResult: SessionResultView | null = null;
@@ -223,6 +228,12 @@ export class GameEngine {
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
     this.audio = { ...deps.audio };
+    this.care = new CareActions({
+      clock: deps.clock,
+      maxQueued: deps.game.care.maxQueuedActions,
+      actionMs: deps.game.care.actionSeconds * 1000,
+      changed: (catId) => this.showCat(catId),
+    });
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
     // Levels are recomputed from lifetime EXP, so a change of level curve never leaves a stale level.
     const progressOf = (id: CatId): CatProgress => {
@@ -263,10 +274,12 @@ export class GameEngine {
       ) {
         return;
       }
+      const pauseChanged = paused !== this.paused;
       this.sessionState = state;
       this.paused = paused;
       this.autoAdvance = autoAdvance;
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
+      if (pauseChanged) for (const catId of CAT_IDS) this.showCat(catId);
     });
     this.session.start();
     this.unfinished = deps.store.unfinishedSession() ?? null;
@@ -380,8 +393,9 @@ export class GameEngine {
       createdAt: this.deps.clock.now(),
     });
     this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
-    // Care actions start from here: `item` for `catId`'s cat, or for all four
-    // cats when it is a room event.
+    if (catId === null || item === null) return;
+    if (item.category === 'roomEvent') this.care.addRoomEvent();
+    else this.care.add(catId, item.category);
   }
 
   /**
@@ -677,10 +691,11 @@ export class GameEngine {
     };
   }
 
-  /** The round winner's cat dances; the other cats look sad. */
+  /** The round winner's cat dances; the other cats look sad. Care actions wait until intermission. */
   private celebrate(): void {
     const winner = this.round?.result?.winnerCatId;
     for (const catId of CAT_IDS) this.playCat(catId, catId === winner ? 'dance' : 'sad');
+    this.care.hold();
   }
 
   private finishRound(): void {
@@ -699,6 +714,8 @@ export class GameEngine {
       }
     }
     this.round = null;
+    // Care actions held through the celebration go first, so a cat never flashes idle in between.
+    this.care.release();
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.publishLeaderboard();
   }
@@ -735,6 +752,8 @@ export class GameEngine {
     }
     const outcome = this.sessionOutcome();
     this.showSessionWinners(outcome.winnerCatIds);
+    // The summary and its level-up clips come first; care actions wait until idle.
+    this.care.hold();
     const { catExpGained, levelUps } = this.applyProgression(outcome, discardedRounds);
     this.sessionResult = {
       teams: rankTeams(outcome.sessionScores, outcome.roundsWon),
@@ -854,6 +873,7 @@ export class GameEngine {
     this.totals = emptySessionTotals();
     this.reminders = new TeamReminders();
     this.lastScoreCardAt.clear();
+    this.care.release();
     for (const catId of CAT_IDS) this.playCat(catId, 'idle');
     this.deps.emit({ type: 'teams.updated', teams: this.teams() });
     this.publishLeaderboard();
@@ -866,7 +886,18 @@ export class GameEngine {
     };
   }
 
+  /** Sets the clip the game wants a cat in; a care action playing stays on screen until it ends. */
   private playCat(catId: CatId, state: CatPlayState): void {
+    this.gameState[catId] = state;
+    this.showCat(catId);
+  }
+
+  /**
+   * Tells the overlay when the clip a cat shows changes: its care action, else
+   * its game state, which is idle while the host pauses.
+   */
+  private showCat(catId: CatId): void {
+    const state = this.care.playing(catId) ?? (this.paused ? 'idle' : this.gameState[catId]);
     if (this.catPlay[catId] === state) return;
     this.catPlay[catId] = state;
     this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.wornOutfits[catId] });

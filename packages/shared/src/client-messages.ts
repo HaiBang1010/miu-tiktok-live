@@ -63,6 +63,14 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     repeatCount: z.number().int().positive(),
     catId: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable(),
   }),
+  /**
+   * Admin only, mock bridge only ("Mưa quà"): `count` new fake viewers each
+   * join a random team and send one random gift, configured or unknown, at once.
+   */
+  z.object({
+    type: z.literal('admin.simulateGiftRain'),
+    count: z.number().int().min(1).max(200),
+  }),
   /** Stage only: the browser refused to play the overlay's audio (autoplay policy). */
   z.object({ type: z.literal('stage.audioBlocked') }),
   /** Stage only: the overlay's audio plays again after a block. */

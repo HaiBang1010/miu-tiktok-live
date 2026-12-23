@@ -5,7 +5,12 @@
       "name": "Miu Cam",
       "color": "#F59E0B",
       "outfits": [
-        { "id": "default", "unlockLevel": 1, "border": "#F59E0B", "states": ["idle", "dance", "sad"] },
+        {
+          "id": "default",
+          "unlockLevel": 1,
+          "border": "#F59E0B",
+          "states": ["idle", "dance", "sad", "eat", "play", "groom"]
+        },
         { "id": "outfit-a", "unlockLevel": 2, "border": "#CBD5E1", "states": ["idle", "dance", "sad"] },
         { "id": "outfit-b", "unlockLevel": 4, "border": "#FACC15", "states": ["idle", "dance", "sad"] },
         {
@@ -22,7 +27,12 @@
       "name": "Miu Xám",
       "color": "#64748B",
       "outfits": [
-        { "id": "default", "unlockLevel": 1, "border": "#64748B", "states": ["idle", "dance", "sad"] },
+        {
+          "id": "default",
+          "unlockLevel": 1,
+          "border": "#64748B",
+          "states": ["idle", "dance", "sad", "eat", "play", "groom"]
+        },
         { "id": "outfit-a", "unlockLevel": 2, "border": "#CBD5E1", "states": ["idle", "dance", "sad"] },
         { "id": "outfit-b", "unlockLevel": 4, "border": "#FACC15", "states": ["idle", "dance", "sad"] },
         {
@@ -39,7 +49,12 @@
       "name": "Miu Mun",
       "color": "#1F2937",
       "outfits": [
-        { "id": "default", "unlockLevel": 1, "border": "#1F2937", "states": ["idle", "dance", "sad"] },
+        {
+          "id": "default",
+          "unlockLevel": 1,
+          "border": "#1F2937",
+          "states": ["idle", "dance", "sad", "eat", "play", "groom"]
+        },
         { "id": "outfit-a", "unlockLevel": 2, "border": "#CBD5E1", "states": ["idle", "dance", "sad"] },
         { "id": "outfit-b", "unlockLevel": 4, "border": "#FACC15", "states": ["idle", "dance", "sad"] },
         {
@@ -56,7 +71,12 @@
       "name": "Miu Tam",
       "color": "#EC4899",
       "outfits": [
-        { "id": "default", "unlockLevel": 1, "border": "#EC4899", "states": ["idle", "dance", "sad"] },
+        {
+          "id": "default",
+          "unlockLevel": 1,
+          "border": "#EC4899",
+          "states": ["idle", "dance", "sad", "eat", "play", "groom"]
+        },
         { "id": "outfit-a", "unlockLevel": 2, "border": "#CBD5E1", "states": ["idle", "dance", "sad"] },
         { "id": "outfit-b", "unlockLevel": 4, "border": "#FACC15", "states": ["idle", "dance", "sad"] },
         {

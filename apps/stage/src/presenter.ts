@@ -520,10 +520,9 @@ function choices(round: RoundView): ChoiceView[] | null {
 function catTiles(snapshot: GameSnapshot, levelingUp: LevelingUp): CatTileView[] {
   const { round } = snapshot;
   return snapshot.cats.map((current) => {
-    // While the host pauses, every cat shows idle whatever clip core asked for.
-    const { paused } = snapshot.session;
-    const play = paused ? 'idle' : snapshot.catPlay[current.id];
-    const levelUp = !paused && levelingUp.has(current.id);
+    // Core shows the cats idle while the host pauses, care actions aside; no level-up clip plays then.
+    const play = snapshot.catPlay[current.id];
+    const levelUp = !snapshot.session.paused && levelingUp.has(current.id);
     // The level-up clip plays in the outfit the cat wore; a newly unlocked one shows after it.
     const cat = levelUp ? { ...current, outfitId: levelingUp.get(current.id) ?? current.outfitId } : current;
     return {

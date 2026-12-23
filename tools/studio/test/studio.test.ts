@@ -9,14 +9,23 @@ import { checkClips } from '../src/check.js';
 import { unsupportedChars } from '../src/bitmap-font.js';
 import { generatePlaceholders } from '../src/placeholders.js';
 
-/** One cat in two outfits, three states each, and its level-up clip: seven clips. */
+/**
+ * One cat in two outfits and its level-up clip: the default outfit has the
+ * three looping states and the three care clips, the other outfit only the
+ * looping states. Ten clips.
+ */
 const tinyManifest: CatManifestEntry[] = [
   {
     id: 2,
     name: 'Miu Xám',
     color: '#64748B',
     outfits: [
-      { id: 'default', unlockLevel: 1, border: '#64748B', states: ['idle', 'dance', 'sad'] },
+      {
+        id: 'default',
+        unlockLevel: 1,
+        border: '#64748B',
+        states: ['idle', 'dance', 'sad', 'eat', 'play', 'groom'],
+      },
       { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#EC4899'], states: ['idle', 'dance', 'sad'] },
     ],
     levelup: 'assets/cats/2/levelup.webm',
@@ -35,13 +44,16 @@ describe('placeholder generator', () => {
   });
   afterAll(() => rmSync(rootDir, { recursive: true, force: true }));
 
-  it('writes one clip per outfit and state plus the level-up clip, at the manifest paths', async () => {
+  it('writes one clip per outfit and state, the care clips and the level-up clip, at the manifest paths', async () => {
     const written = await generatePlaceholders({ cats: tinyManifest, rootDir, ...clipFormat });
 
     expect(written).toEqual([
       'assets/cats/2/default/idle.webm',
       'assets/cats/2/default/dance.webm',
       'assets/cats/2/default/sad.webm',
+      'assets/cats/2/default/eat.webm',
+      'assets/cats/2/default/play.webm',
+      'assets/cats/2/default/groom.webm',
       'assets/cats/2/outfit-c/idle.webm',
       'assets/cats/2/outfit-c/dance.webm',
       'assets/cats/2/outfit-c/sad.webm',
@@ -59,7 +71,7 @@ describe('placeholder generator', () => {
 
     const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
 
-    expect(report).toEqual({ checked: 7, failures: [] });
+    expect(report).toEqual({ checked: 10, failures: [] });
   });
 
   it('makes each outfit look different, so viewers can tell outfits apart', async () => {
@@ -78,9 +90,33 @@ describe('placeholder generator', () => {
     const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
 
     expect(report).toEqual({
-      checked: 7,
+      checked: 10,
       failures: [{ path: 'assets/cats/2/outfit-c/sad.webm', problem: 'missing', detail: 'file not found' }],
     });
+  });
+
+  it('reports a missing care clip on the default outfit', async () => {
+    await generatePlaceholders({ cats: tinyManifest, rootDir, ...clipFormat });
+    rmSync(join(rootDir, 'assets/cats/2/default/groom.webm'));
+
+    const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
+
+    expect(report).toEqual({
+      checked: 10,
+      failures: [{ path: 'assets/cats/2/default/groom.webm', problem: 'missing', detail: 'file not found' }],
+    });
+  });
+
+  it('labels each care clip with its action, so eating, playing and grooming look different', async () => {
+    await generatePlaceholders({ cats: tinyManifest, rootDir, ...clipFormat });
+
+    const [eat, play, groom] = ['eat', 'play', 'groom'].map((state) =>
+      firstFrame(join(rootDir, `assets/cats/2/default/${state}.webm`)),
+    );
+    // Only the label differs on the first frame, so the share of differing pixels is small.
+    expect(differingPixels(eat!, play!)).toBeGreaterThan(0.002);
+    expect(differingPixels(play!, groom!)).toBeGreaterThan(0.002);
+    expect(differingPixels(eat!, groom!)).toBeGreaterThan(0.002);
   });
 
   it('reports a missing clip, a wrong size and a wrong frame rate, all in one report', async () => {
@@ -91,7 +127,7 @@ describe('placeholder generator', () => {
 
     const report = await checkClips({ cats: tinyManifest, rootDir, ...checkFormat });
 
-    expect(report.checked).toBe(7);
+    expect(report.checked).toBe(10);
     expect(report.failures).toEqual([
       { path: 'assets/cats/2/default/idle.webm', problem: 'missing', detail: 'file not found' },
       { path: 'assets/cats/2/default/dance.webm', problem: 'size', detail: '64×64, expected 96×96' },
@@ -176,7 +212,7 @@ function writeTestClip(
 describe('placeholder clip labels', () => {
   it('come from the Vietnamese locale and draw with the bitmap font, diacritics included', () => {
     const { outfit, ...stateLabels } = vi.placeholderClip;
-    expect(Object.keys(stateLabels).sort()).toEqual(['dance', 'idle', 'levelUp', 'sad']);
+    expect(Object.keys(stateLabels).sort()).toEqual(['dance', 'eat', 'groom', 'idle', 'levelUp', 'play', 'sad']);
     for (const label of [...Object.values(stateLabels), outfit(2), outfit(4), outfit(7), outfit(10)]) {
       expect(unsupportedChars(label), label).toEqual([]);
     }

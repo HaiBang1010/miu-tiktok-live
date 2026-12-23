@@ -9,12 +9,22 @@ import type { CatId } from './stage-events.js';
  * lookup, so clip paths are only ever built by the helpers in this file.
  */
 
+/** Care actions a cat performs when it receives an item: eating, playing, grooming. */
+export const CARE_CLIP_STATES = ['eat', 'play', 'groom'] as const;
+export type CareClipState = (typeof CARE_CLIP_STATES)[number];
+
 /** Looping clip states an outfit can have a clip for. */
-export const CAT_CLIP_STATES = ['idle', 'dance', 'sad'] as const;
+export const CAT_CLIP_STATES = ['idle', 'dance', 'sad', ...CARE_CLIP_STATES] as const;
 export type CatClipState = (typeof CAT_CLIP_STATES)[number];
 
 /** Clip states every outfit must have; for any other state the stage borrows the default outfit's clip. */
 export const REQUIRED_OUTFIT_STATES: readonly CatClipState[] = ['idle', 'dance', 'sad'];
+
+/** Clip states the default outfit must also have, so every other outfit can borrow them. */
+export const REQUIRED_DEFAULT_OUTFIT_STATES: readonly CatClipState[] = [
+  ...REQUIRED_OUTFIT_STATES,
+  ...CARE_CLIP_STATES,
+];
 
 /** The outfit every cat starts in, unlocked at level 1. */
 export const DEFAULT_OUTFIT_ID = 'default';
@@ -79,6 +89,12 @@ const catEntrySchema = z
       .refine(
         (outfits) => outfits.every((o, i) => i === 0 || o.unlockLevel > (outfits[i - 1]?.unlockLevel ?? 0)),
         'outfits must be listed by strictly increasing unlockLevel',
+      )
+      .refine(
+        (outfits) =>
+          outfits[0]?.id !== DEFAULT_OUTFIT_ID ||
+          REQUIRED_DEFAULT_OUTFIT_STATES.every((s) => outfits[0]?.states.includes(s)),
+        `the "${DEFAULT_OUTFIT_ID}" outfit's states must include ${REQUIRED_DEFAULT_OUTFIT_STATES.map((s) => `"${s}"`).join(', ')}`,
       ),
     levelup: z.string(),
   })

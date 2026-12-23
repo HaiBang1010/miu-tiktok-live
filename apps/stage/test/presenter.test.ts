@@ -18,11 +18,15 @@ const T0 = 1_000_000;
 const toastConfig = { maxVisible: 3, seconds: 3 };
 
 const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
+const CARE_STATES: CatClipState[] = ['eat', 'play', 'groom'];
 
-/** Outfits as the manifest lists them: default in the team colour, then two unlocks, the last with a gradient border. */
+/**
+ * Outfits as the manifest lists them: default in the team colour with the care
+ * clips too, then two unlocks, the last with a gradient border.
+ */
 function outfits(color: string, states: CatClipState[] = ALL_STATES): CatOutfit[] {
   return [
-    { id: 'default', unlockLevel: 1, border: color, states },
+    { id: 'default', unlockLevel: 1, border: color, states: [...states, ...CARE_STATES] },
     { id: 'outfit-a', unlockLevel: 2, border: '#CBD5E1', states },
     { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#EC4899', '#8B5CF6'], states },
   ];
@@ -390,15 +394,15 @@ describe('stage presenter: paused', () => {
     },
   );
 
-  it('shows every cat idle while paused, whatever clip core asked for', () => {
+  it('plays the care actions core sends while paused (core shows the other cats idle)', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' }, { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default' }],
+      [{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }],
       T0,
-      withSession('celebrate', { round: round({ result }) }, true),
+      withSession('answering', { round: round() }, true),
     );
     const tiles = presenter.present(state, T0).catTiles;
-    expect(tiles.map((t) => t.play)).toEqual(['idle', 'idle', 'idle', 'idle']);
-    expect(tiles[1]?.clip).toBe('/assets/cats/2/default/idle.webm');
+    expect(tiles.map((t) => t.play)).toEqual(['idle', 'eat', 'idle', 'idle']);
+    expect(tiles[1]?.clip).toBe('/assets/cats/2/default/eat.webm');
   });
 
   it('returns to the session state and the cats to their clips when the host resumes', () => {
@@ -528,6 +532,22 @@ describe('stage presenter: cat tiles', () => {
     expect(presenter.present(dance, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
   });
 
+  it.each([
+    ['eat', '/assets/cats/1/default/eat.webm'],
+    ['play', '/assets/cats/1/default/play.webm'],
+    ['groom', '/assets/cats/1/default/groom.webm'],
+  ] as const)('plays the %s care clip of the default outfit', (state, clip) => {
+    const fed = feed([{ type: 'cat.play', catId: 1, state, outfitId: 'default' }], T0, withSession('intermission'));
+    expect(presenter.present(fed, T0).catTiles[0]).toMatchObject({ play: state, clip });
+  });
+
+  it("borrows the default outfit's care clips for a cat in an unlocked outfit", () => {
+    const xam = cat({ id: 2, name: 'Xam', color: '#222222', level: 7, outfitId: 'outfit-c' });
+    const base = withSession('answering', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
+    const fed = feed([{ type: 'cat.play', catId: 2, state: 'groom', outfitId: 'outfit-c' }], T0, base);
+    expect(presenter.present(fed, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/groom.webm');
+  });
+
   it("draws each tile's border from the outfit the cat wears: a colour, or a gradient", () => {
     const state = withSession('idle', {
       cats: [
@@ -655,9 +675,13 @@ describe('stage presenter: level-up clips', () => {
     expect(clips(later, T0 + 64_000).map(([levelUp]) => levelUp)).toEqual([false, false, false, false]);
   });
 
-  it('shows every cat idle, level-up clip included, while the host pauses', () => {
+  it('plays no level-up clip while the host pauses, only the clips core asks for', () => {
     const paused = feed(
-      [{ type: 'session.state', session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: true } }],
+      [
+        { type: 'session.state', session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: true } },
+        { type: 'cat.play', catId: 1, state: 'idle', outfitId: 'default' },
+        { type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' },
+      ],
       T0 + 10,
       sessionEndedWithLevelUps(),
     );

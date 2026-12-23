@@ -43,6 +43,12 @@ function motion(state: ExpectedClip['state'], frame: number, seconds: number) {
     }
     case 'sad': // droops down, then slowly recovers
       return { x: centerX, y: `${centerY}+${frame * 0.12}*sin(PI*t/${seconds})` };
+    case 'eat': // dips its head to the bowl a few times
+      return { x: centerX, y: `${centerY}+${frame * 0.05}*abs(sin${cycle(4)})` };
+    case 'play': // hops from side to side
+      return { x: `${centerX}+${frame * 0.1}*sin${cycle(2)}`, y: `${centerY}-${frame * 0.05}*abs(sin${cycle(4)})` };
+    case 'groom': // sways gently while it is brushed
+      return { x: `${centerX}+${frame * 0.03}*sin${cycle(3)}`, y: centerY };
     case 'levelUp': // stands still while the glow spreads behind it
       return { x: centerX, y: centerY };
   }

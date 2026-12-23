@@ -384,6 +384,9 @@ function Simulator({ send, enabled }: { send: Send; enabled: boolean }) {
   );
 }
 
+/** Fake viewers in one "Mưa quà". */
+const GIFT_RAIN_VIEWERS = 30;
+
 /** The simulator's choice for a gift no config lists. */
 const UNKNOWN_GIFT = 'unknown';
 /** A gift id no config lists (configured ids are positive), so core treats the gift as unknown. */
@@ -452,6 +455,13 @@ function GiftSimulator({ send }: { send: Send }) {
         </button>
       </div>
       <div className="text-xs text-slate-400">Streak total: {gift.diamonds * repeatCount} diamonds</div>
+      <button
+        className={buttonClass}
+        onClick={() => send({ type: 'admin.simulateGiftRain', count: GIFT_RAIN_VIEWERS })}
+        title={`${GIFT_RAIN_VIEWERS} fake viewers each send a random gift`}
+      >
+        {vi.giftSimulator.rain}
+      </button>
     </div>
   );
 }
