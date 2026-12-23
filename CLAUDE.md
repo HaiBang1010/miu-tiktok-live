@@ -19,7 +19,7 @@ Component code names: `miu-bridge` (reads the live), `miu-core` (game engine), `
 
 pnpm monorepo, TypeScript everywhere, Node.js 22 LTS.
 
-- `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm` (xstate and SQLite land in week 2). Contains the bridge adapters in `src/bridge/`: `tiktok.ts` (read-only, the only module importing `tiktok-live-connector`) and `mock.ts` (admin simulation and recording replay).
+- `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm`. Contains the bridge adapters in `src/bridge/`: `tiktok.ts` (read-only, the only module importing `tiktok-live-connector`) and `mock.ts` (admin simulation and recording replay).
 - `apps/stage`: Vite + React + `zustand`, 1080×1920 overlay with its own background (`?transparent=1` drops it). Cat clips play in DOM `<video>` elements; PixiJS arrives with the prop images feature. Layout, safe area and toasts live in `config/stage.json`, music and SFX in `config/audio.json`; dev aids are `?guides=1`, `?debug=1`, `?transparent=1`, never on the live URL.
 - `apps/admin`: Vite + React + Tailwind.
 - `packages/shared`: event types (`LiveEvent`, `StageEvent`) and shared constants.
