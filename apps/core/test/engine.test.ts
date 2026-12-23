@@ -9,8 +9,9 @@ import {
   type StageEvent,
 } from '@miu/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readGiftCatalog } from '@miu/shared/config-files';
 import { systemClock } from '../src/clock.js';
-import type { CatConfig, GameConfig } from '../src/config.js';
+import { ROOT_DIR, type CatConfig, type GameConfig } from '../src/config.js';
 import { MockBridge } from '../src/bridge/mock.js';
 import { GameEngine } from '../src/game/engine.js';
 import { createSanitizer } from '../src/moderation.js';
@@ -23,12 +24,19 @@ import {
 import { openStore, type Store } from '../src/store/index.js';
 import { vi as locale } from '@miu/shared/i18n/vi';
 
+/** A cat's outfits as in the shipped manifest: default, then unlocks at levels 2, 4 and 7. */
+const outfitsFor = (color: string): CatConfig['outfits'] => [
+  { id: 'default', unlockLevel: 1, border: color, states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-a', unlockLevel: 2, border: '#CBD5E1', states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-b', unlockLevel: 4, border: '#FACC15', states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#8B5CF6'], states: ['idle', 'dance', 'sad'] },
+];
+
 const cats: CatConfig[] = [
-  { id: 1, name: 'Cat 1', color: '#111111', states: ['idle', 'dance', 'sad'] },
-  { id: 2, name: 'Cat 2', color: '#222222', states: ['idle', 'dance', 'sad'] },
-  { id: 3, name: 'Cat 3', color: '#333333', states: ['idle', 'dance', 'sad'] },
-  // A cat whose manifest has no sad clip yet.
-  { id: 4, name: 'Cat 4', color: '#444444', states: ['idle', 'dance'] },
+  { id: 1, name: 'Cat 1', color: '#111111', outfits: outfitsFor('#111111') },
+  { id: 2, name: 'Cat 2', color: '#222222', outfits: outfitsFor('#222222') },
+  { id: 3, name: 'Cat 3', color: '#333333', outfits: outfitsFor('#333333') },
+  { id: 4, name: 'Cat 4', color: '#444444', outfits: outfitsFor('#444444') },
 ];
 
 const game = {
@@ -47,6 +55,7 @@ const game = {
   questions: { repeatWindowDays: 7 },
   scoring: { correctPoints: 10, speedBonus: [5, 3, 2], comebackMultiplier: 1.2 },
   commands: { scoreCooldownSeconds: 30 },
+  care: { maxQueuedActions: 5, actionSeconds: 4 },
   progression: {
     levelBase: 500,
     levelExponent: 1.5,
@@ -54,6 +63,9 @@ const game = {
     weeklyResetUtcOffsetHours: 7,
   },
 } as GameConfig;
+
+/** The shipped gift rules: a Rose (5655) is kibble, 3,000 diamonds or more is a room event. */
+const giftCatalog = readGiftCatalog(ROOT_DIR);
 
 const questions: MultipleChoiceQuestion[] = [
   {
@@ -103,6 +115,7 @@ function setup(
       progression: { ...game.progression, ...options.progression },
     },
     cats,
+    gifts: giftCatalog,
     bridgeMode: 'mock',
     audio: options.audio ?? { musicOn: true, masterVolume: 1 },
     sanitize: createSanitizer(['badname']),
@@ -198,6 +211,24 @@ describe('GameEngine', () => {
     const snapshot = engine.snapshot();
     expect(snapshot.viewers).toBe(42);
     expect(snapshot.bridge).toMatchObject({ mode: 'mock', status: 'connected' });
+  });
+
+  it('shows the reconnect attempt in the bridge status, and drops it once connected again', () => {
+    const { engine, ofType } = setup();
+    engine.handle({ type: 'connection', status: 'notLive', attempt: 2, maxAttempts: 10, detail: 'offline' });
+    expect(engine.snapshot().bridge).toEqual({
+      mode: 'mock',
+      status: 'notLive',
+      attempt: 2,
+      maxAttempts: 10,
+      detail: 'offline',
+    });
+    engine.handle({ type: 'connection', status: 'connected', detail: '@miu' });
+    expect(engine.snapshot().bridge).toEqual({ mode: 'mock', status: 'connected', detail: '@miu' });
+    expect(ofType('bridge.status').at(-1)).toEqual({
+      type: 'bridge.status',
+      bridge: { mode: 'mock', status: 'connected', detail: '@miu' },
+    });
   });
 });
 
@@ -1001,14 +1032,10 @@ describe('GameEngine round result', () => {
     expect(ofType('cat.play').slice(4).map((e) => e.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
   });
 
-  it('shows each cat in its default outfit with the clip states its manifest lists', () => {
+  it('shows each new cat in its default outfit, with every outfit its manifest lists', () => {
     const { engine } = setup();
-    expect(engine.snapshot().cats.map((c) => [c.id, c.outfitId, c.states])).toEqual([
-      [1, 'default', ['idle', 'dance', 'sad']],
-      [2, 'default', ['idle', 'dance', 'sad']],
-      [3, 'default', ['idle', 'dance', 'sad']],
-      [4, 'default', ['idle', 'dance']],
-    ]);
+    expect(engine.snapshot().cats.map((c) => c.outfitId)).toEqual(['default', 'default', 'default', 'default']);
+    expect(engine.snapshot().cats[3]?.outfits).toEqual(outfitsFor('#444444'));
   });
 
   it('tells the overlay which outfit each cat plays its clip in', () => {
@@ -1563,12 +1590,12 @@ describe('GameEngine progression', () => {
 
     playOneRoundAndEnd(ctx);
 
-    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2 }]);
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' }]);
     expect(ctx.engine.snapshot().cats.map((c) => c.level)).toEqual([2, 1, 1, 1]);
     // The session result names the EXP and the level-ups too, so the summary survives a reconnect.
     expect(ctx.engine.snapshot().sessionResult).toMatchObject({
       catExpGained: { 1: 18, 2: 0, 3: 0, 4: 0 },
-      levelUps: [{ catId: 1, level: 2 }],
+      levelUps: [{ catId: 1, level: 2, outfitId: 'outfit-a' }],
     });
     const order = ctx.events.map((e) => e.type).filter((t) => t === 'session.result' || t === 'cat.levelup');
     expect(order).toEqual(['session.result', 'cat.levelup']);
@@ -1603,7 +1630,7 @@ describe('GameEngine progression', () => {
     const ctx = setup(questions, {}, { progression: { levelBase: 1 } });
     playOneRoundAndEnd(ctx);
     // 18 EXP with 1 × n^1.5: level 6 needs 14.7, level 7 needs 18.5.
-    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 6 }]);
+    expect(ctx.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 6, outfitId: 'outfit-b' }]);
   });
 
   it('keeps EXP and levels across sessions and restarts', () => {
@@ -1617,8 +1644,121 @@ describe('GameEngine progression', () => {
     playOneRoundAndEnd(later);
 
     expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', exp: 36, level: 3 });
-    expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3 }]);
+    expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3, outfitId: null }]);
     expect(later.store.player('u1')).toMatchObject({ expTotal: 30, expWeek: 30 });
+  });
+
+  /** The shipped curve, 70 × n^1.55: level 2 at 205 EXP, level 4 at 601, level 7 at 1429. */
+  const shippedLevels = { levelBase: 70, levelExponent: 1.55 };
+
+  /**
+   * A database whose cats already have the given lifetime EXP, stored with a
+   * stale level 1 (as rows written under an older level curve would be).
+   */
+  function storeWithCatExp(exp: Record<1 | 2 | 3 | 4, number>): Store {
+    const store = openStore(':memory:');
+    store.syncQuestions(onlyQuestionOne);
+    store.loadCats(cats);
+    const sessionId = store.startSession(START - 60_000);
+    store.saveSession(
+      { sessionId, rounds: [], discardedRounds: [], memberships: [], players: [] },
+      {
+        endedAt: START - 30_000,
+        winnerCatIds: [],
+        cats: cats.map(({ id }) => ({ id, exp: exp[id], level: 1 })),
+        playerExp: [],
+        weekKey: thisWeek,
+      },
+    );
+    return store;
+  }
+
+  const looks = (snap: GameSnapshot) => snap.cats.map((c) => [c.id, c.level, c.outfitId]);
+
+  it.each([
+    [{ 1: 204, 2: 205, 3: 600, 4: 601 }, [[1, 1, 'default'], [2, 2, 'outfit-a'], [3, 3, 'outfit-a'], [4, 4, 'outfit-b']]],
+    [{ 1: 1428, 2: 1429, 3: 5_000, 4: 0 }, [[1, 6, 'outfit-b'], [2, 7, 'outfit-c'], [3, 15, 'outfit-c'], [4, 1, 'default']]],
+  ] as const)('dresses each cat in the outfit its level unlocks from its stored EXP %o', (exp, expected) => {
+    const store = storeWithCatExp(exp);
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(ctx.engine.snapshot())).toEqual(expected);
+
+    // Core restarts on the same database: the same levels and outfits, nothing else stored.
+    const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(later.engine.snapshot())).toEqual(expected);
+  });
+
+  it('dresses a cat in its new outfit once a session takes it across level 2, and keeps it after a restart', () => {
+    // Cat 1 is 18 EXP short of level 2 (205); team 1 wins one round for 15 × 1.2 = 18 EXP.
+    const store = storeWithCatExp({ 1: 187, 2: 590, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    const initial = ctx.engine.snapshot();
+    expect(looks(initial)).toEqual([[1, 1, 'default'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+
+    playOneRoundAndEnd(ctx);
+
+    expect(looks(ctx.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+    expect(ctx.ofType('cat.outfit')).toEqual([{ type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' }]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+
+    // Back to idle after the summary: cat 1 plays its clips in the new outfit.
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('cat.play').filter((e) => e.catId === 1).at(-1)).toEqual({
+      type: 'cat.play',
+      catId: 1,
+      state: 'idle',
+      outfitId: 'outfit-a',
+    });
+
+    const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(later.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+  });
+
+  it('announces a level-up that unlocks an outfit, then dresses the cat in it', () => {
+    // Cat 1 is 18 EXP short of level 2 (205), unlocking outfit A; cat 2 is 13 short of level 3 (385), which unlocks nothing.
+    const store = storeWithCatExp({ 1: 187, 2: 372, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    const initial = ctx.engine.snapshot();
+    // Team 1 and team 2 both answer right after 3 s, so each cat gains at least 15 cat EXP.
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', '2', 'Minh'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(3_000);
+    ctx.engine.handle(ctx.chat('u1', 'B', 'Lan'));
+    ctx.engine.handle(ctx.chat('u2', 'B', 'Minh'));
+    vi.advanceTimersByTime(17_000 + 4_000 + 6_000);
+    const from = ctx.events.length;
+    ctx.engine.command({ type: 'endSession' });
+
+    const ending = ctx.events.slice(from).filter((e) => ['cats.updated', 'cat.levelup', 'cat.outfit'].includes(e.type));
+    expect(ending.map((e) => e.type)).toEqual(['cats.updated', 'cat.levelup', 'cat.levelup', 'cat.outfit']);
+    // The cats arrive at their new level still in the outfit they wore.
+    expect(ctx.ofType('cats.updated')[0]?.cats.map((c) => [c.level, c.outfitId])).toEqual([
+      [2, 'default'],
+      [3, 'outfit-a'],
+      [1, 'default'],
+      [1, 'default'],
+    ]);
+    expect(ctx.ofType('cat.levelup')).toEqual([
+      { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 2, level: 3, outfitId: null },
+    ]);
+    expect(ctx.ofType('cat.outfit')).toEqual([{ type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' }]);
+    expect(ctx.engine.snapshot().sessionResult?.levelUps).toEqual([
+      { catId: 1, level: 2, outfitId: 'outfit-a' },
+      { catId: 2, level: 3, outfitId: null },
+    ]);
+    expect(looks(ctx.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('does not count a stored level from an older curve as a level-up', () => {
+    // Stored at level 1 but 300 EXP is level 2 on the shipped curve: no level-up at End for it.
+    const store = storeWithCatExp({ 1: 0, 2: 300, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    playOneRoundAndEnd(ctx);
+    expect(ctx.ofType('cat.levelup')).toEqual([]);
   });
 
   it('writes the session, its rounds, answers and memberships at End', () => {
@@ -1759,7 +1899,7 @@ describe('GameEngine progression', () => {
 
   it('never lets gifts or likes change a score or EXP', () => {
     const ctx = setup();
-    const gift = (userId: string): LiveEvent => ({
+    const gift = (userId: string): Extract<LiveEvent, { type: 'gift' }> => ({
       type: 'gift',
       userId,
       nickname: userId,
@@ -1777,11 +1917,14 @@ describe('GameEngine progression', () => {
     ctx.engine.handle(gift('u2'));
     ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
     ctx.engine.handle(ctx.chat('u1', 'B'));
+    ctx.engine.handle(gift('u1'));
     vi.advanceTimersByTime(20_000);
     ctx.engine.handle(gift('u2'));
+    ctx.engine.handle({ ...gift('u1'), diamonds: 34999, repeatCount: 1 });
     vi.advanceTimersByTime(10_000);
     ctx.engine.handle({ type: 'like', userId: 'u2', count: 500, ts: 0 });
     ctx.engine.command({ type: 'endSession' });
+    ctx.engine.handle(gift('u2'));
 
     expect(ctx.ofType('round.closed')[0]?.result.teamScores).toEqual({ 1: 15, 2: 0, 3: 0, 4: 0 });
     expect(ctx.engine.snapshot().sessionResult?.teams.map((t) => [t.catId, t.sessionScore])).toEqual([
@@ -1791,7 +1934,423 @@ describe('GameEngine progression', () => {
       [4, 0],
     ]);
     expect(ctx.store.cats().map((c) => c.exp)).toEqual([18, 0, 0, 0]);
+    expect(ctx.store.player('u1')).toMatchObject({ expTotal: 15, expWeek: 15 });
     expect(ctx.store.player('u2')).toMatchObject({ expTotal: 0, expWeek: 0 });
+    expect(ctx.store.gifts()).toHaveLength(5);
+  });
+});
+
+describe('GameEngine gifts', () => {
+  const NOW = 1_000_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const gift = (userId: string, overrides: Partial<Extract<LiveEvent, { type: 'gift' }>> = {}): LiveEvent => ({
+    type: 'gift',
+    userId,
+    nickname: userId,
+    giftId: 5655,
+    giftName: 'Rose',
+    diamonds: 1,
+    repeatCount: 3,
+    streakEnded: true,
+    ts: 0,
+    ...overrides,
+  });
+
+  const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' };
+
+  it('handles a gift streak only once it has ended', () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '2', 'Lan'));
+    engine.handle(gift('u1', { repeatCount: 1, streakEnded: false }));
+    engine.handle(gift('u1', { repeatCount: 2, streakEnded: false }));
+    expect(ofType('gift.received')).toEqual([]);
+    expect(store.gifts()).toEqual([]);
+
+    engine.handle(gift('u1', { repeatCount: 3, streakEnded: true }));
+    expect(ofType('gift.received')).toHaveLength(1);
+    expect(store.gifts()).toEqual([expect.objectContaining({ repeatCount: 3 })]);
+  });
+
+  it("turns a team member's gift into an item for their cat, stores it and thanks them", () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '2', 'badname'));
+    engine.command({ type: 'startSession' });
+    engine.handle(gift('u1', { nickname: 'badname' }));
+
+    expect(ofType('gift.received')).toEqual([
+      { type: 'gift.received', userId: 'u1', nickname: '*******', catId: 2, item: kibble },
+    ]);
+    expect(store.gifts()).toEqual([
+      {
+        id: 1,
+        sessionId: 1,
+        userId: 'u1',
+        giftName: 'Rose',
+        giftId: 5655,
+        repeatCount: 3,
+        diamonds: 1,
+        catId: 2,
+        itemId: 'food-kibble',
+        createdAt: NOW,
+      },
+    ]);
+  });
+
+  it('thanks a viewer without a team and reminds them to join, but gives no cat an item', () => {
+    const { engine, ofType, store } = setup();
+    engine.command({ type: 'startSession' });
+    engine.handle(gift('u9', { diamonds: 5000, repeatCount: 1 }));
+
+    expect(ofType('gift.received')).toEqual([
+      { type: 'gift.received', userId: 'u9', nickname: 'u9', catId: null, item: null },
+    ]);
+    expect(store.gifts()).toEqual([
+      expect.objectContaining({ sessionId: 1, userId: 'u9', diamonds: 5000, catId: null, itemId: null }),
+    ]);
+    expect(engine.snapshot().teams.every((t) => t.members === 0)).toBe(true);
+  });
+
+  it('stores a gift sent outside a session without a session', () => {
+    const { engine, chat, store } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(gift('u1'));
+    expect(store.gifts()).toEqual([expect.objectContaining({ sessionId: null, catId: 1, itemId: 'food-kibble' })]);
+  });
+
+  it('stores and thanks gifts during summary, with the ended session', () => {
+    const { engine, chat, ofType, store } = setup();
+    engine.handle(chat('u1', '3'));
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session.state).toBe('summary');
+
+    engine.handle(gift('u1'));
+    engine.handle(gift('u2'));
+
+    expect(ofType('gift.received').map((e) => [e.userId, e.catId, e.item?.id ?? null])).toEqual([
+      ['u1', 3, 'food-kibble'],
+      ['u2', null, null],
+    ]);
+    expect(store.gifts().map((g) => [g.sessionId, g.catId])).toEqual([
+      [1, 3],
+      [1, null],
+    ]);
+  });
+
+  it('gives the giver the item of the team they belong to when the streak ends', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(chat('u1', '4'));
+    engine.handle(gift('u1'));
+    expect(ofType('gift.received')[0]?.catId).toBe(4);
+  });
+
+  it('rotates room events across large gifts, whoever sends them', () => {
+    const { engine, chat, ofType } = setup();
+    engine.handle(chat('u1', '1'));
+    engine.handle(chat('u2', '2'));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+    engine.handle(gift('u2', { diamonds: 1, repeatCount: 3000 }));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+    engine.handle(gift('u1', { giftId: 1, giftName: 'Lion', diamonds: 29999, repeatCount: 1 }));
+
+    expect(ofType('gift.received').map((e) => e.item?.name)).toEqual([
+      'Mưa cá',
+      'Tiệc buffet',
+      'Disco',
+      'Mưa cá',
+    ]);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot', () => {
+    const { engine, chat, events } = setup();
+    const initial = engine.snapshot();
+    engine.handle(chat('u1', '1'));
+    engine.handle(gift('u1'));
+    engine.handle(gift('u2'));
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+  });
+});
+
+describe('GameEngine care actions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Shipped gifts: a Rose is food, a Finger Heart a toy, a TikTok a grooming; 3,000 diamonds is a room event. */
+  const GIFTS = {
+    food: { giftId: 5655, giftName: 'Rose', diamonds: 1 },
+    toy: { giftId: 5487, giftName: 'Finger Heart', diamonds: 5 },
+    grooming: { giftId: 5269, giftName: 'TikTok', diamonds: 1 },
+    roomEvent: { giftId: 1, giftName: 'Lion', diamonds: 29999 },
+  } as const;
+
+  /** An engine with each listed viewer in their team, and a way for them to send a finished gift. */
+  function withTeams(teams: Record<string, 1 | 2 | 3 | 4>) {
+    const ctx = setup();
+    for (const [userId, catId] of Object.entries(teams)) ctx.engine.handle(ctx.chat(userId, String(catId)));
+    const send = (userId: string, kind: keyof typeof GIFTS) =>
+      ctx.engine.handle({
+        type: 'gift',
+        userId,
+        nickname: userId,
+        ...GIFTS[kind],
+        repeatCount: 1,
+        streakEnded: true,
+        ts: 0,
+      });
+    /** The clips one cat was told to play, in order. */
+    const playsOf = (catId: number) => ctx.ofType('cat.play').filter((e) => e.catId === catId).map((e) => e.state);
+    return { ...ctx, send, playsOf };
+  }
+
+  it("makes the giver's cat eat for the configured action length, then return to idle", () => {
+    const { engine, send, ofType } = withTeams({ u1: 2 });
+    send('u1', 'food');
+
+    expect(ofType('cat.play')).toEqual([{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }]);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'eat', 3: 'idle', 4: 'idle' });
+
+    vi.advanceTimersByTime(3_999);
+    expect(engine.snapshot().catPlay[2]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+    expect(ofType('cat.play').at(-1)).toEqual({ type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' });
+  });
+
+  it('gives no cat a care action for a gift from a viewer without a team, room events included', () => {
+    const { engine, send, ofType } = withTeams({});
+    send('u9', 'food');
+    send('u9', 'roomEvent');
+    expect(ofType('gift.received')).toHaveLength(2);
+    expect(ofType('cat.play')).toEqual([]);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('plays a cat\'s care actions one at a time in the order the gifts ended, each for the action length', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1, u2: 1 });
+    send('u1', 'toy');
+    send('u2', 'grooming');
+    send('u1', 'food');
+    expect(playsOf(1)).toEqual(['play']);
+
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom', 'eat']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['play', 'groom', 'eat', 'idle']);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('plays each cat\'s care actions side by side, from its own queue', () => {
+    const { send, playsOf } = withTeams({ u1: 1, u3: 3 });
+    send('u1', 'food');
+    vi.advanceTimersByTime(1_000);
+    send('u3', 'toy');
+    expect(playsOf(1)).toEqual(['eat']);
+    expect(playsOf(3)).toEqual(['play']);
+
+    vi.advanceTimersByTime(3_000);
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+    expect(playsOf(3)).toEqual(['play']);
+    vi.advanceTimersByTime(1_000);
+    expect(playsOf(3)).toEqual(['play', 'idle']);
+  });
+
+  it('keeps at most five care actions waiting per cat; a gift beyond that is still stored and thanked', () => {
+    const { engine, send, ofType, store } = withTeams({ u1: 4, u2: 2 });
+    for (let i = 0; i < 8; i += 1) send('u1', 'food');
+    send('u2', 'food');
+
+    expect(ofType('gift.received')).toHaveLength(9);
+    expect(store.gifts()).toHaveLength(9);
+    expect(store.gifts().filter((g) => g.catId === 4)).toHaveLength(8);
+    // One eating now and five waiting: six care actions of 4 s each; the other two gifts add none.
+    vi.advanceTimersByTime(23_999);
+    expect(engine.snapshot().catPlay[4]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[4]).toBe('idle');
+    // Another cat's queue is its own.
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+  });
+
+  it('plays care actions in the lobby, while answering, at reveal and in intermission', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    const eatsIn = (state: string) => {
+      expect(engine.snapshot().session.state).toBe(state);
+      send('u1', 'food');
+      expect(engine.snapshot().catPlay[1]).toBe('eat');
+      vi.advanceTimersByTime(4_000);
+      expect(engine.snapshot().catPlay[1]).toBe('idle');
+    };
+
+    eatsIn('lobby');
+    engine.command({ type: 'nextRound' });
+    eatsIn('answering');
+    vi.advanceTimersByTime(16_000);
+    eatsIn('reveal');
+    // Nobody answered, so the round skips the celebration.
+    eatsIn('intermission');
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat', 'idle', 'eat', 'idle', 'eat', 'idle']);
+  });
+
+  it('holds care actions through the celebration, then plays them, the one cut short again in full', () => {
+    const { engine, chat, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(22_000);
+    send('u1', 'food');
+    expect(playsOf(1)).toEqual(['eat']);
+
+    // The round winner dances at once; the meal waits.
+    vi.advanceTimersByTime(2_000);
+    expect(engine.snapshot().session.state).toBe('celebrate');
+    expect(playsOf(1)).toEqual(['eat', 'dance']);
+    send('u1', 'toy');
+    vi.advanceTimersByTime(5_999);
+    expect(playsOf(1)).toEqual(['eat', 'dance']);
+
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat', 'play']);
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'eat', 'play', 'idle']);
+  });
+
+  it('holds care actions through the summary and its level-up clips, then plays them once back in idle', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    send('u1', 'food');
+    vi.advanceTimersByTime(1_000);
+    engine.command({ type: 'endSession' });
+    expect(engine.snapshot().session.state).toBe('summary');
+    // No team scored, so every cat shows idle through the summary.
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+    send('u1', 'grooming');
+    vi.advanceTimersByTime(19_999);
+    expect(playsOf(1)).toEqual(['eat', 'idle']);
+
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().session.state).toBe('idle');
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat']);
+    vi.advanceTimersByTime(8_000);
+    expect(playsOf(1)).toEqual(['eat', 'idle', 'eat', 'groom', 'idle']);
+  });
+
+  it('makes all four cats dance together for a room event, ahead of the care actions waiting', () => {
+    const { engine, send, playsOf } = withTeams({ u1: 1, u2: 2 });
+    send('u1', 'food');
+    send('u1', 'toy');
+    vi.advanceTimersByTime(1_000);
+    send('u2', 'roomEvent');
+    // The cats wait for cat 1 to finish eating, so that they dance together.
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'eat', 2: 'idle', 3: 'idle', 4: 'idle' });
+
+    vi.advanceTimersByTime(3_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'play', 2: 'idle', 3: 'idle', 4: 'idle' });
+    vi.advanceTimersByTime(4_000);
+    expect(playsOf(1)).toEqual(['eat', 'dance', 'play', 'idle']);
+    for (const catId of [2, 3, 4]) expect(playsOf(catId)).toEqual(['dance', 'idle']);
+  });
+
+  it('adds a room event even when a queue is full, and plays room events one after another', () => {
+    const { engine, send } = withTeams({ u1: 1, u2: 2 });
+    for (let i = 0; i < 7; i += 1) send('u1', 'food');
+    send('u1', 'roomEvent');
+    send('u2', 'roomEvent');
+
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'eat', 2: 'idle', 3: 'idle', 4: 'idle' });
+    // Then the five meals that were waiting.
+    vi.advanceTimersByTime(19_999);
+    expect(engine.snapshot().catPlay[1]).toBe('eat');
+    vi.advanceTimersByTime(1);
+    expect(engine.snapshot().catPlay[1]).toBe('idle');
+  });
+
+  it('holds a room event through the celebration, then all four cats dance together', () => {
+    const { engine, chat, send } = withTeams({ u1: 1, u2: 2 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(23_000);
+    send('u2', 'roomEvent');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+
+    // Cut short by the celebration: the winner dances, the others look sad.
+    vi.advanceTimersByTime(1_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'dance', 3: 'dance', 4: 'dance' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+  });
+
+  it('shows every cat idle while the host pauses, but still plays care actions', () => {
+    const { engine, chat, send, playsOf } = withTeams({ u1: 1, u2: 2 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.command({ type: 'pause' });
+    send('u2', 'toy');
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'play', 3: 'idle', 4: 'idle' });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catPlay[2]).toBe('idle');
+
+    engine.command({ type: 'resume' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(24_000);
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    // Paused in the celebration: every cat idle, and care actions still wait for intermission.
+    engine.command({ type: 'pause' });
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle' });
+    send('u2', 'grooming');
+    vi.advanceTimersByTime(10_000);
+    expect(playsOf(2)).toEqual(['play', 'idle', 'sad', 'idle']);
+
+    engine.command({ type: 'resume' });
+    expect(engine.snapshot().catPlay).toEqual({ 1: 'dance', 2: 'sad', 3: 'sad', 4: 'sad' });
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(playsOf(2)).toEqual(['play', 'idle', 'sad', 'idle', 'sad', 'groom']);
+  });
+
+  it('keeps a client that applies every event equal to a fresh snapshot while care actions play', () => {
+    const { engine, events, send } = withTeams({ u1: 1, u2: 2 });
+    const initial = engine.snapshot();
+    send('u1', 'food');
+    send('u1', 'toy');
+    vi.advanceTimersByTime(1_000);
+    send('u2', 'roomEvent');
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'pause' });
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
+    vi.advanceTimersByTime(5_000);
+    expect(events.reduce(applyStageEvent, initial)).toEqual(engine.snapshot());
   });
 });
 
@@ -2291,9 +2850,9 @@ describe('GameEngine full session (week 2 acceptance)', () => {
       { id: 4, exp: 48, level: 1 },
     ]);
     expect(ofType('cat.levelup')).toEqual([
-      { type: 'cat.levelup', catId: 1, level: 3 },
-      { type: 'cat.levelup', catId: 2, level: 2 },
-      { type: 'cat.levelup', catId: 3, level: 2 },
+      { type: 'cat.levelup', catId: 1, level: 3, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 2, level: 2, outfitId: 'outfit-a' },
+      { type: 'cat.levelup', catId: 3, level: 2, outfitId: 'outfit-a' },
     ]);
 
     // Player EXP: the points each player earned in the session.
@@ -2429,6 +2988,28 @@ describe("GameEngine with the mock bridge's simulated viewers", () => {
     if (!open) throw new Error('no question is open');
     ctx.bridge.simulateAnswers(open.question, open.endsAt - Date.now());
   }
+
+  it("turns the admin simulator's gifts into items for the chosen team, or thanks a giver without one", async () => {
+    const ctx = await withSimulatedViewers(questions);
+    ctx.engine.command({ type: 'startSession' });
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 3, 2);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 150 }, 1, 4);
+    ctx.bridge.simulateGift({ giftId: 0, giftName: 'Mystery', diamonds: 1000 }, 3, 1);
+    ctx.bridge.simulateGift({ giftId: 5655, giftName: 'Rose', diamonds: 1 }, 1, null);
+
+    expect(ctx.ofType('gift.received').map((e) => [e.catId, e.item?.name ?? null])).toEqual([
+      [2, 'hạt khô'],
+      [4, 'cá hồi'],
+      [1, 'Mưa cá'],
+      [null, null],
+    ]);
+    expect(ctx.store.gifts().map((g) => [g.userId, g.catId, g.itemId, g.repeatCount])).toEqual([
+      ['mock-giver-2', 2, 'food-kibble', 3],
+      ['mock-giver-4', 4, 'food-salmon', 1],
+      ['mock-giver-1', 1, 'room-fish-rain', 3],
+      ['mock-giver-none', null, null, 1],
+    ]);
+  });
 
   it('offers the open question for simulation only while answers are accepted', async () => {
     const ctx = await withSimulatedViewers(questions);

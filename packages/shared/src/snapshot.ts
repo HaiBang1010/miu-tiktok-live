@@ -43,6 +43,11 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
         ...snapshot,
         cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, level: event.level } : cat)),
       };
+    case 'cat.outfit':
+      return {
+        ...snapshot,
+        cats: snapshot.cats.map((cat) => (cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat)),
+      };
     case 'cat.play':
       return {
         ...snapshot,
@@ -68,6 +73,7 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
     case 'team.reminder':
     case 'player.score':
     case 'viewer.followed':
+    case 'gift.received':
       // Transient overlay lines; a reconnecting client does not need them.
       return snapshot;
     default:

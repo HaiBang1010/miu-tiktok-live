@@ -14,6 +14,8 @@ export const vi = {
     menu: '!thucdon',
   },
   members: (n: number) => `${n} thành viên`,
+  /** A viewer TikTok sends with neither a nickname nor a handle, named after the end of their user id. */
+  unnamedViewer: (idDigits: string) => `Khách ${idDigits}`,
   catLevel: (level: number) => `Cấp ${level}`,
   viewers: (n: number) => `${n} người xem`,
   /** Above the joining instructions while the host has opened the lobby. */
@@ -50,7 +52,8 @@ export const vi = {
   summary: {
     teamScore: (score: number) => `${formatScore(score)} điểm`,
     expGained: (exp: number) => `+${exp} EXP`,
-    levelUp: (level: number) => `Lên cấp ${level}!`,
+    /** On the team's row, which already names the cat; short enough for one 36px line in the level-up column. */
+    levelUp: (level: number, newOutfit: boolean) => (newOutfit ? `Cấp ${level} · đồ mới!` : `Lên cấp ${level}!`),
     playersTitle: 'Top',
   },
   adminWarning: {
@@ -59,6 +62,22 @@ export const vi = {
       'Overlay đang bị chặn âm thanh nên người xem không nghe thấy nhạc và hiệu ứng. Hãy click vào browser source (trong LIVE Studio/OBS chọn Interact) để bật âm thanh.',
     questionBankExhausted: (days: number) =>
       `Đã dùng hết câu hỏi chưa ra trong ${days} ngày qua, game đang lặp lại câu cũ nhất. Hãy thêm câu hỏi trước buổi live sau.`,
+  },
+  /** The bridge's connection status and restart button (admin panel). */
+  bridgeStatus: {
+    connected: 'đã kết nối',
+    disconnected: 'mất kết nối',
+    notLive: 'kênh chưa live',
+    reconnecting: 'đang kết nối lại',
+    error: 'đã dừng thử kết nối lại',
+    attempt: (attempt: number, maxAttempts: number) => `lần ${attempt}/${maxAttempts}`,
+    gaveUp: 'Bridge đã dừng thử kết nối lại. Kiểm tra kênh đang live và mạng, rồi bấm Kết nối lại.',
+    restart: 'Kết nối lại',
+  },
+  /** Admin's gift simulator. */
+  giftSimulator: {
+    /** Many fake viewers send random gifts at once, to test the care action queues. */
+    rain: 'Mưa quà',
   },
   /** The host's audio controls (admin panel). */
   audioControls: {
@@ -88,12 +107,50 @@ export const vi = {
     idle: 'Nghỉ',
     dance: 'Nhảy',
     sad: 'Buồn',
+    eat: 'Ăn',
+    play: 'Chơi',
+    groom: 'Chải lông',
     levelUp: 'Lên cấp',
+    /** Third line on the clips of an outfit unlocked by levelling up: the level it unlocks at. */
+    outfit: (unlockLevel: number) => `Đồ cấp ${unlockLevel}`,
+  },
+  /**
+   * Thank-you toasts for gifts, rotated in order per kind. They name the cat,
+   * the item and the giver, and never ask for gifts.
+   */
+  gift: {
+    food: [
+      (cat: string, item: string, nickname: string) => `${cat} được ăn ${item} của bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} mời ${cat} một phần ${item}`,
+      (cat: string, item: string, nickname: string) => `${cat} đang thưởng thức ${item} từ ${nickname}`,
+    ],
+    toy: [
+      (cat: string, item: string, nickname: string) => `${cat} được chơi ${item} của bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} mang ${item} tới cho ${cat}`,
+      (cat: string, item: string, nickname: string) => `${cat} mê tít ${item} của bạn ${nickname}`,
+    ],
+    grooming: [
+      (cat: string, item: string, nickname: string) => `${cat} được ${item} nhờ bạn ${nickname}`,
+      (cat: string, item: string, nickname: string) => `${nickname} chiều ${cat} bằng ${item}`,
+      (cat: string, item: string, nickname: string) => `${cat} lim dim nhờ ${item} của bạn ${nickname}`,
+    ],
+    roomEvent: [
+      (item: string, nickname: string) => `${item}! Cả 4 mèo cảm ơn bạn ${nickname}`,
+      (item: string, nickname: string) => `${nickname} mở ${item} cho cả phòng!`,
+    ],
+    /** For a viewer without a team; always followed by the join reminder. */
+    noTeam: [
+      (nickname: string) => `Cảm ơn bạn ${nickname}!`,
+      (nickname: string) => `${nickname} ơi, cảm ơn bạn nhiều!`,
+    ],
+    withJoinReminder: (thanks: string) => `${thanks} Comment 1–4 để vào đội nhé`,
   },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,
     joined: (nickname: string, catName: string) => `${nickname} vào đội ${catName}`,
     switched: (nickname: string, catName: string) => `${nickname} chuyển sang đội ${catName}`,
-    levelUp: (catName: string, level: number) => `${catName} lên cấp ${level}!`,
+    /** At session end, once per cat that levelled up; `newOutfit` when the level-up unlocks an outfit. */
+    levelUp: (catName: string, level: number, newOutfit: boolean) =>
+      newOutfit ? `${catName} lên cấp ${level}, mặc đồ mới!` : `${catName} lên cấp ${level}!`,
   },
 } as const;

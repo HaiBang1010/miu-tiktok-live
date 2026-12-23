@@ -12,7 +12,9 @@ import {
   CHOICE_LETTERS,
   type CatView,
   type ChoiceLetter,
+  DEFAULT_OUTFIT_ID,
   type GameSnapshot,
+  isRoomEvent,
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
@@ -33,6 +35,8 @@ export interface ChoiceView {
   letter: ChoiceLetter;
   text: string;
 }
+
+/** A team's level-up line on the summary; null on a row whose cat did not level up. */
 
 export interface TeamRowView {
   cat: CatView;
@@ -96,7 +100,11 @@ export type ContentZone =
       mode: 'summary';
       /** Empty when no team scored; several when the win is shared. */
       winners: CatView[];
-      teams: (TeamRowView & { expGained: number; levelUp: number | null })[];
+      teams: (TeamRowView & {
+        expGained: number;
+        /** The level-up line, or null when the cat did not level up. */
+        levelUp: string | null;
+      })[];
       players: PlayerRowView[];
     }
   /** The host paused: the pause message replaces whatever the session was showing. */
@@ -133,7 +141,26 @@ export interface StageView {
 const NOT_CONNECTED_AUDIO: AudioSettings = { musicOn: false, masterVolume: 1 };
 
 /** What a toast is about (a join, a follow, a core toast's own kind…); drives its look. */
-export type ToastSource = 'join' | 'switch' | 'follow' | 'gift' | 'info' | 'score' | 'reminder' | 'levelUp';
+export type ToastSource =
+  | 'join'
+  | 'switch'
+  | 'follow'
+  | 'gift'
+  | 'roomEvent'
+  | 'info'
+  | 'score'
+  | 'reminder'
+  | 'levelUp';
+
+/** The kinds of gift thank-you line, each rotating through its own templates. */
+type GiftLine = keyof Pick<typeof vi.gift, 'food' | 'toy' | 'grooming' | 'roomEvent' | 'noTeam'>;
+
+/**
+ * Toasts that may be dropped while waiting, so a burst of gifts or follows
+ * cannot delay the strip for long: the thank-you lines. Level-ups, team joins,
+ * score replies and reminders always show.
+ */
+const DROPPABLE_TOASTS: ReadonlySet<ToastSource> = new Set(['gift', 'roomEvent', 'follow']);
 
 export interface ToastView {
   id: number;
@@ -147,15 +174,20 @@ interface ScheduledToast extends ToastView {
   shownAt: number;
 }
 
+/** The cat tile's border, from the outfit the cat wears. */
+export type TileBorder = { kind: 'solid'; color: string } | { kind: 'gradient'; colors: string[] };
+
 export interface CatTileView {
   cat: CatView;
   members: number;
   play: CatPlayState;
   /**
    * URL of the clip the tile plays, from the cat manifest: the level-up clip
-   * while it plays, otherwise the clip for the cat's outfit and play state.
+   * while it plays, otherwise the clip for the cat's outfit and play state
+   * (the default outfit's clip for a state the outfit has none for).
    */
   clip: string;
+  border: TileBorder;
   /** The cat's level-up clip is playing (once, not looped). */
   levelUp: boolean;
   /** How far the cat is from its level's start (0) to its next level (1). */
@@ -180,8 +212,13 @@ export interface PresenterState {
   lastEventType: StageEventType | null;
   /** When `takeCues` last ran; null before its first call. */
   cuedUntil: number | null;
-  /** The latest batch of level-ups: these cats play their level-up clip together from `startedAt`. */
-  levelUps: { catIds: CatId[]; startedAt: number } | null;
+  /**
+   * The latest batch of level-ups: these cats play their level-up clip together
+   * from `startedAt`, each in the outfit it wore when its level-up arrived.
+   */
+  levelUps: { catIds: CatId[]; startedAt: number; outfitsBefore: Partial<Record<CatId, string>> } | null;
+  /** Gift thank-you lines shown so far per kind; picks each kind's next template. */
+  giftLines: Record<GiftLine, number>;
 }
 
 /**
@@ -208,6 +245,7 @@ export function createStagePresenter(
     lastEventType: null,
     cuedUntil: null,
     levelUps: null,
+    giftLines: { food: 0, toy: 0, grooming: 0, roomEvent: 0, noTeam: 0 },
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -221,6 +259,7 @@ export function createStagePresenter(
         : state.debugEvents;
     const joinsBatch = event.type === 'cat.levelup' && joinsLevelUpBatch(state, now);
     const pendingCues = [...state.pendingCues, ...cuesFor(event, state, joinsBatch)];
+    const gift = event.type === 'gift.received' ? giftToast(event, snapshot, state.giftLines, cut) : undefined;
     const next = {
       ...state,
       snapshot,
@@ -229,19 +268,38 @@ export function createStagePresenter(
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, joinsBatch, now),
+      giftLines: gift ? { ...state.giftLines, [gift.line]: state.giftLines[gift.line] + 1 } : state.giftLines,
     };
-    const toast = toastFor(event, snapshot, cut);
+    const toast = gift?.toast ?? toastFor(event, snapshot, cut);
     if (!toast) return next;
-    // Toasts are shown in arrival order, each for the same time, so a new one
-    // takes the slot of the toast `maxVisible` places before it once that ends.
-    const toasts = state.toasts.filter((t) => t.shownAt + toastMs > now);
-    const blocking = toasts[toasts.length - toastConfig.maxVisible];
-    const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
     return {
       ...next,
-      toasts: [...toasts, { ...toast, id: state.nextToastId, shownAt }],
+      toasts: enqueueToast(state.toasts, { ...toast, id: state.nextToastId }, now),
       nextToastId: state.nextToastId + 1,
     };
+  }
+
+  /**
+   * Adds a toast to the strip. Toasts are shown in arrival order, each for the
+   * same time, so a waiting one takes the slot of the toast `maxVisible` places
+   * before it once that ends. At most `maxQueued` wait: past that, the oldest
+   * waiting droppable toast (the new one included) is dropped, and the ones
+   * behind it move up. A queue of toasts that are never dropped still grows.
+   */
+  function enqueueToast(scheduled: ScheduledToast[], toast: ToastView, now: number): ScheduledToast[] {
+    const live = scheduled.filter((t) => t.shownAt + toastMs > now);
+    const shown = live.filter((t) => t.shownAt <= now);
+    const waiting: ToastView[] = [...live.filter((t) => t.shownAt > now), toast];
+    const freeSlots = Math.max(0, toastConfig.maxVisible - shown.length);
+    if (waiting.length - freeSlots > toastConfig.maxQueued) {
+      const oldest = waiting.findIndex((t) => DROPPABLE_TOASTS.has(t.kind));
+      if (oldest !== -1) waiting.splice(oldest, 1);
+    }
+    return waiting.reduce<ScheduledToast[]>((strip, t) => {
+      const blocking = strip[strip.length - toastConfig.maxVisible];
+      const shownAt = blocking ? Math.max(now, blocking.shownAt + toastMs) : now;
+      return [...strip, { ...toView(t), shownAt }];
+    }, shown);
   }
 
   function present(state: PresenterState, now: number): StageView {
@@ -334,14 +392,14 @@ export function createStagePresenter(
           teams: result.teams.flatMap((t) => {
             const c = cat(t.catId);
             if (!c) return [];
-            const levelUp = result.levelUps.find((l) => l.catId === t.catId)?.level ?? null;
+            const levelUp = result.levelUps.find((l) => l.catId === t.catId);
             return [
               {
                 cat: c,
                 score: t.sessionScore,
                 roundsWon: t.roundsWon,
                 expGained: result.catExpGained[t.catId],
-                levelUp,
+                levelUp: levelUp ? vi.summary.levelUp(levelUp.level, levelUp.outfitId !== null) : null,
               },
             ];
           }),
@@ -381,10 +439,14 @@ export function createStagePresenter(
     return state.lastEventType === 'cat.levelup' && batch !== null && now < batch.startedAt + levelUpMs;
   }
 
-  /** The cats whose level-up clip plays at `now`. */
-  function levelUpPlaying({ levelUps }: PresenterState, now: number): ReadonlySet<CatId> {
+  /**
+   * The cats whose level-up clip plays at `now`, each with the outfit it wore
+   * before: a newly unlocked outfit shows only once the clip has played.
+   */
+  function levelUpPlaying({ levelUps }: PresenterState, now: number): LevelingUp {
     const playing = levelUps && levelUps.startedAt <= now && now < levelUps.startedAt + levelUpMs;
-    return new Set(playing ? levelUps.catIds : []);
+    if (!playing) return new Map();
+    return new Map(levelUps.catIds.map((id) => [id, levelUps.outfitsBefore[id]]));
   }
 
   /**
@@ -426,10 +488,21 @@ function levelUpsAfter(
   now: number,
 ): PresenterState['levelUps'] {
   if (event.type !== 'cat.levelup') return state.levelUps;
+  const outfitBefore = state.snapshot?.cats.find((c) => c.id === event.catId)?.outfitId;
+  const outfit = outfitBefore === undefined ? {} : { [event.catId]: outfitBefore };
   const batch = state.levelUps;
-  if (joinsBatch && batch) return { ...batch, catIds: [...batch.catIds, event.catId] };
-  return { catIds: [event.catId], startedAt: now };
+  if (joinsBatch && batch) {
+    return {
+      ...batch,
+      catIds: [...batch.catIds, event.catId],
+      outfitsBefore: { ...batch.outfitsBefore, ...outfit },
+    };
+  }
+  return { catIds: [event.catId], startedAt: now, outfitsBefore: outfit };
 }
+
+/** Cats playing their level-up clip, each with the outfit it wore before the level-up (if known). */
+type LevelingUp = ReadonlyMap<CatId, string | undefined>;
 
 /**
  * The SFX cues an event sets off, judged against the state before it;
@@ -476,18 +549,20 @@ function choices(round: RoundView): ChoiceView[] | null {
   );
 }
 
-function catTiles(snapshot: GameSnapshot, levelingUp: ReadonlySet<CatId>): CatTileView[] {
+function catTiles(snapshot: GameSnapshot, levelingUp: LevelingUp): CatTileView[] {
   const { round } = snapshot;
-  return snapshot.cats.map((cat) => {
-    // While the host pauses, every cat shows idle whatever clip core asked for.
-    const { paused } = snapshot.session;
-    const play = paused ? 'idle' : snapshot.catPlay[cat.id];
-    const levelUp = !paused && levelingUp.has(cat.id);
+  return snapshot.cats.map((current) => {
+    // Core shows the cats idle while the host pauses, care actions aside; no level-up clip plays then.
+    const play = snapshot.catPlay[current.id];
+    const levelUp = !snapshot.session.paused && levelingUp.has(current.id);
+    // The level-up clip plays in the outfit the cat wore; a newly unlocked one shows after it.
+    const cat = levelUp ? { ...current, outfitId: levelingUp.get(current.id) ?? current.outfitId } : current;
     return {
       cat,
       members: snapshot.teams.find((t) => t.catId === cat.id)?.members ?? 0,
       play,
       clip: levelUp ? clipUrl(levelUpClipPath(cat.id)) : clipFor(cat, play),
+      border: tileBorder(cat),
       levelUp,
       levelProgress: levelProgress(cat),
       // Until round.closed arrives the round is still in its answer window, as in the content zone.
@@ -503,13 +578,52 @@ function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {
   return Math.min(1, Math.max(0, (exp - levelStartExp) / span));
 }
 
-/** The cat's clip for a play state; the idle clip when its manifest has no clip for that state. */
+/**
+ * The cat's clip for a play state: its outfit's clip, else the default
+ * outfit's clip for that state, else its outfit's idle clip.
+ */
 function clipFor(cat: CatView, play: CatPlayState): string {
-  const state = cat.states.includes(play) ? play : 'idle';
-  return clipUrl(catClipPath(cat.id, cat.outfitId, state));
+  const worn = cat.outfits.find((o) => o.id === cat.outfitId);
+  const fallback = cat.outfits.find((o) => o.id === DEFAULT_OUTFIT_ID);
+  if (worn?.states.includes(play)) return clipUrl(catClipPath(cat.id, worn.id, play));
+  if (fallback?.states.includes(play)) return clipUrl(catClipPath(cat.id, fallback.id, play));
+  return clipUrl(catClipPath(cat.id, cat.outfitId, 'idle'));
 }
 
-function toView({ id, kind, text }: ScheduledToast): ToastView {
+/** The worn outfit's border; the team colour for an outfit the cat's manifest does not list. */
+function tileBorder(cat: CatView): TileBorder {
+  const border = cat.outfits.find((o) => o.id === cat.outfitId)?.border ?? cat.color;
+  return typeof border === 'string' ? { kind: 'solid', color: border } : { kind: 'gradient', colors: [...border] };
+}
+
+/**
+ * The thank-you toast for a finished gift streak: the next line of its kind
+ * (the item's category, or `noTeam` for a giver without a team), and which
+ * kind it used so the rotation moves on.
+ */
+function giftToast(
+  event: Extract<StageEvent, { type: 'gift.received' }>,
+  snapshot: GameSnapshot | undefined,
+  shown: Record<GiftLine, number>,
+  cut: (nickname: string) => string,
+): { toast: { kind: ToastSource; text: string }; line: GiftLine } {
+  const nickname = cut(event.nickname);
+  const next = <T>(lines: readonly T[], line: GiftLine): T => lines[shown[line] % lines.length] as T;
+  const { item, catId } = event;
+  if (!item || catId === null) {
+    const thanks = next(vi.gift.noTeam, 'noTeam')(nickname);
+    return { toast: { kind: 'gift', text: vi.gift.withJoinReminder(thanks) }, line: 'noTeam' };
+  }
+  if (isRoomEvent(item)) {
+    const text = next(vi.gift.roomEvent, 'roomEvent')(item.name, nickname);
+    return { toast: { kind: 'roomEvent', text }, line: 'roomEvent' };
+  }
+  const cat = catName(snapshot?.cats ?? [], catId);
+  const text = next(vi.gift[item.category], item.category)(cat, item.name, nickname);
+  return { toast: { kind: 'gift', text }, line: item.category };
+}
+
+function toView({ id, kind, text }: ToastView): ToastView {
   return { id, kind, text };
 }
 
@@ -537,7 +651,10 @@ function toastFor(
     case 'team.reminder':
       return { kind: 'reminder', text: vi.teamReminder(event.nicknames.map(cut), event.others) };
     case 'cat.levelup':
-      return { kind: 'levelUp', text: vi.toast.levelUp(name(event.catId), event.level) };
+      return {
+        kind: 'levelUp',
+        text: vi.toast.levelUp(name(event.catId), event.level, event.outfitId !== null),
+      };
     default:
       return undefined;
   }

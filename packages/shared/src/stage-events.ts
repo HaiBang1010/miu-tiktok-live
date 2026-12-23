@@ -1,4 +1,5 @@
-import type { CatClipState } from './cat-manifest.js';
+import type { CareClipState, CatOutfit } from './cat-manifest.js';
+import type { Item } from './gift-config.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
@@ -24,10 +25,10 @@ export interface CatView {
   levelStartExp: number;
   /** The cat EXP at which its next level starts; the progress bar's end. */
   nextLevelExp: number;
-  /** The outfit the cat wears now; picks its clip folder. Always `default` until gift outfits arrive. */
+  /** The outfit the cat wears now, the highest its level unlocks; picks its clip folder and tile border. */
   outfitId: string;
-  /** Clip states the cat manifest has a clip for; any other play state shows the idle clip. */
-  states: CatClipState[];
+  /** Every outfit the cat manifest lists for the cat: unlock level, tile border and the clip states it has. */
+  outfits: CatOutfit[];
 }
 
 export interface TeamView {
@@ -39,6 +40,20 @@ export interface BridgeView {
   mode: BridgeMode;
   status: ConnectionStatus;
   detail?: string;
+  /** While reconnecting or not live: the retry being waited for; after giving up: the last one. */
+  attempt?: number;
+  maxAttempts?: number;
+}
+
+/**
+ * Whether the host may restart the bridge ("Kết nối lại"): only once nothing is
+ * retrying, after it gave up (`error`) or stopped. While it retries on its own
+ * (`reconnecting`, `notLive`) a restart would reset the attempt count, and each
+ * attempt costs a signing request, so admin hides the button and core ignores
+ * the command.
+ */
+export function canRestartBridge(bridge: BridgeView): boolean {
+  return bridge.status === 'error' || bridge.status === 'disconnected';
 }
 
 /**
@@ -95,8 +110,11 @@ export interface RoundResultView {
   topPlayers: PlayerResultView[];
 }
 
-/** Which clip a cat plays. More states (happy, level-up) arrive with later milestones. */
-export type CatPlayState = 'idle' | 'dance' | 'sad';
+/**
+ * Which clip a cat plays: its game state (idle, dance, sad) or a care action
+ * (eat, play, groom). A room event makes the cats dance.
+ */
+export type CatPlayState = 'idle' | 'dance' | 'sad' | CareClipState;
 
 export interface TeamStandingView {
   catId: CatId;
@@ -135,6 +153,8 @@ export interface SessionResultView {
 export interface CatLevelUpView {
   catId: CatId;
   level: number;
+  /** The outfit this level-up unlocks, which the cat wears once its level-up clip has played; null when it unlocks none. */
+  outfitId: string | null;
 }
 
 export interface RoundView {
@@ -176,7 +196,7 @@ export interface GameSnapshot {
   round: RoundView | null;
   /** The leaderboard as last published (at intermission); all zero before the first round. */
   leaderboard: LeaderboardView;
-  /** The clip each cat is playing. */
+  /** The clip each cat is playing, care actions included. */
   catPlay: Record<CatId, CatPlayState>;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
@@ -242,7 +262,9 @@ export type StageEvent =
   /**
    * A cat switches clip: at celebrate the round winner dances and the other cats
    * look sad; through summary the session winners dance and the others look sad
-   * (all idle with no session winner); otherwise every cat is idle.
+   * (all idle with no session winner); otherwise, and while the host pauses,
+   * every cat is idle. A care action (eat, play, groom, or a room event's
+   * dance) shows instead for its length, except through celebrate and summary.
    */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
   /** Published at intermission, and reset to zero when the session returns to idle. */
@@ -251,11 +273,21 @@ export type StageEvent =
   | { type: 'session.result'; result: SessionResultView }
   /**
    * Every cat with its cat EXP and level after the session that just ended; sent
-   * on entering `summary`, before any `cat.levelup`.
+   * on entering `summary`, before any `cat.levelup`. Each cat still wears the
+   * outfit it wore before: a newly unlocked one follows in `cat.outfit`.
    */
   | { type: 'cats.updated'; cats: CatView[] }
-  /** A cat reached a new level from the EXP of the session that just ended; `level` is the new level. */
-  | { type: 'cat.levelup'; catId: CatId; level: number }
+  /**
+   * A cat reached a new level from the EXP of the session that just ended; `level`
+   * is the new level, `outfitId` the outfit it unlocks (null for none). Core sends
+   * every level-up of a session back to back, before any `cat.outfit`.
+   */
+  | ({ type: 'cat.levelup' } & CatLevelUpView)
+  /**
+   * A cat now wears a newly unlocked outfit; sent after the session's level-ups.
+   * The stage keeps the old outfit until the cat's level-up clip has played.
+   */
+  | { type: 'cat.outfit'; catId: CatId; outfitId: string }
   /**
    * One grouped line per round asking viewers without a team to comment 1–4.
    * `nicknames` are sanitized and capped; `others` counts the rest. Transient: not in the snapshot.
@@ -273,6 +305,13 @@ export type StageEvent =
       points: number;
       rank: number;
     }
+  /**
+   * A gift streak ended. A team member's gift became `item` for their cat
+   * (`catId`); a viewer without a team gets `catId` and `item` null, and the
+   * overlay thanks them and reminds them to join. `nickname` is sanitized; the
+   * overlay writes the toast and cuts the nickname. Transient: not in the snapshot.
+   */
+  | { type: 'gift.received'; userId: string; nickname: string; catId: CatId | null; item: Item | null }
   /** Raw (already sanitized) live event, for the admin log and the stage debug panel. */
   | { type: 'debug.event'; event: LiveEvent };
 

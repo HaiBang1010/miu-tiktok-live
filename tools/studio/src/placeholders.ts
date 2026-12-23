@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expectedClips, type CatManifestEntry, type ExpectedClip } from '@miu/shared';
+import { DEFAULT_OUTFIT_ID, expectedClips, type CatManifestEntry, type ExpectedClip } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
 import { CLIP_FPS, CLIP_SIZE, PLACEHOLDER_SECONDS } from './clip-standard.js';
 import { ffmpegPath, runTool, type FfmpegBinaries } from './ffmpeg.js';
@@ -43,6 +43,12 @@ function motion(state: ExpectedClip['state'], frame: number, seconds: number) {
     }
     case 'sad': // droops down, then slowly recovers
       return { x: centerX, y: `${centerY}+${frame * 0.12}*sin(PI*t/${seconds})` };
+    case 'eat': // dips its head to the bowl a few times
+      return { x: centerX, y: `${centerY}+${frame * 0.05}*abs(sin${cycle(4)})` };
+    case 'play': // hops from side to side
+      return { x: `${centerX}+${frame * 0.1}*sin${cycle(2)}`, y: `${centerY}-${frame * 0.05}*abs(sin${cycle(4)})` };
+    case 'groom': // sways gently while it is brushed
+      return { x: `${centerX}+${frame * 0.03}*sin${cycle(3)}`, y: centerY };
     case 'levelUp': // stands still while the glow spreads behind it
       return { x: centerX, y: centerY };
   }
@@ -72,11 +78,17 @@ async function renderClip(
       ? options.levelUpClipSeconds
       : (options.durationSeconds ?? PLACEHOLDER_SECONDS[clip.state]);
   const teamColor = parseHexColor(cat.color);
+  // Each outfit's clips wear its border colours as a ring; unlocked outfits also say their level.
+  const outfit = cat.outfits.find((o) => o.id === clip.outfitId);
+  const border = outfit ? [outfit.border].flat() : [];
   const art = renderPlaceholderArt({
     size: Math.round(size * 0.62),
     color: lighten(teamColor, 0.55),
     name: cat.name,
     label: vi.placeholderClip[clip.state],
+    ring: border.map(parseHexColor),
+    outfitLabel:
+      outfit && outfit.id !== DEFAULT_OUTFIT_ID ? vi.placeholderClip.outfit(outfit.unlockLevel) : undefined,
   });
   const artFile = join(workDir, `${cat.id}-${clip.outfitId ?? 'all'}-${clip.state}.rgba`);
   writeFileSync(artFile, art.rgba);

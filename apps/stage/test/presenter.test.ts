@@ -2,6 +2,7 @@ import {
   byTeam,
   CAT_IDS,
   type CatClipState,
+  type CatOutfit,
   type CatView,
   type GameSnapshot,
   type RoundView,
@@ -9,24 +10,41 @@ import {
   type StageEvent,
 } from '@miu/shared';
 import { describe, expect, it } from 'vitest';
+import { vi as locale } from '@miu/shared/i18n/vi';
 import { createStagePresenter, type PresenterState } from '../src/presenter.js';
 
 const T0 = 1_000_000;
 
-const toastConfig = { maxVisible: 3, seconds: 3 };
+const toastConfig = { maxVisible: 3, seconds: 3, maxQueued: 6 };
 
 const ALL_STATES: CatClipState[] = ['idle', 'dance', 'sad'];
+const CARE_STATES: CatClipState[] = ['eat', 'play', 'groom'];
+
+/**
+ * Outfits as the manifest lists them: default in the team colour with the care
+ * clips too, then two unlocks, the last with a gradient border.
+ */
+function outfits(color: string, states: CatClipState[] = ALL_STATES): CatOutfit[] {
+  return [
+    { id: 'default', unlockLevel: 1, border: color, states: [...states, ...CARE_STATES] },
+    { id: 'outfit-a', unlockLevel: 2, border: '#CBD5E1', states },
+    { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#EC4899', '#8B5CF6'], states },
+  ];
+}
 
 /** A level 1 cat with no EXP yet; level 2 starts at 1415 EXP. */
-function cat(view: Pick<CatView, 'id' | 'name' | 'color'> & Partial<CatView>): CatView {
+function cat(
+  view: Pick<CatView, 'id' | 'name' | 'color'> & Partial<CatView> & { states?: CatClipState[] },
+): CatView {
+  const { states, ...rest } = view;
   return {
     level: 1,
     exp: 0,
     levelStartExp: 0,
     nextLevelExp: 1415,
     outfitId: 'default',
-    states: ALL_STATES,
-    ...view,
+    outfits: outfits(view.color, states),
+    ...rest,
   };
 }
 
@@ -36,7 +54,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       cat({ id: 1, name: 'Cam', color: '#111111' }),
       cat({ id: 2, name: 'Xam', color: '#222222' }),
       cat({ id: 3, name: 'Mun', color: '#333333' }),
-      // Tam's manifest has no sad clip yet.
+      // No outfit of Tam's has a sad clip.
       cat({ id: 4, name: 'Tam', color: '#444444', states: ['idle', 'dance'] }),
     ],
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
@@ -332,18 +350,19 @@ describe('stage presenter: summary', () => {
     rounds: 10,
     catExpGained: { 1: 107, 2: 67, 3: 70, 4: 0 },
     levelUps: [
-      { catId: 1 as const, level: 3 },
-      { catId: 3 as const, level: 2 },
+      { catId: 1 as const, level: 3, outfitId: null },
+      { catId: 3 as const, level: 2, outfitId: 'outfit-a' },
     ],
   };
 
-  it('shows the winner, team scores with the cat EXP earned and level-ups, and the top three players', () => {
+  it('shows the winner, team scores with the cat EXP earned and level-up lines, and the top three players', () => {
     expect(presenter.present(withSession('summary', { sessionResult }), T0).contentZone).toEqual({
       mode: 'summary',
       winners: [cam],
       teams: [
-        { cat: cam, score: 89, roundsWon: 4, expGained: 107, levelUp: 3 },
-        { cat: mun, score: 69.71, roundsWon: 1, expGained: 70, levelUp: 2 },
+        { cat: cam, score: 89, roundsWon: 4, expGained: 107, levelUp: 'Lên cấp 3!' },
+        // A level-up that unlocks an outfit says so in a line as short, since the row names the cat.
+        { cat: mun, score: 69.71, roundsWon: 1, expGained: 70, levelUp: 'Cấp 2 · đồ mới!' },
         { cat: xam, score: 67, roundsWon: 2, expGained: 67, levelUp: null },
         { cat: tam, score: 0, roundsWon: 0, expGained: 0, levelUp: null },
       ],
@@ -376,15 +395,15 @@ describe('stage presenter: paused', () => {
     },
   );
 
-  it('shows every cat idle while paused, whatever clip core asked for', () => {
+  it('plays the care actions core sends while paused (core shows the other cats idle)', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' }, { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default' }],
+      [{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }],
       T0,
-      withSession('celebrate', { round: round({ result }) }, true),
+      withSession('answering', { round: round() }, true),
     );
     const tiles = presenter.present(state, T0).catTiles;
-    expect(tiles.map((t) => t.play)).toEqual(['idle', 'idle', 'idle', 'idle']);
-    expect(tiles[1]?.clip).toBe('/assets/cats/2/default/idle.webm');
+    expect(tiles.map((t) => t.play)).toEqual(['idle', 'eat', 'idle', 'idle']);
+    expect(tiles[1]?.clip).toBe('/assets/cats/2/default/eat.webm');
   });
 
   it('returns to the session state and the cats to their clips when the host resumes', () => {
@@ -484,7 +503,7 @@ describe('stage presenter: cat tiles', () => {
     ]);
   });
 
-  it('falls back to the idle clip for a state the cat manifest has no clip for', () => {
+  it('falls back to the idle clip for a state no outfit of the cat has a clip for', () => {
     const state = feed(
       [{ type: 'cat.play', catId: 4, state: 'sad', outfitId: 'default' }],
       T0,
@@ -495,11 +514,65 @@ describe('stage presenter: cat tiles', () => {
 
   it('plays the clip of the outfit a cat.play names', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'ao-hoodie' }],
+      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }],
       T0,
       withSession('celebrate'),
     );
-    expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/ao-hoodie/dance.webm');
+    expect(presenter.present(state, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
+  });
+
+  it("plays the default outfit's clip for a state the cat's outfit has no clip for", () => {
+    const xam = cat({ id: 2, name: 'Xam', color: '#222222', outfitId: 'outfit-a' });
+    const [defaultOutfit, outfitA] = xam.outfits;
+    // Outfit A has no sad clip of its own (as with care clips, which only the default outfit has).
+    xam.outfits = [defaultOutfit!, { ...outfitA!, states: ['idle', 'dance'] }];
+    const base = withSession('celebrate', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
+    const sad = feed([{ type: 'cat.play', catId: 2, state: 'sad', outfitId: 'outfit-a' }], T0, base);
+    expect(presenter.present(sad, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/sad.webm');
+    const dance = feed([{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }], T0, base);
+    expect(presenter.present(dance, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
+  });
+
+  it.each([
+    ['eat', '/assets/cats/1/default/eat.webm'],
+    ['play', '/assets/cats/1/default/play.webm'],
+    ['groom', '/assets/cats/1/default/groom.webm'],
+  ] as const)('plays the %s care clip of the default outfit', (state, clip) => {
+    const fed = feed([{ type: 'cat.play', catId: 1, state, outfitId: 'default' }], T0, withSession('intermission'));
+    expect(presenter.present(fed, T0).catTiles[0]).toMatchObject({ play: state, clip });
+  });
+
+  it("borrows the default outfit's care clips for a cat in an unlocked outfit", () => {
+    const xam = cat({ id: 2, name: 'Xam', color: '#222222', level: 7, outfitId: 'outfit-c' });
+    const base = withSession('answering', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
+    const fed = feed([{ type: 'cat.play', catId: 2, state: 'groom', outfitId: 'outfit-c' }], T0, base);
+    expect(presenter.present(fed, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/groom.webm');
+  });
+
+  it("draws each tile's border from the outfit the cat wears: a colour, or a gradient", () => {
+    const state = withSession('idle', {
+      cats: [
+        cat({ id: 1, name: 'Cam', color: '#111111' }),
+        cat({ id: 2, name: 'Xam', color: '#222222', level: 2, outfitId: 'outfit-a' }),
+        cat({ id: 3, name: 'Mun', color: '#333333', level: 7, outfitId: 'outfit-c' }),
+      ],
+    });
+    expect(presenter.present(state, T0).catTiles.map((t) => [t.cat.id, t.border])).toEqual([
+      [1, { kind: 'solid', color: '#111111' }],
+      [2, { kind: 'solid', color: '#CBD5E1' }],
+      [3, { kind: 'gradient', colors: ['#F59E0B', '#EC4899', '#8B5CF6'] }],
+    ]);
+  });
+
+  it('switches the tile border when core dresses the cat in a new outfit', () => {
+    const before = withSession('idle');
+    const dressed = cat({ id: 1, name: 'Cam', color: '#111111', level: 2, outfitId: 'outfit-a' });
+    const after = feed([{ type: 'cats.updated', cats: [dressed, ...before.snapshot!.cats.slice(1)] }], T0, before);
+    expect(presenter.present(before, T0).catTiles[0]?.border).toEqual({ kind: 'solid', color: '#111111' });
+    expect(presenter.present(after, T0).catTiles[0]).toMatchObject({
+      border: { kind: 'solid', color: '#CBD5E1' },
+      clip: '/assets/cats/1/outfit-a/idle.webm',
+    });
   });
 
   it("shows each cat's level and its progress from this level's start to the next", () => {
@@ -570,8 +643,8 @@ describe('stage presenter: level-up clips', () => {
       },
     ]);
     // Core sends the level-ups back to back; the second can land a moment after the first.
-    const first = feed([{ type: 'cat.levelup', catId: 1, level: 2 }], T0, inSummary);
-    return feed([{ type: 'cat.levelup', catId: 3, level: 4 }], T0 + 5, first);
+    const first = feed([{ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }], T0, inSummary);
+    return feed([{ type: 'cat.levelup', catId: 3, level: 4, outfitId: null }], T0 + 5, first);
   }
 
   const clips = (state: PresenterState, now: number) =>
@@ -598,14 +671,18 @@ describe('stage presenter: level-up clips', () => {
   });
 
   it('plays the level-up clip again for the level-ups of a later session', () => {
-    const later = feed([{ type: 'cat.levelup', catId: 3, level: 5 }], T0 + 60_000, sessionEndedWithLevelUps());
+    const later = feed([{ type: 'cat.levelup', catId: 3, level: 5, outfitId: null }], T0 + 60_000, sessionEndedWithLevelUps());
     expect(clips(later, T0 + 61_000).map(([levelUp]) => levelUp)).toEqual([false, false, true, false]);
     expect(clips(later, T0 + 64_000).map(([levelUp]) => levelUp)).toEqual([false, false, false, false]);
   });
 
-  it('shows every cat idle, level-up clip included, while the host pauses', () => {
+  it('plays no level-up clip while the host pauses, only the clips core asks for', () => {
     const paused = feed(
-      [{ type: 'session.state', session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: true } }],
+      [
+        { type: 'session.state', session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: true } },
+        { type: 'cat.play', catId: 1, state: 'idle', outfitId: 'default' },
+        { type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' },
+      ],
       T0 + 10,
       sessionEndedWithLevelUps(),
     );
@@ -617,11 +694,88 @@ describe('stage presenter: level-up clips', () => {
     ]);
   });
 
+  /**
+   * The host ended the session: Cam (dancing) reaches level 2 and Mun level 7,
+   * each unlocking an outfit, and Xam reaches level 3, which unlocks none. Core
+   * sends the level-ups, then the new outfits.
+   */
+  function sessionEndedWithOutfitUnlocks(): PresenterState {
+    const inSummary = feed([
+      {
+        type: 'state.snapshot',
+        snapshot: snapshot({
+          session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: false },
+          cats: [
+            cat({ id: 1, name: 'Cam', color: '#111111', level: 2 }),
+            cat({ id: 2, name: 'Xam', color: '#222222', level: 3, outfitId: 'outfit-a' }),
+            cat({ id: 3, name: 'Mun', color: '#333333', level: 7, outfitId: 'outfit-a' }),
+            cat({ id: 4, name: 'Tam', color: '#444444', states: ['idle', 'dance'] }),
+          ],
+          catPlay: { 1: 'dance', 2: 'sad', 3: 'sad', 4: 'idle' },
+        }),
+      },
+    ]);
+    const levelUps = feed(
+      [
+        { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+        { type: 'cat.levelup', catId: 2, level: 3, outfitId: null },
+      ],
+      T0,
+      inSummary,
+    );
+    return feed(
+      [
+        { type: 'cat.levelup', catId: 3, level: 7, outfitId: 'outfit-c' },
+        { type: 'cat.outfit', catId: 1, outfitId: 'outfit-a' },
+        { type: 'cat.outfit', catId: 3, outfitId: 'outfit-c' },
+      ],
+      T0 + 5,
+      levelUps,
+    );
+  }
+
+  const looks = (state: PresenterState, now: number) =>
+    presenter.present(state, now).catTiles.map((t) => [t.clip, t.border]);
+
+  it('plays the level-up clip in the old outfit, then shows the cat in its new outfit and border', () => {
+    const state = sessionEndedWithOutfitUnlocks();
+    expect(looks(state, T0 + 3_999)).toEqual([
+      ['/assets/cats/1/levelup.webm', { kind: 'solid', color: '#111111' }],
+      ['/assets/cats/2/levelup.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/3/levelup.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/4/default/idle.webm', { kind: 'solid', color: '#444444' }],
+    ]);
+    // All three clips end together; the unlocking cats appear in their new outfits at that moment.
+    expect(looks(state, T0 + 4_000)).toEqual([
+      ['/assets/cats/1/outfit-a/dance.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/2/outfit-a/sad.webm', { kind: 'solid', color: '#CBD5E1' }],
+      ['/assets/cats/3/outfit-c/sad.webm', { kind: 'gradient', colors: ['#F59E0B', '#EC4899', '#8B5CF6'] }],
+      ['/assets/cats/4/default/idle.webm', { kind: 'solid', color: '#444444' }],
+    ]);
+  });
+
   it('plays no level-up clip before any cat levels up', () => {
     const tiles = presenter.present(withSession('summary'), T0).catTiles;
     expect(tiles.map((t) => t.levelUp)).toEqual([false, false, false, false]);
   });
 });
+
+const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
+const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
+const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
+const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
+
+const giftReceived = (
+  nickname: string,
+  catId: 1 | 2 | 3 | 4 | null,
+  item: Extract<StageEvent, { type: 'gift.received' }>['item'],
+): StageEvent => ({ type: 'gift.received', userId: `id-${nickname}`, nickname, catId, item });
+
+/** Every toast's text and kind, shown or queued, oldest first. */
+const allToasts = (state: PresenterState, now = T0) => {
+  const { visible, queued } = presenter.present(state, now).toasts;
+  return [...visible, ...queued].map(({ kind, text }) => ({ kind, text }));
+};
 
 const joined = (nickname: string, catId: 1 | 2 | 3 | 4 = 1, switched = false): StageEvent => ({
   type: 'team.joined',
@@ -674,6 +828,82 @@ describe('stage presenter: toasts', () => {
     expect(texts(state, T0 + 12_999)).toEqual(['E vào đội Cam']);
   });
 
+  it('keeps at most six toasts waiting, dropping the oldest waiting gift toast for a new one', () => {
+    // Three shown, then six waiting: a full queue.
+    const gift = (n: string) => giftReceived(`Viewer-${n}`, 1, kibble);
+    let state = feed(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map(gift), T0, withSession('lobby'));
+    state = presenter.receive(state, gift('J'), T0 + 100);
+    const givers = (toasts: { text: string }[]) => toasts.map((t) => /Viewer-(\w)/.exec(t.text)?.[1]).join('');
+    const { visible, queued } = presenter.present(state, T0 + 100).toasts;
+    expect(givers(visible)).toEqual('ABC');
+    // D, the oldest waiting gift toast, is dropped for J.
+    expect(givers(queued)).toEqual('EFGHIJ');
+  });
+
+  it('moves the toasts behind a dropped one up, so the queue never waits longer than six turns', () => {
+    const gifts = Array.from({ length: 30 }, (_, i) => giftReceived(`V${i}`, 1, kibble));
+    const state = feed(gifts, T0, withSession('lobby'));
+    // Three shown now, then six more in two turns of three seconds: the strip is empty after 9 s.
+    expect(presenter.present(state, T0).toasts.queued).toHaveLength(6);
+    expect(allToasts(state, T0 + 6_000).map((t) => t.text)).toEqual([
+      'Cam được ăn hạt khô của bạn V27',
+      'V28 mời Cam một phần hạt khô',
+      'Cam đang thưởng thức hạt khô từ V29',
+    ]);
+    expect(allToasts(state, T0 + 9_000)).toEqual([]);
+  });
+
+  it('never drops a level-up or team join toast; a gift toast gives way to them', () => {
+    let state = withSession('summary');
+    const gifts = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((n) => giftReceived(n, 1, kibble));
+    state = feed(gifts, T0, state);
+    state = feed(
+      [
+        { type: 'cat.levelup', catId: 1, level: 2, outfitId: 'outfit-a' },
+        joined('Lan', 2),
+        { type: 'cat.levelup', catId: 3, level: 3, outfitId: null },
+      ],
+      T0 + 100,
+      state,
+    );
+    const queued = presenter.present(state, T0 + 100).toasts.queued.map((t) => t.kind);
+    expect(queued).toEqual(['gift', 'gift', 'gift', 'levelUp', 'join', 'levelUp']);
+  });
+
+  it('still accepts level-up and join toasts when every waiting toast is one, and drops a new gift toast', () => {
+    let state = withSession('summary');
+    state = feed(
+      Array.from({ length: 9 }, (_, i) => joined(`P${i}`)),
+      T0,
+      state,
+    );
+    state = feed(
+      [{ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }, giftReceived('Lan', 1, kibble)],
+      T0 + 100,
+      state,
+    );
+    const queued = presenter.present(state, T0 + 100).toasts.queued.map((t) => t.kind);
+    expect(queued).toEqual(['join', 'join', 'join', 'join', 'join', 'join', 'levelUp']);
+  });
+
+  it('drops waiting follow toasts like gift toasts', () => {
+    let state = feed(
+      Array.from({ length: 9 }, (_, i) => ({ type: 'viewer.followed', userId: `u${i}`, nickname: `F${i}` }) as const),
+      T0,
+      withSession('lobby'),
+    );
+    state = presenter.receive(state, joined('Lan'), T0 + 100);
+    const { queued } = presenter.present(state, T0 + 100).toasts;
+    expect(queued.map((t) => t.text)).toEqual([
+      'F4 vừa theo dõi kênh',
+      'F5 vừa theo dõi kênh',
+      'F6 vừa theo dõi kênh',
+      'F7 vừa theo dõi kênh',
+      'F8 vừa theo dõi kênh',
+      'Lan vào đội Cam',
+    ]);
+  });
+
   it.each<[string, StageEvent, string, string]>([
     ['team switch', joined('Lan', 2, true), 'switch', 'Lan chuyển sang đội Xam'],
     [
@@ -701,7 +931,13 @@ describe('stage presenter: toasts', () => {
       'reminder',
       'An, Binh và 2 bạn khác: comment 1–4 để vào đội nhé',
     ],
-    ['level-up line', { type: 'cat.levelup', catId: 3, level: 4 }, 'levelUp', 'Mun lên cấp 4!'],
+    ['level-up line', { type: 'cat.levelup', catId: 3, level: 4, outfitId: null }, 'levelUp', 'Mun lên cấp 4!'],
+    [
+      'level-up line that unlocks an outfit',
+      { type: 'cat.levelup', catId: 3, level: 4, outfitId: 'outfit-b' },
+      'levelUp',
+      'Mun lên cấp 4, mặc đồ mới!',
+    ],
   ])('shows a %s as a toast', (_name, event, kind, text) => {
     const state = feed([event], T0, withSession('summary'));
     expect(presenter.present(state, T0).toasts.visible).toEqual([
@@ -741,6 +977,92 @@ describe('stage presenter: toasts', () => {
       withSession('lobby'),
     );
     expect(presenter.present(state, T0).toasts).toEqual({ visible: [], queued: [] });
+  });
+});
+
+describe('stage presenter: gift toasts', () => {
+  it.each<[string, StageEvent, string]>([
+    ['food', giftReceived('Lan', 1, kibble), 'Cam được ăn hạt khô của bạn Lan'],
+    ['toy', giftReceived('Lan', 2, yarn), 'Xam được chơi cuộn len của bạn Lan'],
+    ['grooming', giftReceived('Lan', 3, spa), 'Mun được spa nhờ bạn Lan'],
+  ])('thanks the giver of a %s item, naming the cat and the item', (_name, event, text) => {
+    expect(allToasts(feed([event], T0, withSession('answering')))).toEqual([{ kind: 'gift', text }]);
+  });
+
+  it('thanks the giver of a room event for the whole room', () => {
+    expect(allToasts(feed([giftReceived('Lan', 2, fishRain)], T0, withSession('intermission')))).toEqual([
+      { kind: 'roomEvent', text: 'Mưa cá! Cả 4 mèo cảm ơn bạn Lan' },
+    ]);
+  });
+
+  it('thanks a viewer without a team and reminds them how to join', () => {
+    expect(allToasts(feed([giftReceived('Lan', null, null)], T0, withSession('lobby')))).toEqual([
+      { kind: 'gift', text: 'Cảm ơn bạn Lan! Comment 1–4 để vào đội nhé' },
+    ]);
+  });
+
+  it('rotates the lines of each category on its own, starting over after the last', () => {
+    const state = feed(
+      [
+        giftReceived('A', 1, kibble),
+        giftReceived('B', 1, kibble),
+        giftReceived('C', 2, yarn),
+        giftReceived('D', 1, kibble),
+        giftReceived('E', 1, kibble),
+        giftReceived('F', 2, yarn),
+      ],
+      T0,
+      withSession('lobby'),
+    );
+    expect(allToasts(state).map((t) => t.text)).toEqual([
+      'Cam được ăn hạt khô của bạn A',
+      'B mời Cam một phần hạt khô',
+      'Xam được chơi cuộn len của bạn C',
+      'Cam đang thưởng thức hạt khô từ D',
+      'Cam được ăn hạt khô của bạn E',
+      'F mang cuộn len tới cho Xam',
+    ]);
+  });
+
+  it('rotates room event and no-team lines too', () => {
+    const state = feed(
+      [
+        giftReceived('A', 1, fishRain),
+        giftReceived('B', 3, fishRain),
+        giftReceived('C', null, null),
+        giftReceived('D', null, null),
+      ],
+      T0,
+      withSession('lobby'),
+    );
+    expect(allToasts(state).map((t) => t.text)).toEqual([
+      'Mưa cá! Cả 4 mèo cảm ơn bạn A',
+      'B mở Mưa cá cho cả phòng!',
+      'Cảm ơn bạn C! Comment 1–4 để vào đội nhé',
+      'D ơi, cảm ơn bạn nhiều! Comment 1–4 để vào đội nhé',
+    ]);
+  });
+
+  it.each<[string, StageEvent, string]>([
+    ['care item', giftReceived(LONG_NAME, 1, kibble), `Cam được ăn hạt khô của bạn ${LONG_NAME_CUT}`],
+    ['room event', giftReceived(LONG_NAME, 1, fishRain), `Mưa cá! Cả 4 mèo cảm ơn bạn ${LONG_NAME_CUT}`],
+    ['no-team gift', giftReceived(LONG_NAME, null, null), `Cảm ơn bạn ${LONG_NAME_CUT}! Comment 1–4 để vào đội nhé`],
+  ])('cuts a long nickname to 16 characters plus "…" in a %s toast', (_name, event, text) => {
+    expect(texts(feed([event], T0, withSession('lobby')), T0)).toEqual([text]);
+  });
+
+  it('never asks for gifts in any gift line', () => {
+    const lines = [
+      ...(['food', 'toy', 'grooming'] as const).flatMap((category) =>
+        locale.gift[category].map((line) => line('Cam', 'hạt khô', 'Lan')),
+      ),
+      ...locale.gift.roomEvent.map((line) => line('Mưa cá', 'Lan')),
+      ...locale.gift.noTeam.map((line) => locale.gift.withJoinReminder(line('Lan'))),
+    ];
+    expect(lines.length).toBeGreaterThanOrEqual(11);
+    for (const line of lines) {
+      expect(line).not.toMatch(/tặng|quà|donate|gift|xin|hãy|nữa|thêm/i);
+    }
   });
 });
 

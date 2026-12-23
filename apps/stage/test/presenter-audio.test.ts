@@ -15,7 +15,7 @@ const T0 = 1_000_000;
 
 const presenter = createStagePresenter(
   {
-    toasts: { maxVisible: 3, seconds: 3 },
+    toasts: { maxVisible: 3, seconds: 3, maxQueued: 6 },
     catClips: { levelUpClipSeconds: 4 },
     content: {
       nicknameMaxChars: 16,
@@ -40,7 +40,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       levelStartExp: 0,
       nextLevelExp: 1415,
       outfitId: 'default',
-      states: ['idle', 'dance', 'sad'],
+      outfits: [{ id: 'default', unlockLevel: 1, border: '#111111', states: ['idle', 'dance', 'sad'] }],
     })),
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
     viewers: 0,
@@ -200,9 +200,9 @@ describe('stage presenter: SFX cues', () => {
     stage.receive({ type: 'session.state', session: session('summary') }, T0);
 
     const fired = [
-      ...stage.receive({ type: 'cat.levelup', catId: 1, level: 2 }, T0),
-      ...stage.receive({ type: 'cat.levelup', catId: 3, level: 4 }, T0 + 1),
-      ...stage.receive({ type: 'cat.levelup', catId: 4, level: 2 }, T0 + 2),
+      ...stage.receive({ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }, T0),
+      ...stage.receive({ type: 'cat.levelup', catId: 3, level: 4, outfitId: null }, T0 + 1),
+      ...stage.receive({ type: 'cat.levelup', catId: 4, level: 2, outfitId: null }, T0 + 2),
     ];
 
     expect(fired).toEqual(['levelUp']);
@@ -210,10 +210,10 @@ describe('stage presenter: SFX cues', () => {
 
   it("plays the level-up cue again for the next session's level-ups", () => {
     const stage = stageInLobby();
-    stage.receive({ type: 'cat.levelup', catId: 1, level: 2 }, T0);
+    stage.receive({ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }, T0);
     stage.receive({ type: 'session.state', session: session('idle') }, T0 + 60_000);
 
-    expect(stage.receive({ type: 'cat.levelup', catId: 1, level: 3 }, T0 + 900_000)).toEqual(['levelUp']);
+    expect(stage.receive({ type: 'cat.levelup', catId: 1, level: 3, outfitId: null }, T0 + 900_000)).toEqual(['levelUp']);
   });
 
   it('replays nothing for an overlay opened mid-round, then ticks the seconds still to come', () => {

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { catIdSchema } from './cat-manifest.js';
+import { UNKNOWN_GIFT_ID, type KnownGift } from './gift-config.js';
 import { liveEventSchema } from './live-events.js';
 
 /**
@@ -21,6 +23,12 @@ export const hostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('setMusic'), enabled: z.boolean() }),
   /** Master volume, 0–1: multiplies the music's and every SFX cue's own volume. */
   z.object({ type: z.literal('setMasterVolume'), volume: z.number().min(0).max(1) }),
+  /**
+   * "Kết nối lại": stops and restarts the bridge once it gave up reconnecting.
+   * Core handles it outside the session, in every state, and refuses it while
+   * the bridge still retries on its own (`canRestartBridge`).
+   */
+  z.object({ type: z.literal('restartBridge') }),
 ]);
 export type HostCommand = z.infer<typeof hostCommandSchema>;
 
@@ -42,6 +50,30 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
    * some right and some wrong, before the answer window closes.
    */
   z.object({ type: z.literal('admin.simulateAnswers') }),
+  /**
+   * Admin only, mock bridge only: one finished gift streak of `repeatCount`
+   * gifts. `catId` picks a fake giver in that team (who comments the team
+   * number first); null picks a fake giver without a team. An unknown gift
+   * uses an id no config lists, such as 0.
+   */
+  z.object({
+    type: z.literal('admin.simulateGift'),
+    gift: z.object({
+      giftId: z.number().int().nonnegative(),
+      giftName: z.string().min(1),
+      diamonds: z.number().int().nonnegative(),
+    }),
+    repeatCount: z.number().int().positive(),
+    catId: catIdSchema.nullable(),
+  }),
+  /**
+   * Admin only, mock bridge only ("Mưa quà"): `count` new fake viewers each
+   * join a random team and send one random gift, configured or unknown, at once.
+   */
+  z.object({
+    type: z.literal('admin.simulateGiftRain'),
+    count: z.number().int().min(1).max(200),
+  }),
   /** Stage only: the browser refused to play the overlay's audio (autoplay policy). */
   z.object({ type: z.literal('stage.audioBlocked') }),
   /** Stage only: the overlay's audio plays again after a block. */
@@ -50,3 +82,17 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export type ClientRole = Extract<ClientMessage, { type: 'hello' }>['role'];
+export type SimulatedGift = Extract<ClientMessage, { type: 'admin.simulateGift' }>['gift'];
+
+/** Name the simulator gives a gift no config lists. */
+export const UNKNOWN_GIFT_NAME = 'Unknown gift';
+
+/** A configured gift as the simulator sends it, at its configured price. */
+export function simulatedGift({ giftId, name, diamonds }: KnownGift): SimulatedGift {
+  return { giftId, giftName: name, diamonds };
+}
+
+/** A gift no config lists, worth `diamonds` each, so core tiers it by diamonds. */
+export function unknownSimulatedGift(diamonds: number): SimulatedGift {
+  return { giftId: UNKNOWN_GIFT_ID, giftName: UNKNOWN_GIFT_NAME, diamonds };
+}

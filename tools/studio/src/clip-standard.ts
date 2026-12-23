@@ -16,4 +16,8 @@ export const PLACEHOLDER_SECONDS: Record<CatClipState, number> = {
   idle: 5,
   dance: 6,
   sad: 3,
+  // Care clips loop for as long as core plays the care action (`care.actionSeconds`).
+  eat: 4,
+  play: 4,
+  groom: 4,
 };

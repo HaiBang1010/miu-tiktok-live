@@ -1,0 +1,19 @@
+{
+  "items": [
+    { "id": "food-kibble", "category": "food", "tier": 1, "name": "hạt khô" },
+    { "id": "food-pate", "category": "food", "tier": 2, "name": "pate" },
+    { "id": "food-salmon", "category": "food", "tier": 3, "name": "cá hồi" },
+    { "id": "food-seafood-platter", "category": "food", "tier": 4, "name": "mâm hải sản" },
+    { "id": "toy-yarn", "category": "toy", "tier": 1, "name": "cuộn len" },
+    { "id": "toy-feather-wand", "category": "toy", "tier": 2, "name": "cần câu lông" },
+    { "id": "toy-carton-box", "category": "toy", "tier": 3, "name": "hộp carton" },
+    { "id": "toy-scratching-tower", "category": "toy", "tier": 4, "name": "tháp cào móng" },
+    { "id": "grooming-petting", "category": "grooming", "tier": 1, "name": "vuốt ve" },
+    { "id": "grooming-brushing", "category": "grooming", "tier": 2, "name": "chải lông" },
+    { "id": "grooming-bubble-bath", "category": "grooming", "tier": 3, "name": "tắm bọt" },
+    { "id": "grooming-spa", "category": "grooming", "tier": 4, "name": "spa" },
+    { "id": "room-fish-rain", "category": "roomEvent", "name": "Mưa cá" },
+    { "id": "room-buffet", "category": "roomEvent", "name": "Tiệc buffet" },
+    { "id": "room-disco", "category": "roomEvent", "name": "Disco" }
+  ]
+}

@@ -11,7 +11,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Project
 
-Miu Arena is a TikTok LIVE quiz game that runs locally on one Mac. Four AI cats represent four teams; viewers join a team and answer questions through comments, gifts change how the cats look, and team points become cat EXP that persists across streams. Full design: [docs/Miu Arena — Kiến trúc & Setup.md](docs/Miu%20Arena%20—%20Kiến%20trúc%20&%20Setup.md).
+Miu Arena is a TikTok LIVE quiz game that runs locally on one Mac. Four AI cats represent four teams; viewers join a team and answer questions through comments, gifts make their team's cat eat, play or get groomed, and team points become cat EXP that persists across streams and unlocks new outfits. Full design: [docs/Miu Arena — Kiến trúc & Setup.md](docs/Miu%20Arena%20—%20Kiến%20trúc%20&%20Setup.md).
 
 Component code names: `miu-bridge` (reads the live), `miu-core` (game engine), `miu-stage` (overlay), `miu-admin` (control panel), `miu-studio` (clip tooling).
 
@@ -19,7 +19,7 @@ Component code names: `miu-bridge` (reads the live), `miu-core` (game engine), `
 
 pnpm monorepo, TypeScript everywhere, Node.js 22 LTS.
 
-- `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm` (xstate and SQLite land in week 2). Contains the bridge adapters in `src/bridge/` (`tiktok.ts`, `mock.ts`).
+- `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm`. Contains the bridge adapters in `src/bridge/`: `tiktok.ts` (read-only, the only module importing `tiktok-live-connector`) and `mock.ts` (admin simulation and recording replay).
 - `apps/stage`: Vite + React + `zustand`, 1080×1920 overlay with its own background (`?transparent=1` drops it). Cat clips play in DOM `<video>` elements; PixiJS arrives with the prop images feature. Layout, safe area and toasts live in `config/stage.json`, music and SFX in `config/audio.json`; dev aids are `?guides=1`, `?debug=1`, `?transparent=1`, never on the live URL.
 - `apps/admin`: Vite + React + Tailwind.
 - `packages/shared`: event types (`LiveEvent`, `StageEvent`) and shared constants.
@@ -47,7 +47,8 @@ pnpm studio:check         # confirm every clip in the cat manifest exists at 720
 - **No AI calls at runtime.** Questions and cat clips are generated and approved offline; the live path never calls an AI API.
 - **Read-only TikTok access.** Never send comments or perform actions with a logged-in session.
 - **No webcam, no voice, no TTS.** All information reaches viewers as overlay text, visuals, background music and SFX.
-- **Gifts never change quiz scores.** They only change the cats' looks and state.
+- **Gifts never change points, cat EXP, player EXP or outfits.** They only trigger a care action for the giver's cat, or a room event for all four cats.
+- **Outfits come only from cat levels.** A cat wears the highest outfit its level unlocks (`unlockLevel` in `config/cats.json`).
 - **Identify players by TikTok `userId`**, never by nickname.
 - Game rules (round timings, points, level thresholds, gift tiers) live in `config/*.json`, not in code constants.
 - Filter banned words before showing any nickname or chat text on the overlay.
