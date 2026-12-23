@@ -1,0 +1,20 @@
+{
+  "knownGifts": [
+    { "giftId": 5655, "name": "Rose", "diamonds": 1, "itemId": "food-kibble" },
+    { "giftId": 5269, "name": "TikTok", "diamonds": 1, "itemId": "grooming-petting" },
+    { "giftId": 5487, "name": "Finger Heart", "diamonds": 5, "itemId": "toy-yarn" },
+    { "giftId": 5658, "name": "Perfume", "diamonds": 20, "itemId": "grooming-brushing" },
+    { "giftId": 5879, "name": "Doughnut", "diamonds": 30, "itemId": "food-pate" },
+    { "giftId": 5660, "name": "Hand Hearts", "diamonds": 100, "itemId": "toy-feather-wand" },
+    { "giftId": 6267, "name": "Corgi", "diamonds": 299, "itemId": "toy-carton-box" },
+    { "giftId": 7168, "name": "Money Gun", "diamonds": 500, "itemId": "food-seafood-platter" }
+  ],
+  "unknownGiftCategory": "food",
+  "tierBands": [
+    { "tier": 1, "minDiamonds": 1, "maxDiamonds": 9 },
+    { "tier": 2, "minDiamonds": 10, "maxDiamonds": 99 },
+    { "tier": 3, "minDiamonds": 100, "maxDiamonds": 499 },
+    { "tier": 4, "minDiamonds": 500, "maxDiamonds": 2999 }
+  ],
+  "roomEventMinDiamonds": 3000
+}

@@ -1,0 +1,136 @@
+import { z } from 'zod';
+import { parseConfig } from './parse-config.js';
+
+/**
+ * The item catalog (`config/items.json`) and the gift rules (`config/gifts.json`).
+ * A finished gift streak becomes one item for the giver's cat; see the gift
+ * resolution in core. Item names are shown to viewers, so they are Vietnamese.
+ */
+
+/** Item categories that become a care action for one cat. */
+export const CARE_CATEGORIES = ['food', 'toy', 'grooming'] as const;
+export type CareCategory = (typeof CARE_CATEGORIES)[number];
+export type ItemCategory = CareCategory | 'roomEvent';
+
+/** Tiers of the care items, smallest gift first. */
+export const ITEM_TIERS = [1, 2, 3, 4] as const;
+
+const itemIdSchema = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'item ids are lower-case slugs like "food-salmon"');
+
+const careItemSchema = z.object({
+  id: itemIdSchema,
+  category: z.enum(CARE_CATEGORIES),
+  tier: z.number().int().min(1).max(4),
+  /** Shown to viewers in the gift toast. */
+  name: z.string().min(1),
+});
+
+/** An item that makes all four cats react together; room events have no tier. */
+const roomEventItemSchema = z.object({
+  id: itemIdSchema,
+  category: z.literal('roomEvent'),
+  name: z.string().min(1),
+});
+
+const itemSchema = z.discriminatedUnion('category', [careItemSchema, roomEventItemSchema]);
+export type CareItem = z.infer<typeof careItemSchema>;
+export type RoomEventItem = z.infer<typeof roomEventItemSchema>;
+export type Item = z.infer<typeof itemSchema>;
+
+const uniqueBy = <T>(items: readonly T[], key: (item: T) => unknown) =>
+  new Set(items.map(key)).size === items.length;
+
+const itemsConfigSchema = z.object({
+  items: z
+    .array(itemSchema)
+    .refine((items) => uniqueBy(items, (i) => i.id), 'item ids must be unique')
+    .refine(
+      (items) =>
+        CARE_CATEGORIES.every((category) =>
+          ITEM_TIERS.every(
+            (tier) => items.filter((i) => i.category === category && i.tier === tier).length === 1,
+          ),
+        ),
+      'food, toy and grooming need exactly one item per category and tier (1–4)',
+    )
+    .refine((items) => items.some((i) => i.category === 'roomEvent'), 'at least one room event is needed'),
+});
+export type ItemsConfig = z.infer<typeof itemsConfigSchema>;
+
+/** Validates the item catalog; throws a readable error naming every invalid key. */
+export function parseItemsConfig(input: unknown, source = 'items.json'): ItemsConfig {
+  return parseConfig(itemsConfigSchema, input, source);
+}
+
+const knownGiftSchema = z.object({
+  /** TikTok's gift id. Positive, so the simulator's id 0 is always an unknown gift. */
+  giftId: z.number().int().positive(),
+  /** TikTok's gift name, for the host and the admin simulator. */
+  name: z.string().min(1),
+  /** Diamonds per gift as TikTok prices it; the admin simulator sends this. Live gifts carry their own. */
+  diamonds: z.number().int().positive(),
+  itemId: itemIdSchema,
+});
+export type KnownGift = z.infer<typeof knownGiftSchema>;
+
+/** Unknown gifts whose streak totals fall in `[minDiamonds, maxDiamonds]` get an item of `tier`. */
+const tierBandSchema = z
+  .object({
+    tier: z.number().int().min(1).max(4),
+    minDiamonds: z.number().int().positive(),
+    maxDiamonds: z.number().int().positive(),
+  })
+  .refine((band) => band.minDiamonds <= band.maxDiamonds, {
+    path: ['minDiamonds'],
+    message: 'minDiamonds must not exceed maxDiamonds',
+  });
+export type TierBand = z.infer<typeof tierBandSchema>;
+
+const giftsConfigSchema = (itemIds: ReadonlySet<string>) =>
+  z
+    .object({
+      knownGifts: z
+        .array(knownGiftSchema)
+        .refine((gifts) => uniqueBy(gifts, (g) => g.giftId), 'known gift ids must be unique')
+        .superRefine((gifts, ctx) => {
+          gifts.forEach((gift, i) => {
+            if (!itemIds.has(gift.itemId)) {
+              ctx.addIssue({
+                code: 'custom',
+                path: [i, 'itemId'],
+                message: `unknown item id "${gift.itemId}"`,
+              });
+            }
+          });
+        }),
+      /** The care category an unknown gift becomes, at the tier of its streak's diamonds. */
+      unknownGiftCategory: z.enum(CARE_CATEGORIES),
+      /** Diamond bands by streak total (diamonds × repeat count), lowest first. */
+      tierBands: z
+        .array(tierBandSchema)
+        .min(1)
+        .refine(
+          (bands) => bands.every((band, i) => i === 0 || band.minDiamonds === (bands[i - 1]?.maxDiamonds ?? 0) + 1),
+          'tier bands must be contiguous: each starts one diamond after the previous ends',
+        ),
+      /** A streak totalling this many diamonds or more is a room event. */
+      roomEventMinDiamonds: z.number().int().positive(),
+    })
+    .refine((config) => (config.tierBands.at(-1)?.maxDiamonds ?? 0) + 1 === config.roomEventMinDiamonds, {
+      path: ['tierBands'],
+      message: 'the last tier band must end one diamond below the room-event threshold',
+    });
+export type GiftsConfig = z.infer<ReturnType<typeof giftsConfigSchema>>;
+
+/** Validates the gift rules against the item catalog; throws a readable error naming every invalid key. */
+export function parseGiftsConfig(input: unknown, items: ItemsConfig, source = 'gifts.json'): GiftsConfig {
+  return parseConfig(giftsConfigSchema(new Set(items.items.map((i) => i.id))), input, source);
+}
+
+/** Everything gift resolution needs: the items and the gift rules. */
+export interface GiftCatalog {
+  items: Item[];
+  gifts: GiftsConfig;
+}
