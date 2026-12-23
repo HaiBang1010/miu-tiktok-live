@@ -23,12 +23,19 @@ import {
 import { openStore, type Store } from '../src/store/index.js';
 import { vi as locale } from '@miu/shared/i18n/vi';
 
+/** A cat's outfits as in the shipped manifest: default, then unlocks at levels 2, 4 and 7. */
+const outfitsFor = (color: string): CatConfig['outfits'] => [
+  { id: 'default', unlockLevel: 1, border: color, states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-a', unlockLevel: 2, border: '#CBD5E1', states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-b', unlockLevel: 4, border: '#FACC15', states: ['idle', 'dance', 'sad'] },
+  { id: 'outfit-c', unlockLevel: 7, border: ['#F59E0B', '#8B5CF6'], states: ['idle', 'dance', 'sad'] },
+];
+
 const cats: CatConfig[] = [
-  { id: 1, name: 'Cat 1', color: '#111111', states: ['idle', 'dance', 'sad'] },
-  { id: 2, name: 'Cat 2', color: '#222222', states: ['idle', 'dance', 'sad'] },
-  { id: 3, name: 'Cat 3', color: '#333333', states: ['idle', 'dance', 'sad'] },
-  // A cat whose manifest has no sad clip yet.
-  { id: 4, name: 'Cat 4', color: '#444444', states: ['idle', 'dance'] },
+  { id: 1, name: 'Cat 1', color: '#111111', outfits: outfitsFor('#111111') },
+  { id: 2, name: 'Cat 2', color: '#222222', outfits: outfitsFor('#222222') },
+  { id: 3, name: 'Cat 3', color: '#333333', outfits: outfitsFor('#333333') },
+  { id: 4, name: 'Cat 4', color: '#444444', outfits: outfitsFor('#444444') },
 ];
 
 const game = {
@@ -1019,14 +1026,10 @@ describe('GameEngine round result', () => {
     expect(ofType('cat.play').slice(4).map((e) => e.state)).toEqual(['idle', 'idle', 'idle', 'idle']);
   });
 
-  it('shows each cat in its default outfit with the clip states its manifest lists', () => {
+  it('shows each new cat in its default outfit, with every outfit its manifest lists', () => {
     const { engine } = setup();
-    expect(engine.snapshot().cats.map((c) => [c.id, c.outfitId, c.states])).toEqual([
-      [1, 'default', ['idle', 'dance', 'sad']],
-      [2, 'default', ['idle', 'dance', 'sad']],
-      [3, 'default', ['idle', 'dance', 'sad']],
-      [4, 'default', ['idle', 'dance']],
-    ]);
+    expect(engine.snapshot().cats.map((c) => c.outfitId)).toEqual(['default', 'default', 'default', 'default']);
+    expect(engine.snapshot().cats[3]?.outfits).toEqual(outfitsFor('#444444'));
   });
 
   it('tells the overlay which outfit each cat plays its clip in', () => {
@@ -1637,6 +1640,80 @@ describe('GameEngine progression', () => {
     expect(later.store.cats()[0]).toEqual({ id: 1, name: 'Cat 1', exp: 36, level: 3 });
     expect(later.ofType('cat.levelup')).toEqual([{ type: 'cat.levelup', catId: 1, level: 3 }]);
     expect(later.store.player('u1')).toMatchObject({ expTotal: 30, expWeek: 30 });
+  });
+
+  /** The shipped curve, 70 × n^1.55: level 2 at 205 EXP, level 4 at 601, level 7 at 1429. */
+  const shippedLevels = { levelBase: 70, levelExponent: 1.55 };
+
+  /**
+   * A database whose cats already have the given lifetime EXP, stored with a
+   * stale level 1 (as rows written under an older level curve would be).
+   */
+  function storeWithCatExp(exp: Record<1 | 2 | 3 | 4, number>): Store {
+    const store = openStore(':memory:');
+    store.syncQuestions(onlyQuestionOne);
+    store.loadCats(cats);
+    const sessionId = store.startSession(START - 60_000);
+    store.saveSession(
+      { sessionId, rounds: [], discardedRounds: [], memberships: [], players: [] },
+      {
+        endedAt: START - 30_000,
+        winnerCatIds: [],
+        cats: cats.map(({ id }) => ({ id, exp: exp[id], level: 1 })),
+        playerExp: [],
+        weekKey: thisWeek,
+      },
+    );
+    return store;
+  }
+
+  const looks = (snap: GameSnapshot) => snap.cats.map((c) => [c.id, c.level, c.outfitId]);
+
+  it.each([
+    [{ 1: 204, 2: 205, 3: 600, 4: 601 }, [[1, 1, 'default'], [2, 2, 'outfit-a'], [3, 3, 'outfit-a'], [4, 4, 'outfit-b']]],
+    [{ 1: 1428, 2: 1429, 3: 5_000, 4: 0 }, [[1, 6, 'outfit-b'], [2, 7, 'outfit-c'], [3, 15, 'outfit-c'], [4, 1, 'default']]],
+  ] as const)('dresses each cat in the outfit its level unlocks from its stored EXP %o', (exp, expected) => {
+    const store = storeWithCatExp(exp);
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(ctx.engine.snapshot())).toEqual(expected);
+
+    // Core restarts on the same database: the same levels and outfits, nothing else stored.
+    const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(later.engine.snapshot())).toEqual(expected);
+  });
+
+  it('dresses a cat in its new outfit once a session takes it across level 2, and keeps it after a restart', () => {
+    // Cat 1 is 18 EXP short of level 2 (205); team 1 wins one round for 15 × 1.2 = 18 EXP.
+    const store = storeWithCatExp({ 1: 187, 2: 590, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    const initial = ctx.engine.snapshot();
+    expect(looks(initial)).toEqual([[1, 1, 'default'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+
+    playOneRoundAndEnd(ctx);
+
+    expect(looks(ctx.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+    expect(ctx.ofType('cats.updated').at(-1)?.cats[0]?.outfitId).toBe('outfit-a');
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+
+    // Back to idle after the summary: cat 1 plays its clips in the new outfit.
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.ofType('cat.play').filter((e) => e.catId === 1).at(-1)).toEqual({
+      type: 'cat.play',
+      catId: 1,
+      state: 'idle',
+      outfitId: 'outfit-a',
+    });
+
+    const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    expect(looks(later.engine.snapshot())).toEqual([[1, 2, 'outfit-a'], [2, 3, 'outfit-a'], [3, 1, 'default'], [4, 1, 'default']]);
+  });
+
+  it('does not count a stored level from an older curve as a level-up', () => {
+    // Stored at level 1 but 300 EXP is level 2 on the shipped curve: no level-up at End for it.
+    const store = storeWithCatExp({ 1: 0, 2: 300, 3: 0, 4: 0 });
+    const ctx = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
+    playOneRoundAndEnd(ctx);
+    expect(ctx.ofType('cat.levelup')).toEqual([]);
   });
 
   it('writes the session, its rounds, answers and memberships at End', () => {

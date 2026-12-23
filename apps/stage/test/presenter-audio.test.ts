@@ -40,7 +40,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       levelStartExp: 0,
       nextLevelExp: 1415,
       outfitId: 'default',
-      states: ['idle', 'dance', 'sad'],
+      outfits: [{ id: 'default', unlockLevel: 1, border: '#111111', states: ['idle', 'dance', 'sad'] }],
     })),
     teams: CAT_IDS.map((catId) => ({ catId, members: 0 })),
     viewers: 0,

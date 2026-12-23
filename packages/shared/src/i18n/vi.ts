@@ -100,6 +100,8 @@ export const vi = {
     dance: 'Nhảy',
     sad: 'Buồn',
     levelUp: 'Lên cấp',
+    /** Third line on the clips of an outfit unlocked by levelling up: the level it unlocks at. */
+    outfit: (unlockLevel: number) => `Đồ cấp ${unlockLevel}`,
   },
   toast: {
     follow: (nickname: string) => `${nickname} vừa theo dõi kênh`,

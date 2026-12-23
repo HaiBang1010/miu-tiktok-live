@@ -564,6 +564,33 @@ body {
 }
 
 /* While the level-up clip plays, the tile glows in its team colour. */
+/*
+ * An outfit with a gradient border: the tile drops its own border and a ring of
+ * the same width is drawn just inside its edge, so the layout does not move and
+ * the ring follows the rounded corners (border-image would not).
+ */
+.cat-tile-gradient-border {
+  border-width: 0;
+  padding: 16px;
+}
+
+.cat-tile-gradient-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 4px solid transparent;
+  border-radius: inherit;
+  background: var(--tile-border) border-box;
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
 .cat-tile-level-up {
   animation: cat-tile-level-up 1s ease-in-out infinite alternate;
 }
