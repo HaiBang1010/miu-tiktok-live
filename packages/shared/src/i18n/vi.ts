@@ -72,6 +72,11 @@ export const vi = {
     restart: 'Kết nối lại',
   },
   /** The host's audio controls (admin panel). */
+  /** Admin's gift simulator. */
+  giftSimulator: {
+    /** Many fake viewers send random gifts at once, to test the care action queues. */
+    rain: 'Mưa quà',
+  },
   audioControls: {
     title: 'Âm thanh',
     music: 'Nhạc nền',

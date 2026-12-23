@@ -69,6 +69,13 @@ function restartBridge(): Promise<void> {
 /** Simulated answers all arrive at least this long before the answer window closes. */
 const SIMULATED_ANSWER_MARGIN_MS = 1000;
 
+/** The configured gifts a gift rain picks from, besides unknown ones. */
+const rainGifts = config.gifts.gifts.knownGifts.map(({ giftId, name, diamonds }) => ({
+  giftId,
+  giftName: name,
+  diamonds,
+}));
+
 function sendError(socket: WebSocket, message: string): void {
   socket.send(JSON.stringify({ error: message }));
 }
@@ -136,6 +143,7 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
     case 'admin.simulate':
     case 'admin.simulateViewers':
     case 'admin.simulateGift':
+    case 'admin.simulateGiftRain':
     case 'admin.simulateAnswers': {
       if (hub.roleOf(socket) !== 'admin') {
         sendError(socket, 'admin commands require role admin');
@@ -155,6 +163,9 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
           return;
         case 'admin.simulateGift':
           bridge.simulateGift(message.gift, message.repeatCount, message.catId);
+          return;
+        case 'admin.simulateGiftRain':
+          bridge.simulateGiftRain(message.count, rainGifts);
           return;
         case 'admin.simulateAnswers': {
           const open = engine.openQuestion();

@@ -67,6 +67,33 @@ describe('MockBridge', () => {
     ]);
   });
 
+  const rainGifts = [
+    { giftId: 5655, giftName: 'Rose', diamonds: 1 },
+    { giftId: 7168, giftName: 'Money Gun', diamonds: 500 },
+  ];
+
+  it('makes a gift rain: many new fake viewers each join a team and send one random gift at once', async () => {
+    const events: LiveEvent[] = [];
+    const bridge = new MockBridge(seeded(3));
+    await bridge.start((e) => events.push(e));
+    events.length = 0;
+
+    bridge.simulateGiftRain(40, rainGifts);
+
+    const gifts = events.filter((e) => e.type === 'gift');
+    expect(gifts).toHaveLength(40);
+    expect(new Set(gifts.map((g) => g.userId)).size).toBe(40);
+    expect(gifts.every((g) => g.streakEnded && g.repeatCount >= 1)).toBe(true);
+    // Configured gifts and unknown ones (id 0), with no time between them.
+    expect(new Set(gifts.map((g) => g.giftId))).toEqual(new Set([5655, 7168, 0]));
+    // Each giver comments a team number just before their gift.
+    for (const gift of gifts) {
+      const comment = events[events.indexOf(gift) - 1];
+      expect(comment).toMatchObject({ type: 'chat', userId: gift.userId, text: expect.stringMatching(/^[1-4]$/) });
+    }
+    expect(events.filter((e) => e.type === 'viewers').at(-1)).toMatchObject({ count: 40 });
+  });
+
   it('simulates viewers that each join the room, then comment a team number', async () => {
     vi.useFakeTimers();
     const events: LiveEvent[] = [];

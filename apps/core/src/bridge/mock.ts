@@ -6,6 +6,12 @@ const MAX_JOIN_DELAY_MS = 3000;
 const CORRECT_SHARE = 0.6;
 /** What a simulated viewer comments on a fill-in question when guessing wrong. */
 const WRONG_GUESS = 'not sure';
+/** A gift id no config lists (configured ids are positive), so core treats the gift as unknown. */
+const UNKNOWN_GIFT_ID = 0;
+/** Diamonds per gift of the unknown gifts in a gift rain: one per tier band, and a room event. */
+const RAIN_UNKNOWN_DIAMONDS = [1, 10, 100, 500, 3000];
+/** Longest gift streak in a gift rain. */
+const RAIN_MAX_REPEAT = 3;
 
 /** What the simulation needs to know about the open question to answer it. */
 export type SimulatedQuestion =
@@ -84,6 +90,36 @@ export class MockBridge implements LiveBridge {
       this.emit({ type: 'chat', userId, nickname, avatar: '', text: String(catId), ts: Date.now() });
     }
     this.emit({ type: 'gift', userId, nickname, ...gift, repeatCount, streakEnded: true, ts: Date.now() });
+  }
+
+  /**
+   * "Mưa quà": `count` new fake viewers each enter the room, comment a random
+   * team number and send one finished gift streak, all at once. Each gift is
+   * one of `knownGifts` or an unknown gift, picked at random.
+   */
+  simulateGiftRain(count: number, knownGifts: readonly SimulatedGift[]): void {
+    this.viewers += count;
+    this.emit({ type: 'viewers', count: this.viewers, ts: Date.now() });
+    for (let i = 0; i < count; i++) {
+      const n = this.nextViewerId++;
+      const userId = `mock-${n}`;
+      const nickname = `viewer_${String(n).padStart(3, '0')}`;
+      const team = String(1 + this.pick(4));
+      const gift = knownGifts[this.pick(knownGifts.length + 1)] ?? {
+        giftId: UNKNOWN_GIFT_ID,
+        giftName: 'Unknown gift',
+        diamonds: RAIN_UNKNOWN_DIAMONDS[this.pick(RAIN_UNKNOWN_DIAMONDS.length)] ?? 1,
+      };
+      const repeatCount = 1 + this.pick(RAIN_MAX_REPEAT);
+      this.emit({ type: 'roomJoin', userId, nickname, ts: Date.now() });
+      this.emit({ type: 'chat', userId, nickname, avatar: '', text: team, ts: Date.now() });
+      this.emit({ type: 'gift', userId, nickname, ...gift, repeatCount, streakEnded: true, ts: Date.now() });
+    }
+  }
+
+  /** A random whole number from 0 to `n - 1`. */
+  private pick(n: number): number {
+    return Math.floor(this.random() * n);
   }
 
   /**
