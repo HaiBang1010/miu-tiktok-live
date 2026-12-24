@@ -15,6 +15,7 @@ import {
   DEFAULT_OUTFIT_ID,
   type GameSnapshot,
   isRoomEvent,
+  itemPicturePath,
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
@@ -196,7 +197,19 @@ export interface CatTileView {
   answered: number | null;
   /** The team's round score once the round result is in (reveal, celebrate); null otherwise. */
   roundScore: number | null;
+  /** The item picture shown in the clip's corner while a care action plays; null otherwise. */
+  prop: PropView | null;
 }
+
+/** The picture of the item a cat's care action is for. */
+export interface PropView {
+  itemId: string;
+  /** Served by core (and proxied by the dev stage). */
+  url: string;
+}
+
+/** Play states that show the item of their care action; a room event's dance shows none. */
+const PROP_STATES: ReadonlySet<CatPlayState> = new Set(['eat', 'play', 'groom']);
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
 export interface PresenterState {
@@ -568,8 +581,15 @@ function catTiles(snapshot: GameSnapshot, levelingUp: LevelingUp): CatTileView[]
       // Until round.closed arrives the round is still in its answer window, as in the content zone.
       answered: round && !round.result ? round.answeredByTeam[cat.id] : null,
       roundScore: round?.result ? round.result.teamScores[cat.id] : null,
+      prop: levelUp ? null : propFor(play, snapshot.catItems[cat.id]),
     };
   });
+}
+
+/** The prop a care action shows: its item's picture, while the cat plays a care clip. */
+function propFor(play: CatPlayState, itemId: string | null): PropView | null {
+  if (itemId === null || !PROP_STATES.has(play)) return null;
+  return { itemId, url: `/${itemPicturePath(itemId)}` };
 }
 
 function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {
