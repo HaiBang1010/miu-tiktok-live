@@ -14,6 +14,13 @@ export interface CareAction {
   itemId: string;
 }
 
+/** A room event received: numbered from 1 in the order they arrive since core started. */
+export interface RoomEventTurn {
+  id: number;
+  /** The room-event item. */
+  itemId: string;
+}
+
 export interface CareActionsOptions {
   clock: Clock;
   /** Care actions one cat can have waiting, not counting the one playing. */
@@ -22,6 +29,10 @@ export interface CareActionsOptions {
   actionMs: number;
   /** A cat started or stopped a care action; `playing(catId)` says which, if any. */
   changed: (catId: CatId) => void;
+  /** All four cats started dancing to a room event (after `changed` for each). */
+  roomEventStarted: (roomEvent: RoomEventTurn) => void;
+  /** The cats stopped dancing to a room event: it ran its length, or the game's own moment cut it short. */
+  roomEventEnded: (roomEvent: RoomEventTurn) => void;
 }
 
 /**
@@ -37,8 +48,11 @@ export class CareActions {
   private readonly timers = byTeam((): TimerHandle | null => null);
   /** The one timer of the room event all four cats are dancing to. */
   private roomEventTimer: TimerHandle | null = null;
-  /** Room events waiting, by item id, oldest first; they go ahead of every queue. */
-  private readonly roomEvents: string[] = [];
+  /** Room events waiting, oldest first; they go ahead of every queue. */
+  private readonly roomEvents: RoomEventTurn[] = [];
+  /** The room event all four cats are dancing to; null when none. */
+  private dancingTo: RoomEventTurn | null = null;
+  private nextRoomEventId = 1;
   /** Set through the game's own moments (celebration, summary), when nothing plays. */
   private held = false;
 
@@ -62,7 +76,8 @@ export class CareActions {
 
   /** Queues a room event ahead of every care action waiting; a full queue never refuses one. */
   addRoomEvent(itemId: string): void {
-    this.roomEvents.push(itemId);
+    this.roomEvents.push({ id: this.nextRoomEventId, itemId });
+    this.nextRoomEventId += 1;
     this.advance();
   }
 
@@ -73,12 +88,15 @@ export class CareActions {
   hold(): void {
     this.held = true;
     const stopped = CAT_IDS.filter((catId) => this.current[catId] !== null);
+    const cutShort = this.dancingTo;
     if (this.roomEventTimer !== null) {
       this.options.clock.clearTimeout(this.roomEventTimer);
       this.roomEventTimer = null;
+    }
+    if (cutShort) {
       // The room event goes back to the front of the waiting room events.
-      const dancing = CAT_IDS.map((catId) => this.current[catId]).find((action) => action?.state === 'dance');
-      if (dancing) this.roomEvents.unshift(dancing.itemId);
+      this.roomEvents.unshift(cutShort);
+      this.dancingTo = null;
     }
     for (const catId of stopped) {
       const action = this.current[catId];
@@ -89,6 +107,7 @@ export class CareActions {
       this.current[catId] = null;
     }
     for (const catId of stopped) this.options.changed(catId);
+    if (cutShort) this.options.roomEventEnded(cutShort);
   }
 
   /** The game's own moment is over: what was waiting plays again. */
@@ -105,27 +124,30 @@ export class CareActions {
   private advance(): CatId[] {
     if (this.held) return [];
     const free = CAT_IDS.filter((catId) => this.current[catId] === null);
-    let started: CatId[];
     const roomEvent = this.roomEvents[0];
     if (roomEvent !== undefined) {
       // Free cats wait for the others, so that all four dance together.
       if (free.length < CAT_IDS.length) return [];
       this.roomEvents.shift();
-      for (const catId of CAT_IDS) this.current[catId] = { state: 'dance', itemId: roomEvent };
+      this.dancingTo = roomEvent;
+      for (const catId of CAT_IDS) this.current[catId] = { state: 'dance', itemId: roomEvent.itemId };
       this.roomEventTimer = this.options.clock.setTimeout(() => {
         this.roomEventTimer = null;
+        this.dancingTo = null;
+        this.options.roomEventEnded(roomEvent);
         this.finish(CAT_IDS);
       }, this.options.actionMs);
-      started = [...CAT_IDS];
-    } else {
-      started = free.filter((catId) => this.queues[catId].length > 0);
-      for (const catId of started) {
-        this.current[catId] = this.queues[catId].shift() ?? null;
-        this.timers[catId] = this.options.clock.setTimeout(() => {
-          this.timers[catId] = null;
-          this.finish([catId]);
-        }, this.options.actionMs);
-      }
+      for (const catId of CAT_IDS) this.options.changed(catId);
+      this.options.roomEventStarted(roomEvent);
+      return [...CAT_IDS];
+    }
+    const started = free.filter((catId) => this.queues[catId].length > 0);
+    for (const catId of started) {
+      this.current[catId] = this.queues[catId].shift() ?? null;
+      this.timers[catId] = this.options.clock.setTimeout(() => {
+        this.timers[catId] = null;
+        this.finish([catId]);
+      }, this.options.actionMs);
     }
     for (const catId of started) this.options.changed(catId);
     return started;

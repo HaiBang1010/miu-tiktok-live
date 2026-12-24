@@ -1,5 +1,5 @@
 import type { CareClipState, CatOutfit } from './cat-manifest.js';
-import type { Item } from './gift-config.js';
+import type { Item, RoomEffect } from './gift-config.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
@@ -196,6 +196,26 @@ export interface HeadKeeperView {
   correctAnswers: number;
 }
 
+/**
+ * A room event the four cats are dancing to: the stage plays its effect
+ * behind the panels and cat tiles from `startedAt` until `endsAt`
+ * (`care.actionSeconds` later), unless the game's own moment cuts it short.
+ */
+export interface RoomEventView {
+  /**
+   * Numbered from 1 in the order room events arrive since core started. A
+   * room event cut short plays again later in full with the same id.
+   */
+  id: number;
+  /** The room-event item. */
+  itemId: string;
+  effect: RoomEffect;
+  /** Epoch ms. */
+  startedAt: number;
+  /** Epoch ms. */
+  endsAt: number;
+}
+
 /** Full state sent to a client when it connects or detects a `seq` gap. */
 export interface GameSnapshot {
   cats: CatView[];
@@ -211,6 +231,8 @@ export interface GameSnapshot {
   catPlay: Record<CatId, CatPlayState>;
   /** The item of the care action each cat is playing (a room event's item while it dances for one); null otherwise. */
   catItems: Record<CatId, string | null>;
+  /** The room event the four cats are dancing to; null otherwise. */
+  roomEvent: RoomEventView | null;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
   /** Waiting for the host to resume or end a session left unfinished; null otherwise. */
@@ -287,6 +309,13 @@ export type StageEvent =
    * null for a game state.
    */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string; itemId: string | null }
+  /**
+   * All four cats started dancing to a room event (sent after their `cat.play`):
+   * the stage plays its effect and the `roomEvent` SFX.
+   */
+  | { type: 'roomEvent.started'; roomEvent: RoomEventView }
+  /** The cats stopped dancing to room event `id`: it ran its length, or celebrate or summary cut it short. */
+  | { type: 'roomEvent.ended'; id: number }
   /**
    * The week's head keepers, refreshed on entering `idle`, `lobby` and
    * `summary` (the summary counts the session that just ended).

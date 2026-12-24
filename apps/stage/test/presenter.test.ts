@@ -68,6 +68,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     },
     catPlay: byTeam(() => 'idle' as const),
     catItems: byTeam((): string | null => null),
+    roomEvent: null,
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
