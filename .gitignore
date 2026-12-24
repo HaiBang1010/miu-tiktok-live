@@ -11,6 +11,9 @@ assets/cats/**/*.webm
 # Item pictures (placeholders from pnpm studio:placeholders, and the real AI pictures) stay off the public repo
 assets/items/*
 !assets/items/.gitkeep
+# Room-event effect pictures, likewise
+assets/effects/*
+!assets/effects/.gitkeep
 # Generated placeholder sounds (pnpm studio:placeholders); licensed sounds stay off the public repo too
 assets/sfx/*
 !assets/sfx/.gitkeep

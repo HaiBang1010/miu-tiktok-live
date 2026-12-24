@@ -4,7 +4,7 @@ import { expectedClips, type CatManifestEntry, type Item } from '@miu/shared';
 import { z } from 'zod';
 import { CLIP_FPS, CLIP_SIZE, ITEM_PICTURE_SIZE } from './clip-standard.js';
 import { ffprobePath, runTool, type FfmpegBinaries } from './ffmpeg.js';
-import { expectedItemPictures } from './item-pictures.js';
+import { expectedEffectPictures, expectedItemPictures } from './item-pictures.js';
 
 export interface CheckOptions extends FfmpegBinaries {
   cats: readonly CatManifestEntry[];
@@ -133,11 +133,12 @@ const pictureProbeSchema = z.object({
 const ALPHA_PIXEL_FORMATS: ReadonlySet<string> = new Set(['rgba', 'rgba64be', 'rgba64le', 'ya8', 'ya16be', 'ya16le']);
 
 /**
- * Checks that every food, toy and grooming item has its picture: a PNG with an
- * alpha channel at 512×512. Lists every problem found, never stopping at the first.
+ * Checks that every food, toy and grooming item has its picture, and every
+ * room-event effect picture exists: each a PNG with an alpha channel at
+ * 512×512. Lists every problem found (item pictures first), never stopping at the first.
  */
-export async function checkItemPictures(options: PictureCheckOptions): Promise<CheckReport> {
-  const pictures = expectedItemPictures(options.items);
+export async function checkPictures(options: PictureCheckOptions): Promise<CheckReport> {
+  const pictures = [...expectedItemPictures(options.items), ...expectedEffectPictures()];
   const failures: CheckFailure[] = [];
   const size = ITEM_PICTURE_SIZE;
 
@@ -178,7 +179,7 @@ export async function checkItemPictures(options: PictureCheckOptions): Promise<C
 }
 
 /**
- * The report `pnpm studio:check` prints for the clips and the item pictures,
+ * The report `pnpm studio:check` prints for the clips and the pictures,
  * and its exit code: 1 when anything failed.
  */
 export function checkSummary(reports: { clips: CheckReport; pictures: CheckReport }): {
@@ -187,7 +188,7 @@ export function checkSummary(reports: { clips: CheckReport; pictures: CheckRepor
 } {
   const { clips, pictures } = reports;
   const failures = [...clips.failures, ...pictures.failures];
-  const checked = `${clips.checked} clips and ${pictures.checked} item pictures`;
+  const checked = `${clips.checked} clips and ${pictures.checked} pictures`;
   if (failures.length === 0) return { exitCode: 0, lines: [`All ${checked} pass.`] };
   return {
     exitCode: 1,

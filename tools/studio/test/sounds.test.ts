@@ -14,6 +14,7 @@ const audio: AudioConfig = {
     reveal: { file: 'assets/sfx/reveal.wav', volume: 1 },
     roundWinner: { file: 'assets/sfx/winner.wav', volume: 1 },
     levelUp: { file: 'assets/sfx/nested/level-up.ogg', volume: 1 },
+    roomEvent: { file: 'assets/sfx/room-event.wav', volume: 1 },
   },
   countdownTickSeconds: 5,
   defaults: { musicOn: true, masterVolume: 1 },
@@ -47,6 +48,7 @@ describe('placeholder sound generator', () => {
       'assets/sfx/reveal.wav',
       'assets/sfx/winner.wav',
       'assets/sfx/nested/level-up.ogg',
+      'assets/sfx/room-event.wav',
     ]);
   });
 
@@ -55,7 +57,7 @@ describe('placeholder sound generator', () => {
 
     const loop = probe(join(rootDir, 'assets/sfx/loop.wav'));
     expect(loop.seconds).toBeGreaterThanOrEqual(4);
-    for (const file of ['open.wav', 'tick.wav', 'reveal.wav', 'winner.wav']) {
+    for (const file of ['open.wav', 'tick.wav', 'reveal.wav', 'winner.wav', 'room-event.wav']) {
       const beep = probe(join(rootDir, 'assets/sfx', file));
       expect(beep.seconds, file).toBeGreaterThan(0);
       expect(beep.seconds, file).toBeLessThanOrEqual(1.5);

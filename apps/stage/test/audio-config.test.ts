@@ -7,7 +7,7 @@ describe('audio config', () => {
     const audio = parseAudioConfig(shipped);
     expect(audio.music.volume).toBe(0.4);
     expect(Object.keys(audio.cues).sort()).toEqual(
-      ['countdownTick', 'levelUp', 'questionOpen', 'reveal', 'roundWinner'].sort(),
+      ['countdownTick', 'levelUp', 'questionOpen', 'reveal', 'roomEvent', 'roundWinner'].sort(),
     );
     for (const cue of Object.values(audio.cues)) expect(cue.volume).toBe(1);
     expect(audio.countdownTickSeconds).toBe(5);
@@ -21,10 +21,12 @@ describe('audio config', () => {
     cues: { ...valid.cues, reveal: { ...valid.cues.reveal, ...cue } },
   });
   const { reveal: _reveal, ...cuesWithoutReveal } = valid.cues;
+  const { roomEvent: _roomEvent, ...cuesWithoutRoomEvent } = valid.cues;
 
   it.each([
     ['a missing music section', { ...valid, music: undefined }],
     ['a missing cue', { ...valid, cues: cuesWithoutReveal }],
+    ['no room-event cue', { ...valid, cues: cuesWithoutRoomEvent }],
     ['an unknown cue', { ...valid, cues: { ...valid.cues, applause: valid.cues.reveal } }],
     ['a volume above 1', withCue({ volume: 1.5 })],
     ['a negative volume', withCue({ volume: -0.1 })],

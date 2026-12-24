@@ -948,7 +948,7 @@ describe('stage presenter: level-up clips', () => {
 const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
 const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
 const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
-const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
+const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' } as const;
 
 const giftReceived = (
   nickname: string,

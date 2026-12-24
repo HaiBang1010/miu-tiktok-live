@@ -9,7 +9,7 @@ import type { AudioSettings } from './stage-events.js';
  */
 
 /** Moments the stage plays an SFX for; the stage presenter decides when each fires. */
-export const SFX_CUES = ['questionOpen', 'countdownTick', 'reveal', 'roundWinner', 'levelUp'] as const;
+export const SFX_CUES = ['questionOpen', 'countdownTick', 'reveal', 'roundWinner', 'levelUp', 'roomEvent'] as const;
 export type SfxCue = (typeof SFX_CUES)[number];
 
 /** Folder that holds every sound, relative to the repo root (and to the served URL root). */
