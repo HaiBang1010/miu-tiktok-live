@@ -13,11 +13,15 @@ import {
   type CatView,
   type ChoiceLetter,
   DEFAULT_OUTFIT_ID,
+  effectPicturePath,
   type GameSnapshot,
   isRoomEvent,
+  type Item,
   itemPicturePath,
   type LiveEvent,
   type PlayerResultView,
+  type RoomEffect,
+  ROOM_EFFECT_PICTURES,
   type RoundView,
   type SessionState,
   type SfxCue,
@@ -137,6 +141,8 @@ export interface StageView {
     /** Waiting for a free slot, in the order they will be shown. */
     queued: ToastView[];
   };
+  /** The room-event effect playing behind the panels and cat tiles; null when none. */
+  roomEffect: RoomEffectView | null;
   /** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
   audio: AudioSettings;
   /** For the debug panel. */
@@ -146,6 +152,17 @@ export interface StageView {
     bridge: BridgeView | undefined;
     viewers: number;
   };
+}
+
+/** A room event's background effect, playing from `startedAt` until `endsAt` (epoch ms). */
+export interface RoomEffectView {
+  /** The room event's id: a new id is a new effect, started over. */
+  id: number;
+  kind: RoomEffect;
+  startedAt: number;
+  endsAt: number;
+  /** URLs of the pictures the effect draws (served by core); empty for an effect of drawn shapes. */
+  pictures: string[];
 }
 
 /** Until the stage has heard from core, no music. */
@@ -244,6 +261,8 @@ export interface PresenterState {
   giftLines: Record<GiftLine, number>;
   /** The session state on screen and when the stage saw it begin; its pages count from then. */
   stateSince: { state: SessionState; at: number } | null;
+  /** The id of the last room event whose cue played; a room event cut short and started again stays silent. */
+  cuedRoomEvent: number | null;
 }
 
 /**
@@ -254,6 +273,8 @@ export interface PresenterState {
 export function createStagePresenter(
   stageConfig: Pick<StageConfig, 'toasts' | 'content' | 'catClips'>,
   audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
+  /** The item catalog (`config/items.json`): the buffet effect draws its food pictures. */
+  items: readonly Item[],
 ) {
   const { toasts: toastConfig, content: contentConfig } = stageConfig;
   const toastMs = toastConfig.seconds * 1000;
@@ -261,6 +282,15 @@ export function createStagePresenter(
   const pageMs = contentConfig.pageSeconds * 1000;
   /** Cuts a nickname so one long name cannot break the layout. */
   const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
+  const effectPictures: Record<RoomEffect, string[]> = {
+    fishRain: ROOM_EFFECT_PICTURES.fishRain.map(effectPictureUrl),
+    // Confetti with the food the cats eat, rising.
+    buffet: [
+      ...ROOM_EFFECT_PICTURES.buffet.map(effectPictureUrl),
+      ...items.filter((item) => item.category === 'food').map((item) => `/${itemPicturePath(item.id)}`),
+    ],
+    disco: ROOM_EFFECT_PICTURES.disco.map(effectPictureUrl),
+  };
   const initial: PresenterState = {
     snapshot: undefined,
     toasts: [],
@@ -273,6 +303,7 @@ export function createStagePresenter(
     levelUps: null,
     giftLines: { food: 0, toy: 0, grooming: 0, roomEvent: 0, noTeam: 0 },
     stateSince: null,
+    cuedRoomEvent: null,
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -292,6 +323,7 @@ export function createStagePresenter(
       snapshot,
       debugEvents,
       pendingCues,
+      cuedRoomEvent: cuedRoomEventAfter(state.cuedRoomEvent, event),
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, joinsBatch, now),
@@ -338,6 +370,7 @@ export function createStagePresenter(
       },
       contentZone: snapshot ? contentZone(snapshot, state, now) : { mode: 'blank' },
       catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
+      roomEffect: roomEffect(snapshot, now),
       toasts: {
         visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
         queued: state.toasts.filter((t) => t.shownAt > now).map(toView),
@@ -437,6 +470,14 @@ export function createStagePresenter(
     }
   }
 
+  /** The effect of the room event the cats dance to, until its end. */
+  function roomEffect(snapshot: GameSnapshot | undefined, now: number): RoomEffectView | null {
+    const roomEvent = snapshot?.roomEvent;
+    if (!roomEvent || now >= roomEvent.endsAt) return null;
+    const { id, effect, startedAt, endsAt } = roomEvent;
+    return { id, kind: effect, startedAt, endsAt, pictures: effectPictures[effect] };
+  }
+
   /** Pages alternate every `pageSeconds` from when the state began, starting on the state's own page. */
   function onSecondPage(stateSince: PresenterState['stateSince'], now: number): boolean {
     if (!stateSince) return false;
@@ -527,6 +568,10 @@ export function createStagePresenter(
   return { initial, receive, present, takeCues };
 }
 
+function effectPictureUrl(name: string): string {
+  return `/${effectPicturePath(name)}`;
+}
+
 /** The level-up batch after an event; `joinsBatch` says whether a level-up joins the current batch. */
 function levelUpsAfter(
   state: PresenterState,
@@ -573,9 +618,22 @@ function cuesFor(event: StageEvent, state: PresenterState, joinsBatch: boolean):
     case 'cat.levelup':
       // One cue per level-up batch.
       return joinsBatch ? [] : ['levelUp'];
+    case 'roomEvent.started':
+      // One cue per room event, as its effect starts: not again when a dance cut short starts over.
+      return event.roomEvent.id === state.cuedRoomEvent ? [] : ['roomEvent'];
     default:
       return [];
   }
+}
+
+/**
+ * The room event whose cue has played: the one starting, or for a snapshot the
+ * one already dancing (its effect shows without a sound).
+ */
+function cuedRoomEventAfter(current: number | null, event: StageEvent): number | null {
+  if (event.type === 'roomEvent.started') return event.roomEvent.id;
+  if (event.type === 'state.snapshot') return event.snapshot.roomEvent?.id ?? current;
+  return current;
 }
 
 /** Starts the page count over whenever the session state on screen changes. */

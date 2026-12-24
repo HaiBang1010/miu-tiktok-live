@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
+import { EffectsLayer } from './EffectsLayer';
 import { PropsLayer } from './PropsLayer';
 import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
 import { useStage } from './store';
@@ -337,6 +338,9 @@ export function App() {
           : `linear-gradient(${background.angle}deg, ${background.from}, ${background.to})`,
       }}
     >
+      {/* First, so every zone (panels, toasts, cat tiles) is drawn over it. */}
+      <EffectsLayer effect={view.roomEffect} width={stage.width} height={stage.height} />
+
       <Zone name="header" rect={zones.header}>
         <div className="game-name">{vi.gameName}</div>
         {view.header.roundNumber !== null && (

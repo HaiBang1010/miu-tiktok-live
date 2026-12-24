@@ -3,9 +3,10 @@ import type { SocketStatus } from '@miu/shared/ws-client';
 import { create } from 'zustand';
 import { audioConfig } from './audio-config';
 import { stageConfig } from './config';
+import { items } from './items';
 import { createStagePresenter, type PresenterState, type StageView } from './presenter';
 
-const presenter = createStagePresenter(stageConfig, audioConfig);
+const presenter = createStagePresenter(stageConfig, audioConfig, items);
 
 /** How often the overlay redraws for countdowns and toast expiry. */
 const TICK_MS = 250;

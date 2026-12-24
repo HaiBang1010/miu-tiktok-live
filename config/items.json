@@ -12,8 +12,8 @@
     { "id": "grooming-brushing", "category": "grooming", "tier": 2, "name": "chải lông" },
     { "id": "grooming-bubble-bath", "category": "grooming", "tier": 3, "name": "tắm bọt" },
     { "id": "grooming-spa", "category": "grooming", "tier": 4, "name": "spa" },
-    { "id": "room-fish-rain", "category": "roomEvent", "name": "Mưa cá" },
-    { "id": "room-buffet", "category": "roomEvent", "name": "Tiệc buffet" },
-    { "id": "room-disco", "category": "roomEvent", "name": "Disco" }
+    { "id": "room-fish-rain", "category": "roomEvent", "name": "Mưa cá", "effect": "fishRain" },
+    { "id": "room-buffet", "category": "roomEvent", "name": "Tiệc buffet", "effect": "buffet" },
+    { "id": "room-disco", "category": "roomEvent", "name": "Disco", "effect": "disco" }
   ]
 }

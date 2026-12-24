@@ -17,7 +17,7 @@ const items = {
     { id: 'grooming-2', category: 'grooming', tier: 2, name: 'chải lông' },
     { id: 'grooming-3', category: 'grooming', tier: 3, name: 'tắm bọt' },
     { id: 'grooming-4', category: 'grooming', tier: 4, name: 'spa' },
-    { id: 'room-1', category: 'roomEvent', name: 'Mưa cá' },
+    { id: 'room-1', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' },
   ],
 };
 
@@ -39,7 +39,7 @@ describe('items config', () => {
   it('accepts food, toy and grooming items in tiers 1–4 and room events without a tier', () => {
     const parsed = parseItemsConfig(items);
     expect(parsed.items).toHaveLength(13);
-    expect(parsed.items.at(-1)).toEqual({ id: 'room-1', category: 'roomEvent', name: 'Mưa cá' });
+    expect(parsed.items.at(-1)).toEqual({ id: 'room-1', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' });
   });
 
   it.each([
@@ -60,6 +60,16 @@ describe('items config', () => {
       'one item per category and tier',
     ],
     ['no room event', { items: items.items.filter((i) => i.category !== 'roomEvent') }, 'room event'],
+    [
+      'a room event without an effect',
+      { items: [...items.items, { id: 'room-2', category: 'roomEvent', name: 'x' }] },
+      'effect',
+    ],
+    [
+      'a room event with an unknown effect',
+      { items: [...items.items, { id: 'room-2', category: 'roomEvent', name: 'x', effect: 'fireworks' }] },
+      'effect',
+    ],
     [
       'an unknown category',
       { items: [...items.items, { id: 'hat-1', category: 'outfit', tier: 1, name: 'x' }] },
@@ -123,6 +133,11 @@ describe('gifts config', () => {
       'Mưa cá',
       'Tiệc buffet',
       'Disco',
+    ]);
+    expect(shipped.items.flatMap((i) => (i.category === 'roomEvent' ? [i.effect] : []))).toEqual([
+      'fishRain',
+      'buffet',
+      'disco',
     ]);
     expect(shipped.rules.tierBands).toEqual(bands);
     expect(shipped.rules.roomEventMinDiamonds).toBe(3000);

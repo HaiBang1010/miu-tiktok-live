@@ -16,9 +16,9 @@ const items = parseItemsConfig({
     { id: 'brushing', category: 'grooming', tier: 2, name: 'chải lông' },
     { id: 'bath', category: 'grooming', tier: 3, name: 'tắm bọt' },
     { id: 'spa', category: 'grooming', tier: 4, name: 'spa' },
-    { id: 'fish-rain', category: 'roomEvent', name: 'Mưa cá' },
-    { id: 'buffet', category: 'roomEvent', name: 'Tiệc buffet' },
-    { id: 'disco', category: 'roomEvent', name: 'Disco' },
+    { id: 'fish-rain', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' },
+    { id: 'buffet', category: 'roomEvent', name: 'Tiệc buffet', effect: 'buffet' },
+    { id: 'disco', category: 'roomEvent', name: 'Disco', effect: 'disco' },
   ],
 });
 
@@ -89,6 +89,7 @@ describe('resolveGift', () => {
       id: 'fish-rain',
       category: 'roomEvent',
       name: 'Mưa cá',
+      effect: 'fishRain',
     });
   });
 

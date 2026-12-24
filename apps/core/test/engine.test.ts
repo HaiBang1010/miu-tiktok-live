@@ -2443,6 +2443,68 @@ describe('GameEngine care actions', () => {
     for (const catId of [2, 3, 4]) expect(playsOf(catId)).toEqual(['dance', 'idle']);
   });
 
+  it('announces the room event with its effect when the four cats start dancing, for the action length', () => {
+    const { engine, send, ofType } = withTeams({ u1: 1, u2: 2 });
+    send('u1', 'food');
+    vi.advanceTimersByTime(1_000);
+    send('u2', 'roomEvent');
+    // Cat 1 is still eating: nothing is announced until all four dance.
+    expect(ofType('roomEvent.started')).toEqual([]);
+    expect(engine.snapshot().roomEvent).toBeNull();
+
+    vi.advanceTimersByTime(3_000);
+    const startedAt = Date.now();
+    const roomEvent = { id: 1, itemId: 'room-fish-rain', effect: 'fishRain', startedAt, endsAt: startedAt + 4_000 };
+    expect(ofType('roomEvent.started')).toEqual([{ type: 'roomEvent.started', roomEvent }]);
+    expect(engine.snapshot().roomEvent).toEqual(roomEvent);
+
+    vi.advanceTimersByTime(3_999);
+    expect(ofType('roomEvent.ended')).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(ofType('roomEvent.ended')).toEqual([{ type: 'roomEvent.ended', id: 1 }]);
+    expect(engine.snapshot().roomEvent).toBeNull();
+  });
+
+  it("announces each room event with its own item's effect, one after another", () => {
+    const { send, ofType } = withTeams({ u1: 1 });
+    send('u1', 'roomEvent');
+    send('u1', 'roomEvent');
+    send('u1', 'roomEvent');
+    vi.advanceTimersByTime(12_000);
+
+    expect(ofType('roomEvent.started').map((e) => [e.roomEvent.id, e.roomEvent.itemId, e.roomEvent.effect])).toEqual([
+      [1, 'room-fish-rain', 'fishRain'],
+      [2, 'room-buffet', 'buffet'],
+      [3, 'room-disco', 'disco'],
+    ]);
+    expect(ofType('roomEvent.ended').map((e) => e.id)).toEqual([1, 2, 3]);
+  });
+
+  it('ends the effect when the celebration cuts the dance short, and announces the same room event again with the dance', () => {
+    const { engine, chat, send, ofType } = withTeams({ u1: 1, u2: 2 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(23_000);
+    send('u2', 'roomEvent');
+    vi.advanceTimersByTime(1_000);
+    expect(engine.snapshot().session.state).toBe('celebrate');
+    expect(ofType('roomEvent.ended')).toEqual([{ type: 'roomEvent.ended', id: 1 }]);
+    expect(engine.snapshot().roomEvent).toBeNull();
+
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    const startedAt = Date.now();
+    expect(ofType('roomEvent.started').at(-1)?.roomEvent).toEqual({
+      id: 1,
+      itemId: 'room-fish-rain',
+      effect: 'fishRain',
+      startedAt,
+      endsAt: startedAt + 4_000,
+    });
+    expect(ofType('roomEvent.started')).toHaveLength(2);
+  });
+
   it('adds a room event even when a queue is full, and plays room events one after another', () => {
     const { engine, send } = withTeams({ u1: 1, u2: 2 });
     for (let i = 0; i < 7; i += 1) send('u1', 'food');

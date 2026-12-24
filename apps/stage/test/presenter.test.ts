@@ -5,6 +5,8 @@ import {
   type CatOutfit,
   type CatView,
   type GameSnapshot,
+  type Item,
+  type RoomEventView,
   type RoundView,
   type SessionState,
   type StageEvent,
@@ -68,6 +70,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     },
     catPlay: byTeam(() => 'idle' as const),
     catItems: byTeam((): string | null => null),
+    roomEvent: null,
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
@@ -101,9 +104,18 @@ const contentConfig = {
   summaryPlayers: 3,
 };
 
+/** The food items the buffet effect draws, and one item of each other kind. */
+const ITEMS: Item[] = [
+  { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' },
+  { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' },
+  { id: 'food-salmon', category: 'food', tier: 3, name: 'cá hồi' },
+  { id: 'room-buffet', category: 'roomEvent', name: 'Tiệc buffet', effect: 'buffet' },
+];
+
 const presenter = createStagePresenter(
   { toasts: toastConfig, content: contentConfig, catClips: { levelUpClipSeconds: 4 } },
   { countdownTickSeconds: 5 },
+  ITEMS,
 );
 
 /** Feeds `events` to a fresh presenter, all at `now`. */
@@ -948,7 +960,7 @@ describe('stage presenter: level-up clips', () => {
 const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
 const yarn = { id: 'toy-yarn', category: 'toy', tier: 1, name: 'cuộn len' } as const;
 const spa = { id: 'grooming-spa', category: 'grooming', tier: 4, name: 'spa' } as const;
-const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá' } as const;
+const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' } as const;
 
 const giftReceived = (
   nickname: string,
@@ -972,6 +984,68 @@ const joined = (nickname: string, catId: 1 | 2 | 3 | 4 = 1, switched = false): S
 
 const texts = (state: PresenterState, now: number) =>
   presenter.present(state, now).toasts.visible.map((t) => t.text);
+
+describe('stage presenter: room-event effect', () => {
+  const roomEvent = (overrides: Partial<RoomEventView> = {}): RoomEventView => ({
+    id: 1,
+    itemId: 'room-fish-rain',
+    effect: 'fishRain',
+    startedAt: T0,
+    endsAt: T0 + 8_000,
+    ...overrides,
+  });
+
+  it('shows no effect until a room event starts', () => {
+    expect(presenter.present(withSession('answering'), T0).roomEffect).toBeNull();
+  });
+
+  it('plays the effect from the start of the room event for exactly its length', () => {
+    const state = feed([{ type: 'roomEvent.started', roomEvent: roomEvent() }], T0, withSession('answering'));
+
+    const effect = { id: 1, kind: 'fishRain', startedAt: T0, endsAt: T0 + 8_000, pictures: ['/assets/effects/fish.png'] };
+    expect(presenter.present(state, T0).roomEffect).toEqual(effect);
+    expect(presenter.present(state, T0 + 7_999).roomEffect).toEqual(effect);
+    expect(presenter.present(state, T0 + 8_000).roomEffect).toBeNull();
+  });
+
+  it('draws confetti and the food pictures for a buffet, and shapes only for disco', () => {
+    const buffet = feed(
+      [{ type: 'roomEvent.started', roomEvent: roomEvent({ itemId: 'room-buffet', effect: 'buffet' }) }],
+      T0,
+      withSession('intermission'),
+    );
+    expect(presenter.present(buffet, T0).roomEffect?.pictures).toEqual([
+      '/assets/effects/confetti.png',
+      '/assets/items/food-kibble.png',
+      '/assets/items/food-salmon.png',
+    ]);
+
+    const disco = feed(
+      [{ type: 'roomEvent.started', roomEvent: roomEvent({ itemId: 'room-disco', effect: 'disco' }) }],
+      T0,
+      withSession('intermission'),
+    );
+    expect(presenter.present(disco, T0).roomEffect).toMatchObject({ kind: 'disco', pictures: [] });
+  });
+
+  it('stops the effect when the dance is cut short', () => {
+    const state = feed(
+      [
+        { type: 'roomEvent.started', roomEvent: roomEvent() },
+        { type: 'roomEvent.ended', id: 1 },
+      ],
+      T0 + 1_000,
+      withSession('reveal'),
+    );
+    expect(presenter.present(state, T0 + 1_000).roomEffect).toBeNull();
+  });
+
+  it('plays the effect of a room event already dancing when the stage connects', () => {
+    const state = withSession('idle', { roomEvent: roomEvent({ startedAt: T0 - 3_000, endsAt: T0 + 5_000 }) });
+    expect(presenter.present(state, T0 + 4_999).roomEffect).toMatchObject({ id: 1, kind: 'fishRain' });
+    expect(presenter.present(state, T0 + 5_000).roomEffect).toBeNull();
+  });
+});
 
 describe('stage presenter: toasts', () => {
   it('shows a team join for the configured time, then drops it', () => {

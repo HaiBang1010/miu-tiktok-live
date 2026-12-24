@@ -20,6 +20,7 @@ import {
   type PlayerResultView,
   type LiveEvent,
   type RoundResultView,
+  type RoomEventView,
   type RoundView,
   type SessionResultView,
   type SessionState,
@@ -225,6 +226,8 @@ export class GameEngine {
   private lostRounds: number[] = [];
   /** The host's music switch and master volume; kept in memory only. */
   private audio: AudioSettings;
+  /** The room event the four cats are dancing to; null otherwise. */
+  private roomEvent: RoomEventView | null = null;
   /** Room events shown since core started; picks the next one in rotation. */
   private roomEventTurn = 0;
   /** Stages whose browser currently blocks their audio. */
@@ -240,6 +243,20 @@ export class GameEngine {
       maxQueued: deps.game.care.maxQueuedActions,
       actionMs: deps.game.care.actionSeconds * 1000,
       changed: (catId) => this.showCat(catId),
+      roomEventStarted: ({ id, itemId }) => {
+        const item = deps.gifts.items.find((i) => i.id === itemId);
+        // Only room-event items are ever queued as room events.
+        if (!item || !isRoomEvent(item)) return;
+        const startedAt = deps.clock.now();
+        const endsAt = startedAt + deps.game.care.actionSeconds * 1000;
+        this.roomEvent = { id, itemId, effect: item.effect, startedAt, endsAt };
+        deps.emit({ type: 'roomEvent.started', roomEvent: this.roomEvent });
+      },
+      roomEventEnded: ({ id }) => {
+        if (this.roomEvent?.id !== id) return;
+        this.roomEvent = null;
+        deps.emit({ type: 'roomEvent.ended', id });
+      },
     });
     const stored = new Map(deps.store.loadCats(deps.cats).map((cat) => [cat.id, cat]));
     // Levels are recomputed from lifetime EXP, so a change of level curve never leaves a stale level.
@@ -457,6 +474,7 @@ export class GameEngine {
       leaderboard: this.leaderboard,
       catPlay: { ...this.catPlay },
       catItems: { ...this.catItems },
+      roomEvent: this.roomEvent,
       sessionResult: this.sessionResult,
       unfinishedSession: this.unfinishedView(),
       warnings: [...this.warnings.values()],
