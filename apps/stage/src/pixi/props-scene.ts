@@ -46,7 +46,7 @@ const POP_FROM = 0.4;
 export function createPropsScene(app: Application, config: StageConfig['props']): PixiScene<PropSlot[]> {
   const slots = new Map<CatId, SlotState>();
   const warned = new Set<string>();
-  let current: PropSlot[] = [];
+  let destroyed = false;
 
   const slotFor = (catId: CatId): SlotState => {
     const existing = slots.get(catId);
@@ -101,7 +101,6 @@ export function createPropsScene(app: Application, config: StageConfig['props'])
 
   return {
     update(input) {
-      current = input;
       for (const slot of input) {
         const state = slotFor(slot.catId);
         const { square } = slot;
@@ -119,8 +118,7 @@ export function createPropsScene(app: Application, config: StageConfig['props'])
         Assets.load<Texture>(url).then(
           (texture) => {
             // The care action may have ended, or another begun, while the picture loaded.
-            const latest = current.find((s) => s.catId === slot.catId)?.prop?.itemId ?? null;
-            if (latest !== itemId || state.itemId !== itemId || state.sprite) return;
+            if (destroyed || state.itemId !== itemId || state.sprite) return;
             show(state, texture);
           },
           (error: unknown) => {
@@ -132,6 +130,7 @@ export function createPropsScene(app: Application, config: StageConfig['props'])
       }
     },
     destroy() {
+      destroyed = true;
       app.ticker.remove(tick);
       for (const state of slots.values()) state.container.destroy({ children: true });
       slots.clear();
