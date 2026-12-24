@@ -12,7 +12,15 @@ describe('stage config', () => {
     expect(parseStageConfig(shipped).catClips).toEqual({ levelUpClipSeconds: 4 });
   });
 
+  it("pops a 96px item picture into the clip square's bottom-right corner, 8px in, over a quarter second", () => {
+    expect(parseStageConfig(shipped).props).toEqual({ size: 96, margin: 8, popInMs: 250 });
+  });
+
   it.each([
+    ['a missing props section', { ...shipped, props: undefined }],
+    ['a zero prop size', { ...shipped, props: { size: 0, margin: 8, popInMs: 250 } }],
+    ['a negative prop margin', { ...shipped, props: { size: 96, margin: -1, popInMs: 250 } }],
+    ['a missing prop pop-in time', { ...shipped, props: { size: 96, margin: 8 } }],
     ['a missing toasts section', { ...shipped, toasts: undefined }],
     ['no visible toasts', { ...shipped, toasts: { maxVisible: 0, seconds: 3, maxQueued: 6 } }],
     ['a fractional toast cap', { ...shipped, toasts: { maxVisible: 2.5, seconds: 3, maxQueued: 6 } }],

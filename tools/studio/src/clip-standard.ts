@@ -21,3 +21,10 @@ export const PLACEHOLDER_SECONDS: Record<CatClipState, number> = {
   play: 4,
   groom: 4,
 };
+
+/**
+ * The item picture standard from the design doc ("Ảnh đạo cụ"): a still PNG
+ * with an alpha channel, 512×512, the item centred with about 8% margin.
+ */
+export const ITEM_PICTURE_SIZE = 512;
+export const ITEM_PICTURE_MARGIN = 0.08;

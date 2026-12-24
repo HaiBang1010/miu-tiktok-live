@@ -7,6 +7,13 @@ const CARE_CLIPS: Record<CareCategory, CareClipState> = { food: 'eat', toy: 'pla
 /** What a cat shows while a care action plays: its care clip, or the dance of a room event. */
 export type CareActionState = CareClipState | 'dance';
 
+/** A care action playing or waiting: the clip it shows and the item it is for. */
+export interface CareAction {
+  state: CareActionState;
+  /** The item given: a care item, or the room event the cats dance for. */
+  itemId: string;
+}
+
 export interface CareActionsOptions {
   clock: Clock;
   /** Care actions one cat can have waiting, not counting the one playing. */
@@ -24,21 +31,21 @@ export interface CareActionsOptions {
  * Through the game's own moments (`hold` to `release`) nothing plays.
  */
 export class CareActions {
-  private readonly queues = byTeam((): CareClipState[] => []);
-  private readonly current = byTeam((): CareActionState | null => null);
+  private readonly queues = byTeam((): CareAction[] => []);
+  private readonly current = byTeam((): CareAction | null => null);
   /** One timer per cat playing a care action. */
   private readonly timers = byTeam((): TimerHandle | null => null);
   /** The one timer of the room event all four cats are dancing to. */
   private roomEventTimer: TimerHandle | null = null;
-  /** Room events waiting; they go ahead of every queue. */
-  private roomEvents = 0;
+  /** Room events waiting, by item id, oldest first; they go ahead of every queue. */
+  private readonly roomEvents: string[] = [];
   /** Set through the game's own moments (celebration, summary), when nothing plays. */
   private held = false;
 
   constructor(private readonly options: CareActionsOptions) {}
 
   /** The care action a cat is playing; null when it shows its game state. */
-  playing(catId: CatId): CareActionState | null {
+  playing(catId: CatId): CareAction | null {
     return this.current[catId];
   }
 
@@ -46,16 +53,16 @@ export class CareActions {
    * Queues the care action for an item of `category`. Returns false, adding
    * nothing, when the cat already has the most care actions waiting.
    */
-  add(catId: CatId, category: CareCategory): boolean {
+  add(catId: CatId, item: { id: string; category: CareCategory }): boolean {
     if (this.queues[catId].length >= this.options.maxQueued) return false;
-    this.queues[catId].push(CARE_CLIPS[category]);
+    this.queues[catId].push({ state: CARE_CLIPS[item.category], itemId: item.id });
     this.advance();
     return true;
   }
 
   /** Queues a room event ahead of every care action waiting; a full queue never refuses one. */
-  addRoomEvent(): void {
-    this.roomEvents += 1;
+  addRoomEvent(itemId: string): void {
+    this.roomEvents.push(itemId);
     this.advance();
   }
 
@@ -69,13 +76,15 @@ export class CareActions {
     if (this.roomEventTimer !== null) {
       this.options.clock.clearTimeout(this.roomEventTimer);
       this.roomEventTimer = null;
-      this.roomEvents += 1;
+      // The room event goes back to the front of the waiting room events.
+      const dancing = CAT_IDS.map((catId) => this.current[catId]).find((action) => action?.state === 'dance');
+      if (dancing) this.roomEvents.unshift(dancing.itemId);
     }
     for (const catId of stopped) {
       const action = this.current[catId];
       const timer = this.timers[catId];
       if (timer !== null) this.options.clock.clearTimeout(timer);
-      if (action !== null && action !== 'dance') this.queues[catId].unshift(action);
+      if (action !== null && action.state !== 'dance') this.queues[catId].unshift(action);
       this.timers[catId] = null;
       this.current[catId] = null;
     }
@@ -97,11 +106,12 @@ export class CareActions {
     if (this.held) return [];
     const free = CAT_IDS.filter((catId) => this.current[catId] === null);
     let started: CatId[];
-    if (this.roomEvents > 0) {
+    const roomEvent = this.roomEvents[0];
+    if (roomEvent !== undefined) {
       // Free cats wait for the others, so that all four dance together.
       if (free.length < CAT_IDS.length) return [];
-      this.roomEvents -= 1;
-      for (const catId of CAT_IDS) this.current[catId] = 'dance';
+      this.roomEvents.shift();
+      for (const catId of CAT_IDS) this.current[catId] = { state: 'dance', itemId: roomEvent };
       this.roomEventTimer = this.options.clock.setTimeout(() => {
         this.roomEventTimer = null;
         this.finish(CAT_IDS);

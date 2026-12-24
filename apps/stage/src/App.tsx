@@ -1,9 +1,10 @@
 import { type LiveEvent, type StageRect } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
+import { PropsLayer } from './PropsLayer';
 import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
 import { useStage } from './store';
 
@@ -322,6 +323,7 @@ export function App() {
   const view = useStage((s) => s.view);
   const socket = useStage((s) => s.socket);
   const { stage, zones, catTileGap, background } = layout;
+  const catGrid = useRef<HTMLDivElement>(null);
 
   return (
     <div
@@ -356,11 +358,17 @@ export function App() {
       </Zone>
 
       <Zone name="cat-grid" rect={zones.catGrid}>
-        <div className="cat-grid" style={{ gap: catTileGap }}>
+        <div ref={catGrid} className="cat-grid" style={{ gap: catTileGap }}>
           {view.catTiles.map((tile) => (
             <CatTile key={tile.cat.id} tile={tile} />
           ))}
         </div>
+        <PropsLayer
+          grid={catGrid}
+          tiles={view.catTiles}
+          width={zones.catGrid.width}
+          height={zones.catGrid.height}
+        />
       </Zone>
 
       {devFlags.guides && <Guides />}

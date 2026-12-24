@@ -1708,6 +1708,7 @@ describe('GameEngine progression', () => {
       catId: 1,
       state: 'idle',
       outfitId: 'outfit-a',
+      itemId: null,
     });
 
     const later = setup(onlyQuestionOne, {}, { store, progression: shippedLevels });
@@ -2207,18 +2208,97 @@ describe('GameEngine care actions', () => {
     return { ...ctx, send, playsOf };
   }
 
-  it("makes the giver's cat eat for the configured action length, then return to idle", () => {
+  it("makes the giver's cat eat its item for the configured action length, then return to idle", () => {
     const { engine, send, ofType } = withTeams({ u1: 2 });
     send('u1', 'food');
 
-    expect(ofType('cat.play')).toEqual([{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }]);
+    expect(ofType('cat.play')).toEqual([
+      { type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default', itemId: 'food-kibble' },
+    ]);
     expect(engine.snapshot().catPlay).toEqual({ 1: 'idle', 2: 'eat', 3: 'idle', 4: 'idle' });
+    expect(engine.snapshot().catItems).toEqual({ 1: null, 2: 'food-kibble', 3: null, 4: null });
 
     vi.advanceTimersByTime(3_999);
     expect(engine.snapshot().catPlay[2]).toBe('eat');
+    expect(engine.snapshot().catItems[2]).toBe('food-kibble');
     vi.advanceTimersByTime(1);
     expect(engine.snapshot().catPlay[2]).toBe('idle');
-    expect(ofType('cat.play').at(-1)).toEqual({ type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' });
+    expect(engine.snapshot().catItems[2]).toBeNull();
+    expect(ofType('cat.play').at(-1)).toEqual({
+      type: 'cat.play',
+      catId: 2,
+      state: 'idle',
+      outfitId: 'default',
+      itemId: null,
+    });
+  });
+
+  it("plays each queued care action with its own item, an unknown gift's with the food item of its tier", () => {
+    const { engine, send, ofType } = withTeams({ u1: 3 });
+    send('u1', 'toy');
+    // An unknown gift streak of 150 diamonds falls in the third tier band: salmon.
+    engine.handle({
+      type: 'gift',
+      userId: 'u1',
+      nickname: 'u1',
+      giftId: 99_999,
+      giftName: 'Mystery',
+      diamonds: 50,
+      repeatCount: 3,
+      streakEnded: true,
+      ts: 0,
+    });
+    send('u1', 'grooming');
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catItems[3]).toBe('food-salmon');
+    vi.advanceTimersByTime(8_000);
+
+    expect(ofType('cat.play').map((e) => [e.state, e.itemId])).toEqual([
+      ['play', 'toy-yarn'],
+      ['eat', 'food-salmon'],
+      ['groom', 'grooming-petting'],
+      ['idle', null],
+    ]);
+  });
+
+  it("makes the cats dance with the room event's item, and shows game states without one", () => {
+    const { engine, chat, send, ofType } = withTeams({ u1: 1, u2: 2 });
+    send('u2', 'roomEvent');
+    expect(engine.snapshot().catItems).toEqual({
+      1: 'room-fish-rain',
+      2: 'room-fish-rain',
+      3: 'room-fish-rain',
+      4: 'room-fish-rain',
+    });
+    vi.advanceTimersByTime(4_000);
+    expect(engine.snapshot().catItems).toEqual({ 1: null, 2: null, 3: null, 4: null });
+
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(24_000);
+    expect(engine.snapshot().session.state).toBe('celebrate');
+    expect(ofType('cat.play').slice(-4).map((e) => [e.catId, e.state, e.itemId])).toEqual([
+      [1, 'dance', null],
+      [2, 'sad', null],
+      [3, 'sad', null],
+      [4, 'sad', null],
+    ]);
+  });
+
+  it('plays a care action cut short by the celebration again with its item', () => {
+    const { engine, chat, send } = withTeams({ u1: 1 });
+    engine.command({ type: 'startSession' });
+    engine.command({ type: 'nextRound' });
+    engine.handle(chat('u1', 'B'));
+    vi.advanceTimersByTime(23_000);
+    send('u1', 'toy');
+    vi.advanceTimersByTime(1_000);
+    expect(engine.snapshot().catItems[1]).toBeNull();
+    vi.advanceTimersByTime(6_000);
+    expect(engine.snapshot().session.state).toBe('intermission');
+    expect(engine.snapshot().catPlay[1]).toBe('play');
+    expect(engine.snapshot().catItems[1]).toBe('toy-yarn');
   });
 
   it('gives no cat a care action for a gift from a viewer without a team, room events included', () => {

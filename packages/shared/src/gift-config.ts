@@ -39,6 +39,18 @@ const roomEventItemSchema = z.object({
 const itemSchema = z.discriminatedUnion('category', [careItemSchema, roomEventItemSchema]);
 export type Item = z.infer<typeof itemSchema>;
 
+/** Folder of the item pictures, relative to the repo root (and to the served URL root). */
+export const ITEM_PICTURES_DIR = 'assets/items';
+
+/**
+ * The picture of a food, toy or grooming item, shown next to the cat while its
+ * care action plays: a 512×512 PNG with transparency named by the item id,
+ * `assets/items/<itemId>.png`. Served by core at the same path from the root.
+ */
+export function itemPicturePath(itemId: string): string {
+  return `${ITEM_PICTURES_DIR}/${itemId}.png`;
+}
+
 /** Whether an item is a room event (all four cats react) rather than a care item for one cat. */
 export function isRoomEvent(item: Item): item is z.infer<typeof roomEventItemSchema> {
   return item.category === 'roomEvent';

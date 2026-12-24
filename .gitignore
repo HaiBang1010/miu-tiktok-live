@@ -8,6 +8,9 @@ data/recordings/
 assets/cats/**/raw/
 # Generated placeholder clips (pnpm studio:placeholders) and processed clips stay off the public repo
 assets/cats/**/*.webm
+# Item pictures (placeholders from pnpm studio:placeholders, and the real AI pictures) stay off the public repo
+assets/items/*
+!assets/items/.gitkeep
 # Generated placeholder sounds (pnpm studio:placeholders); licensed sounds stay off the public repo too
 assets/sfx/*
 !assets/sfx/.gitkeep

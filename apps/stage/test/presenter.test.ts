@@ -67,6 +67,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       players: [],
     },
     catPlay: byTeam(() => 'idle' as const),
+    catItems: byTeam((): string | null => null),
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
@@ -485,7 +486,7 @@ describe('stage presenter: paused', () => {
 
   it('plays the care actions core sends while paused (core shows the other cats idle)', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default' }],
+      [{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default', itemId: 'food-kibble' }],
       T0,
       withSession('answering', { round: round() }, true),
     );
@@ -497,7 +498,7 @@ describe('stage presenter: paused', () => {
   it('returns to the session state and the cats to their clips when the host resumes', () => {
     const state = feed(
       [
-        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default', itemId: null },
         {
           type: 'session.state',
           session: { state: 'intermission', roundNumber: 3, autoAdvance: true, paused: false },
@@ -550,7 +551,7 @@ describe('stage presenter: cat tiles', () => {
     const state = feed(
       [
         { type: 'teams.updated', teams: CAT_IDS.map((catId) => ({ catId, members: catId * 2 })) },
-        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default', itemId: null },
       ],
       T0,
       withSession('celebrate'),
@@ -576,9 +577,9 @@ describe('stage presenter: cat tiles', () => {
   it('switches each cat to the clip of its round result state', () => {
     const state = feed(
       [
-        { type: 'cat.play', catId: 1, state: 'sad', outfitId: 'default' },
-        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default' },
-        { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default' },
+        { type: 'cat.play', catId: 1, state: 'sad', outfitId: 'default', itemId: null },
+        { type: 'cat.play', catId: 2, state: 'dance', outfitId: 'default', itemId: null },
+        { type: 'cat.play', catId: 3, state: 'sad', outfitId: 'default', itemId: null },
       ],
       T0,
       withSession('celebrate'),
@@ -593,7 +594,7 @@ describe('stage presenter: cat tiles', () => {
 
   it('falls back to the idle clip for a state no outfit of the cat has a clip for', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 4, state: 'sad', outfitId: 'default' }],
+      [{ type: 'cat.play', catId: 4, state: 'sad', outfitId: 'default', itemId: null }],
       T0,
       withSession('celebrate'),
     );
@@ -602,7 +603,7 @@ describe('stage presenter: cat tiles', () => {
 
   it('plays the clip of the outfit a cat.play names', () => {
     const state = feed(
-      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }],
+      [{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a', itemId: null }],
       T0,
       withSession('celebrate'),
     );
@@ -615,9 +616,9 @@ describe('stage presenter: cat tiles', () => {
     // Outfit A has no sad clip of its own (as with care clips, which only the default outfit has).
     xam.outfits = [defaultOutfit!, { ...outfitA!, states: ['idle', 'dance'] }];
     const base = withSession('celebrate', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
-    const sad = feed([{ type: 'cat.play', catId: 2, state: 'sad', outfitId: 'outfit-a' }], T0, base);
+    const sad = feed([{ type: 'cat.play', catId: 2, state: 'sad', outfitId: 'outfit-a', itemId: null }], T0, base);
     expect(presenter.present(sad, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/sad.webm');
-    const dance = feed([{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a' }], T0, base);
+    const dance = feed([{ type: 'cat.play', catId: 2, state: 'dance', outfitId: 'outfit-a', itemId: null }], T0, base);
     expect(presenter.present(dance, T0).catTiles[1]?.clip).toBe('/assets/cats/2/outfit-a/dance.webm');
   });
 
@@ -626,14 +627,110 @@ describe('stage presenter: cat tiles', () => {
     ['play', '/assets/cats/1/default/play.webm'],
     ['groom', '/assets/cats/1/default/groom.webm'],
   ] as const)('plays the %s care clip of the default outfit', (state, clip) => {
-    const fed = feed([{ type: 'cat.play', catId: 1, state, outfitId: 'default' }], T0, withSession('intermission'));
+    const fed = feed(
+      [{ type: 'cat.play', catId: 1, state, outfitId: 'default', itemId: 'food-kibble' }],
+      T0,
+      withSession('intermission'),
+    );
     expect(presenter.present(fed, T0).catTiles[0]).toMatchObject({ play: state, clip });
+  });
+
+  it("shows the care action's item picture on the cat's tile while it plays, and nothing after", () => {
+    const eating = feed(
+      [{ type: 'cat.play', catId: 2, state: 'eat', outfitId: 'default', itemId: 'food-salmon' }],
+      T0,
+      withSession('answering', { round: round() }),
+    );
+    expect(presenter.present(eating, T0).catTiles.map((t) => t.prop)).toEqual([
+      null,
+      { itemId: 'food-salmon', url: '/assets/items/food-salmon.png' },
+      null,
+      null,
+    ]);
+
+    const done = feed(
+      [{ type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default', itemId: null }],
+      T0 + 4_000,
+      eating,
+    );
+    expect(presenter.present(done, T0 + 4_000).catTiles.map((t) => t.prop)).toEqual([null, null, null, null]);
+  });
+
+  it('shows the item of each care action in turn', () => {
+    const playing = feed(
+      [
+        { type: 'cat.play', catId: 1, state: 'play', outfitId: 'default', itemId: 'toy-yarn' },
+        { type: 'cat.play', catId: 1, state: 'groom', outfitId: 'default', itemId: 'grooming-spa' },
+      ],
+      T0,
+      withSession('intermission'),
+    );
+    expect(presenter.present(playing, T0).catTiles[0]?.prop?.itemId).toBe('grooming-spa');
+  });
+
+  it('shows a care action joined mid-way from the snapshot with its item', () => {
+    const state = withSession('lobby', {
+      catPlay: { 1: 'idle', 2: 'idle', 3: 'groom', 4: 'idle' },
+      catItems: { 1: null, 2: null, 3: 'grooming-bubble-bath', 4: null },
+    });
+    expect(presenter.present(state, T0).catTiles[2]?.prop).toEqual({
+      itemId: 'grooming-bubble-bath',
+      url: '/assets/items/grooming-bubble-bath.png',
+    });
+  });
+
+  it("shows no item picture while the cats dance for a room event: the room event's item is no prop", () => {
+    const dancing = feed(
+      CAT_IDS.map((catId) => ({
+        type: 'cat.play' as const,
+        catId,
+        state: 'dance' as const,
+        outfitId: 'default',
+        itemId: 'room-disco',
+      })),
+      T0,
+      withSession('idle'),
+    );
+    expect(presenter.present(dancing, T0).catTiles.map((t) => t.prop)).toEqual([null, null, null, null]);
+  });
+
+  it('shows no item picture through the celebration, the summary and a level-up clip', () => {
+    const eating = feed(
+      [{ type: 'cat.play', catId: 1, state: 'eat', outfitId: 'default', itemId: 'food-pate' }],
+      T0,
+      withSession('reveal', { round: round() }),
+    );
+    // Core holds the care action through the celebration: the cat shows its game state.
+    const celebrating = feed(
+      [
+        { type: 'session.state', session: { state: 'celebrate', roundNumber: 3, autoAdvance: true, paused: false } },
+        { type: 'cat.play', catId: 1, state: 'dance', outfitId: 'default', itemId: null },
+      ],
+      T0 + 1_000,
+      eating,
+    );
+    expect(presenter.present(celebrating, T0 + 1_000).catTiles[0]?.prop).toBeNull();
+
+    // A snapshot still naming an item does not put a prop over the level-up clip.
+    const levelingUp = feed(
+      [{ type: 'cat.levelup', catId: 1, level: 2, outfitId: null }],
+      T0,
+      withSession('summary', {
+        catPlay: { 1: 'eat', 2: 'idle', 3: 'idle', 4: 'idle' },
+        catItems: { 1: 'food-pate', 2: null, 3: null, 4: null },
+      }),
+    );
+    expect(presenter.present(levelingUp, T0 + 1_000).catTiles[0]).toMatchObject({ levelUp: true, prop: null });
   });
 
   it("borrows the default outfit's care clips for a cat in an unlocked outfit", () => {
     const xam = cat({ id: 2, name: 'Xam', color: '#222222', level: 7, outfitId: 'outfit-c' });
     const base = withSession('answering', { cats: [cat({ id: 1, name: 'Cam', color: '#111111' }), xam] });
-    const fed = feed([{ type: 'cat.play', catId: 2, state: 'groom', outfitId: 'outfit-c' }], T0, base);
+    const fed = feed(
+      [{ type: 'cat.play', catId: 2, state: 'groom', outfitId: 'outfit-c', itemId: 'grooming-petting' }],
+      T0,
+      base,
+    );
     expect(presenter.present(fed, T0).catTiles[1]?.clip).toBe('/assets/cats/2/default/groom.webm');
   });
 
@@ -768,8 +865,8 @@ describe('stage presenter: level-up clips', () => {
     const paused = feed(
       [
         { type: 'session.state', session: { state: 'summary', roundNumber: 3, autoAdvance: true, paused: true } },
-        { type: 'cat.play', catId: 1, state: 'idle', outfitId: 'default' },
-        { type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default' },
+        { type: 'cat.play', catId: 1, state: 'idle', outfitId: 'default', itemId: null },
+        { type: 'cat.play', catId: 2, state: 'idle', outfitId: 'default', itemId: null },
       ],
       T0 + 10,
       sessionEndedWithLevelUps(),
@@ -1059,7 +1156,7 @@ describe('stage presenter: toasts', () => {
     const state = feed(
       [
         { type: 'viewers.updated', count: 12 },
-        { type: 'cat.play', catId: 1, state: 'dance', outfitId: 'default' },
+        { type: 'cat.play', catId: 1, state: 'dance', outfitId: 'default', itemId: null },
       ],
       T0,
       withSession('lobby'),

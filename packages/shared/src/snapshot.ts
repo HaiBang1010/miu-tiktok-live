@@ -57,6 +57,7 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
           cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat,
         ),
         catPlay: { ...snapshot.catPlay, [event.catId]: event.state },
+        catItems: { ...snapshot.catItems, [event.catId]: event.itemId },
       };
     case 'admin.warning':
       return {
