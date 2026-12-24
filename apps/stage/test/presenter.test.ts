@@ -72,6 +72,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     unfinishedSession: null,
     warnings: [],
     audio: { musicOn: true, masterVolume: 1 },
+    headKeepers: byTeam(() => null),
     ...overrides,
   };
 }
@@ -91,6 +92,7 @@ function round(overrides: Partial<RoundView> = {}): RoundView {
 }
 
 const contentConfig = {
+  pageSeconds: 8,
   nicknameMaxChars: 16,
   largePromptMaxChars: 38,
   urgentSeconds: 5,
@@ -384,6 +386,92 @@ describe('stage presenter: summary', () => {
     expect(presenter.present(withSession('summary', { sessionResult: none }), T0).contentZone).toMatchObject({
       winners: [],
     });
+  });
+});
+
+describe('stage presenter: head keeper pages', () => {
+  const headKeepers = {
+    1: { userId: 'u1', nickname: 'Lan', correctAnswers: 23 },
+    2: null,
+    3: { userId: 'u3', nickname: LONG_NAME, correctAnswers: 1 },
+    4: null,
+  };
+  const sessionResult = {
+    teams: CAT_IDS.map((catId) => ({ catId, sessionScore: 0, roundsWon: 0 })),
+    winnerCatIds: [],
+    players: [],
+    rounds: 1,
+    catExpGained: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    levelUps: [],
+  };
+  const sessionState = (state: SessionState): StageEvent => ({
+    type: 'session.state',
+    session: { state, roundNumber: 3, autoAdvance: true, paused: false },
+  });
+  const mode = (state: PresenterState, now: number) => presenter.present(state, now).contentZone.mode;
+
+  it("shows one line per cat with its head keeper's correct answers, or that it has none", () => {
+    const state = withSession('idle', { headKeepers });
+    expect(presenter.present(state, T0 + 8_000).contentZone).toEqual({
+      mode: 'headKeepers',
+      lines: [
+        { cat: cam, keeper: { nickname: 'Lan', correctAnswers: 23 } },
+        { cat: xam, keeper: null },
+        // Nicknames are cut like in toasts.
+        { cat: mun, keeper: { nickname: LONG_NAME_CUT, correctAnswers: 1 } },
+        { cat: tam, keeper: null },
+      ],
+    });
+  });
+
+  it('alternates the joining instructions and the head keepers every page, starting on the instructions', () => {
+    const state = withSession('idle', { headKeepers });
+    expect(mode(state, T0)).toBe('joining');
+    expect(mode(state, T0 + 7_999)).toBe('joining');
+    expect(mode(state, T0 + 8_000)).toBe('headKeepers');
+    expect(mode(state, T0 + 15_999)).toBe('headKeepers');
+    expect(mode(state, T0 + 16_000)).toBe('joining');
+  });
+
+  it('starts on the instructions again when the session enters the lobby', () => {
+    const idle = withSession('idle', { headKeepers });
+    const lobby = feed([sessionState('lobby')], T0 + 13_000, idle);
+    expect(presenter.present(lobby, T0 + 13_000).contentZone).toMatchObject({ mode: 'joining', lobby: true });
+    expect(mode(lobby, T0 + 20_999)).toBe('joining');
+    expect(mode(lobby, T0 + 21_000)).toBe('headKeepers');
+  });
+
+  it('keeps its page when a fresh snapshot of the same state arrives', () => {
+    const idle = withSession('idle', { headKeepers });
+    const reconnected = feed([{ type: 'state.snapshot', snapshot: snapshot({ headKeepers }) }], T0 + 9_000, idle);
+    expect(mode(reconnected, T0 + 9_000)).toBe('headKeepers');
+  });
+
+  it('alternates the session result and the head keepers in summary, starting on the result', () => {
+    const intermission = withSession('intermission', { headKeepers });
+    const summary = feed(
+      [
+        { type: 'session.result', result: sessionResult },
+        sessionState('summary'),
+        {
+          type: 'headKeepers.updated',
+          headKeepers: { ...headKeepers, 4: { userId: 'u4', nickname: 'Binh', correctAnswers: 2 } },
+        },
+      ],
+      T0 + 30_000,
+      intermission,
+    );
+    expect(mode(summary, T0 + 30_000)).toBe('summary');
+    expect(presenter.present(summary, T0 + 38_000).contentZone).toMatchObject({
+      mode: 'headKeepers',
+      lines: [{ cat: cam }, { cat: xam }, { cat: mun }, { cat: tam, keeper: { nickname: 'Binh', correctAnswers: 2 } }],
+    });
+    expect(mode(summary, T0 + 46_000)).toBe('summary');
+  });
+
+  it('never shows the head keepers while the host pauses the lobby', () => {
+    const paused = withSession('lobby', { headKeepers }, true);
+    expect(mode(paused, T0 + 8_000)).toBe('paused');
   });
 });
 

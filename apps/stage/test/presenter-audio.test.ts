@@ -18,6 +18,7 @@ const presenter = createStagePresenter(
     toasts: { maxVisible: 3, seconds: 3, maxQueued: 6 },
     catClips: { levelUpClipSeconds: 4 },
     content: {
+      pageSeconds: 8,
       nicknameMaxChars: 16,
       largePromptMaxChars: 38,
       urgentSeconds: 5,
@@ -57,6 +58,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     unfinishedSession: null,
     warnings: [],
     audio: { musicOn: true, masterVolume: 1 },
+    headKeepers: byTeam(() => null),
     ...overrides,
   };
 }

@@ -56,6 +56,14 @@ export const vi = {
     levelUp: (level: number, newOutfit: boolean) => (newOutfit ? `Cấp ${level} · đồ mới!` : `Lên cấp ${level}!`),
     playersTitle: 'Top',
   },
+  /** The head keeper page of the waiting screen and the summary. */
+  headKeeper: {
+    title: 'Sen chính tuần này',
+    /** A line reads "Miu Cam · Lan · 23 câu đúng", or "Miu Cam · chưa có" with no head keeper. */
+    separator: ' · ',
+    correctAnswers: (n: number) => `${n} câu đúng`,
+    none: 'chưa có',
+  },
   adminWarning: {
     streamEnded: 'Live đã dừng, bấm End để lưu EXP',
     audioBlocked:

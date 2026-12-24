@@ -13,6 +13,7 @@ import {
   type GameSnapshot,
   type GiftCatalog,
   type GiftEvent,
+  type HeadKeeperView,
   isRoomEvent,
   type HostCommand,
   type LeaderboardView,
@@ -46,7 +47,8 @@ import { CareActions } from './care-actions.js';
 import { resolveGift } from './gifts.js';
 import { isFillInGuess, isScoreCommand, judgeFillIn, parseChoiceAnswer } from './answers.js';
 import { TOP_PLAYERS_LIMIT, rankInTeam, rankTeams, topPlayers } from './leaderboard.js';
-import { levelForExp, levelStartExp, outfitForLevel } from './progression.js';
+import { headKeepers } from './head-keepers.js';
+import { levelForExp, levelStartExp, outfitForLevel, weekStart } from './progression.js';
 import { planRecovery, type RecoveryChoice } from './recovery.js';
 import { TeamReminders } from './reminders.js';
 import { comebackTeams, pointsForCorrectAnswer, roundScores } from './scoring.js';
@@ -227,6 +229,8 @@ export class GameEngine {
   private roomEventTurn = 0;
   /** Stages whose browser currently blocks their audio. */
   private readonly blockedStages = new Set<string>();
+  /** Each cat's head keeper this week, as of the last time the session entered idle, lobby or summary. */
+  private headKeepers: Record<CatId, HeadKeeperView | null>;
 
   constructor(private readonly deps: GameEngineDeps) {
     this.bridge = { mode: deps.bridgeMode, status: 'disconnected' };
@@ -245,6 +249,7 @@ export class GameEngine {
     };
     this.catProgress = byTeam(progressOf);
     this.wornOutfits = byTeam((id) => this.unlockedOutfit(id));
+    this.headKeepers = this.readHeadKeepers();
     const { round, session } = deps.game;
     this.autoAdvance = round.autoAdvance;
     const machine = createSessionMachine({
@@ -278,11 +283,17 @@ export class GameEngine {
         return;
       }
       const pauseChanged = paused !== this.paused;
+      const stateChanged = state !== this.sessionState;
       this.sessionState = state;
       this.paused = paused;
       this.autoAdvance = autoAdvance;
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
       if (pauseChanged) for (const catId of CAT_IDS) this.showCat(catId);
+      // The summary reads the ended session too: End has stored it by now.
+      if (stateChanged && (state === 'idle' || state === 'lobby' || state === 'summary')) {
+        this.headKeepers = this.readHeadKeepers();
+        this.deps.emit({ type: 'headKeepers.updated', headKeepers: this.headKeepers });
+      }
     });
     this.session.start();
     this.unfinished = deps.store.unfinishedSession() ?? null;
@@ -450,7 +461,19 @@ export class GameEngine {
       unfinishedSession: this.unfinishedView(),
       warnings: [...this.warnings.values()],
       audio: { ...this.audio },
+      headKeepers: { ...this.headKeepers },
     };
+  }
+
+  /** Each cat's head keeper for the current week, from the stored correct answers; nicknames sanitized. */
+  private readHeadKeepers(): Record<CatId, HeadKeeperView | null> {
+    const now = this.deps.clock.now();
+    const offset = this.deps.game.progression.weeklyResetUtcOffsetHours;
+    const keepers = headKeepers(this.deps.store.correctAnswersSince(weekStart(now, offset)), now, offset);
+    return byTeam((catId) => {
+      const keeper = keepers[catId];
+      return keeper && { ...keeper, nickname: this.deps.sanitize(keeper.nickname) };
+    });
   }
 
   /**

@@ -136,6 +136,7 @@ describe('stage config: background', () => {
 describe('stage config: content zone', () => {
   it('loads the shipped readability rules and how many players each view lists', () => {
     expect(parseStageConfig(shipped).content).toEqual({
+      pageSeconds: 8,
       nicknameMaxChars: 16,
       largePromptMaxChars: 38,
       urgentSeconds: 5,
@@ -149,6 +150,8 @@ describe('stage config: content zone', () => {
     ['a missing content section', { ...shipped, content: undefined }],
     ['a zero nickname length', { ...shipped, content: { ...shipped.content, nicknameMaxChars: 0 } }],
     ['a fractional player count', { ...shipped, content: { ...shipped.content, fastestPlayers: 1.5 } }],
+    ['a missing page time', { ...shipped, content: { ...shipped.content, pageSeconds: undefined } }],
+    ['a zero page time', { ...shipped, content: { ...shipped.content, pageSeconds: 0 } }],
   ])('rejects %s', (_name, input) => {
     expect(() => parseStageConfig(input)).toThrow(/Invalid config stage\.json/);
   });
