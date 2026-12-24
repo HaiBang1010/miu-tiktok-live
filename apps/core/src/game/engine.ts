@@ -205,6 +205,8 @@ export class GameEngine {
   private leaderboard: LeaderboardView = this.buildLeaderboard();
   /** The clip each cat shows: its care action while one plays, otherwise its game state. */
   private readonly catPlay: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
+  /** The item of the care action each cat shows; null while it shows its game state. */
+  private readonly catItems: Record<CatId, string | null> = byTeam((): string | null => null);
   /** The clip the game itself wants each cat in (idle, or dance and sad at celebrate and summary). */
   private readonly gameState: Record<CatId, CatPlayState> = byTeam((): CatPlayState => 'idle');
   private readonly care: CareActions;
@@ -395,8 +397,8 @@ export class GameEngine {
     });
     this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
     if (catId === null || item === null) return;
-    if (isRoomEvent(item)) this.care.addRoomEvent();
-    else this.care.add(catId, item.category);
+    if (isRoomEvent(item)) this.care.addRoomEvent(item.id);
+    else this.care.add(catId, item);
   }
 
   /**
@@ -443,6 +445,7 @@ export class GameEngine {
       round: this.round ? this.roundView(this.round) : null,
       leaderboard: this.leaderboard,
       catPlay: { ...this.catPlay },
+      catItems: { ...this.catItems },
       sessionResult: this.sessionResult,
       unfinishedSession: this.unfinishedView(),
       warnings: [...this.warnings.values()],
@@ -898,10 +901,13 @@ export class GameEngine {
    * its game state, which is idle while the host pauses.
    */
   private showCat(catId: CatId): void {
-    const state = this.care.playing(catId) ?? (this.paused ? 'idle' : this.gameState[catId]);
-    if (this.catPlay[catId] === state) return;
+    const action = this.care.playing(catId);
+    const state = action?.state ?? (this.paused ? 'idle' : this.gameState[catId]);
+    const itemId = action?.itemId ?? null;
+    if (this.catPlay[catId] === state && this.catItems[catId] === itemId) return;
     this.catPlay[catId] = state;
-    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.wornOutfits[catId] });
+    this.catItems[catId] = itemId;
+    this.deps.emit({ type: 'cat.play', catId, state, outfitId: this.wornOutfits[catId], itemId });
   }
 
   /** The highest outfit the cat's level unlocks. */

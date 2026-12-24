@@ -198,6 +198,8 @@ export interface GameSnapshot {
   leaderboard: LeaderboardView;
   /** The clip each cat is playing, care actions included. */
   catPlay: Record<CatId, CatPlayState>;
+  /** The item of the care action each cat is playing (a room event's item while it dances for one); null otherwise. */
+  catItems: Record<CatId, string | null>;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
   /** Waiting for the host to resume or end a session left unfinished; null otherwise. */
@@ -265,8 +267,10 @@ export type StageEvent =
    * (all idle with no session winner); otherwise, and while the host pauses,
    * every cat is idle. A care action (eat, play, groom, or a room event's
    * dance) shows instead for its length, except through celebrate and summary.
+   * `itemId` is the care action's item (the room event's item for its dance);
+   * null for a game state.
    */
-  | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
+  | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string; itemId: string | null }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */
