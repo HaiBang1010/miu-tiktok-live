@@ -114,6 +114,15 @@ const stageConfigSchema = z.object({
     /** How long a level-up clip plays before the cat returns to its play state; match the clip's length. */
     levelUpClipSeconds: z.number().positive(),
   }),
+  /** The item picture a cat tile shows in its clip square's bottom-right corner while a care action plays. */
+  props: z.object({
+    /** Side of the square the picture is drawn in. */
+    size: z.number().int().positive(),
+    /** Gap between the picture and the clip square's bottom and right edges. */
+    margin: z.number().int().nonnegative(),
+    /** How long the picture takes to pop in (grow to full size) when the care action starts. */
+    popInMs: z.number().int().nonnegative(),
+  }),
   layout: layoutSchema,
 });
 export type StageConfig = z.infer<typeof stageConfigSchema>;

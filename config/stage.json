@@ -15,6 +15,11 @@
   "catClips": {
     "levelUpClipSeconds": 4
   },
+  "props": {
+    "size": 96,
+    "margin": 8,
+    "popInMs": 250
+  },
   "layout": {
     "stage": { "width": 1080, "height": 1920 },
     "safeArea": { "top": 160, "right": 160, "bottom": 480, "left": 48 },
