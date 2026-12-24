@@ -42,7 +42,8 @@ export function renderPlaceholderArt(options: {
   size: number;
   color: Rgb;
   name: string;
-  label: string;
+  /** A second, smaller line under the name; none on an item picture. */
+  label?: string;
   ring?: readonly Rgb[];
   outfitLabel?: string;
 }): PlaceholderArt {
@@ -65,7 +66,7 @@ export function renderPlaceholderArt(options: {
     }
   }
 
-  // Name above the centre, state label below it, each scaled to fit the circle.
+  // Name above the centre (in the centre with no label), label below it, each scaled to fit the circle.
   const stamp = (text: TextBitmap, maxWidth: number, maxScale: number, centerY: number) => {
     const scale = Math.max(1, Math.min(maxScale, Math.floor(maxWidth / Math.max(1, text.width))));
     const left = Math.round((size - text.width * scale) / 2);
@@ -88,9 +89,11 @@ export function renderPlaceholderArt(options: {
   const unit = size / 60;
   const { outfitLabel } = options;
   // With an outfit line the three lines move up to stay inside the ring.
-  const [nameY, labelY] = outfitLabel ? [0.34, 0.56] : [0.4, 0.66];
+  const [nameY, labelY] = outfitLabel ? [0.34, 0.56] : options.label === undefined ? [0.5, 0] : [0.4, 0.66];
   stamp(renderText(options.name), textWidth, Math.max(1, Math.round(unit * 1.4)), size * nameY);
-  stamp(renderText(options.label), textWidth * 0.75, Math.max(1, Math.round(unit)), size * labelY);
+  if (options.label !== undefined) {
+    stamp(renderText(options.label), textWidth * 0.75, Math.max(1, Math.round(unit)), size * labelY);
+  }
   if (outfitLabel) {
     stamp(renderText(outfitLabel), textWidth * 0.6, Math.max(1, Math.round(unit * 0.8)), size * 0.75);
   }
