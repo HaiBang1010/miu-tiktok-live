@@ -7,7 +7,7 @@ Guidance for Claude Code when working in this repository.
 - **Chat with the user in Vietnamese.** Every reply, question and summary in the conversation is Vietnamese.
 - **Everything in the repo is English**: code, identifiers, comments, commit messages, branch names, log messages, error messages, config keys, file and folder names, test names, and technical terms (state machine, overlay, adapter, snapshot, leaderboard…).
 - **Exception 1 — the design doc stays Vietnamese:** `docs/Miu Arena — Kiến trúc & Setup.md`. Edit it in Vietnamese; do not translate it.
-- **Exception 2 — text shown to viewers is Vietnamese:** overlay labels, toasts, gift lines and chat commands (`!diem`, `!thucdon`) are for Vietnamese viewers. Keep these strings in locale/config files (e.g. `config/` or `packages/shared/src/i18n/vi.ts`), never hard-coded inside logic. The code around them stays English.
+- **Exception 2 — text shown to viewers is Vietnamese:** overlay labels, toasts, gift lines and chat commands (`!diem`) are for Vietnamese viewers. Keep these strings in locale/config files (e.g. `config/` or `packages/shared/src/i18n/vi.ts`), never hard-coded inside logic. The code around them stays English.
 
 ## Project
 

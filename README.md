@@ -4,7 +4,7 @@ A TikTok LIVE quiz game that runs on a single Mac. Four AI-generated cats repres
 
 Everything runs locally: no server, no AI calls during the stream, read-only access to the live.
 
-> Status: week 4 code done — gifts become items and care actions, outfits unlock by level, a read-only TikTok bridge with reconnects, and live recording and replay. Still to do by hand: read a real live for 15 minutes with the TikTok bridge, and the week 3 check in LIVE Studio. Next: weeks 5–6 cat care (needs bars, prop images, likes as petting, room-event effects).
+> Status: week 4 code done — gifts become items and care actions, outfits unlock by level, a read-only TikTok bridge with reconnects, and live recording and replay. Still to do by hand: read a real live for 15 minutes with the TikTok bridge, and the week 3 check in LIVE Studio. Next: week 5, a trimmed cat care milestone (prop images next to the cat, a room-event background effect, the weekly "Sen chính" per cat). Needs bars, likes as petting, the menu book and the big-gifter board are dropped to keep the game easy to follow.
 > Full design (Vietnamese): [docs/Miu Arena — Kiến trúc & Setup.md](docs/Miu%20Arena%20—%20Kiến%20trúc%20&%20Setup.md)
 
 ## How it works

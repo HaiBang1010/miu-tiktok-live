@@ -146,6 +146,10 @@ _Avoid_: Upgrade, rank up
 A player's lifetime experience, grown by the points they earned in each session; it ranks players on the weekly leaderboard.
 _Avoid_: XP, player score
 
+**Head keeper**:
+The player with the most correct answers for one team in the current week, shown to viewers as "Sen chính"; gifts never count towards it.
+_Avoid_: Top fan, MVP, top gifter
+
 ### Gifts
 
 **Gift**:
