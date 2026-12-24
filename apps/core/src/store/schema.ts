@@ -16,15 +16,12 @@ export const players = sqliteTable('players', {
   lastSeen: integer('last_seen').notNull(),
 });
 
-/** Long-lived state of the four cats, including the three needs bars. */
+/** Long-lived state of the four cats: name, level and EXP. */
 export const cats = sqliteTable('cats', {
   id: integer('id').primaryKey(),
   name: text('name').notNull(),
   level: integer('level').notNull().default(1),
   exp: integer('xp').notNull().default(0),
-  full: integer('full').notNull().default(100),
-  fun: integer('fun').notNull().default(100),
-  clean: integer('clean').notNull().default(100),
 });
 
 /** One session per play-through; `endedAt` stays null until the host presses End. */

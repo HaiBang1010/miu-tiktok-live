@@ -36,6 +36,13 @@
       "when": 1798001691957,
       "tag": "0004_drop_cat_outfit_id",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798107076777,
+      "tag": "0005_drop_cat_needs",
+      "breakpoints": true
     }
   ]
 }
