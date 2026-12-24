@@ -5,6 +5,7 @@
     "maxQueued": 6
   },
   "content": {
+    "pageSeconds": 8,
     "nicknameMaxChars": 16,
     "largePromptMaxChars": 38,
     "urgentSeconds": 5,

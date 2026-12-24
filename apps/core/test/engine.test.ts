@@ -1940,6 +1940,96 @@ describe('GameEngine progression', () => {
   });
 });
 
+describe('GameEngine head keepers', () => {
+  // Sunday 27 December 2026, 22:00 in UTC+7: two hours before the week ends.
+  const SUNDAY_NIGHT = Date.UTC(2026, 11, 27, 15);
+  const noKeepers = { 1: null, 2: null, 3: null, 4: null };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SUNDAY_NIGHT);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * u1 (nickname "badname") and u2 on team 1, u3 on team 2. One round (answer
+   * B): u1 and u3 answer right, u2 wrong; the host ends in intermission, before
+   * any checkpoint (every 3 rounds) has stored the round.
+   */
+  function playOneRoundAndEnd(ctx: ReturnType<typeof setup>) {
+    ctx.engine.handle(ctx.chat('u1', '1', 'badname'));
+    ctx.engine.handle(ctx.chat('u2', '1', 'Minh'));
+    ctx.engine.handle(ctx.chat('u3', '2', 'Hoa'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(2_000);
+    ctx.engine.handle(ctx.chat('u1', 'B', 'badname'));
+    ctx.engine.handle(ctx.chat('u2', 'A', 'Minh'));
+    ctx.engine.handle(ctx.chat('u3', 'b', 'Hoa'));
+    vi.advanceTimersByTime(18_000 + 4_000 + 6_000);
+    expect(ctx.engine.snapshot().session.state).toBe('intermission');
+    ctx.engine.command({ type: 'endSession' });
+  }
+
+  it('has no head keepers before anyone answered correctly this week', () => {
+    const { engine } = setup();
+    expect(engine.snapshot().headKeepers).toEqual(noKeepers);
+  });
+
+  it("shows the ended session's correct answers in the summary, sanitized, though no checkpoint stored them", () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+    playOneRoundAndEnd(ctx);
+
+    expect(ctx.engine.snapshot().session.state).toBe('summary');
+    expect(ctx.engine.snapshot().headKeepers).toEqual({
+      1: { userId: 'u1', nickname: '*******', correctAnswers: 1 },
+      2: { userId: 'u3', nickname: 'Hoa', correctAnswers: 1 },
+      3: null,
+      4: null,
+    });
+    // Clients following the events see the same head keepers.
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('reads the head keepers stored by earlier sessions when core starts', () => {
+    const first = setup();
+    playOneRoundAndEnd(first);
+
+    const restarted = setup(questions, {}, { store: first.store });
+    expect(restarted.engine.snapshot().headKeepers[2]).toEqual({ userId: 'u3', nickname: 'Hoa', correctAnswers: 1 });
+  });
+
+  it('refreshes on returning to idle, so a new week starts with none', () => {
+    const ctx = setup();
+    const initial = ctx.engine.snapshot();
+    playOneRoundAndEnd(ctx);
+    expect(ctx.engine.snapshot().headKeepers[1]).not.toBeNull();
+
+    // The summary ends after Monday 00:00 UTC+7: a new week.
+    vi.setSystemTime(SUNDAY_NIGHT + 2 * 60 * 60_000);
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.engine.snapshot().session.state).toBe('idle');
+    expect(ctx.engine.snapshot().headKeepers).toEqual(noKeepers);
+    expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
+  });
+
+  it('refreshes on entering the lobby', () => {
+    const ctx = setup();
+    playOneRoundAndEnd(ctx);
+    vi.advanceTimersByTime(20_000);
+    expect(ctx.engine.snapshot().headKeepers[1]).not.toBeNull();
+
+    vi.setSystemTime(SUNDAY_NIGHT + 3 * 60 * 60_000);
+    ctx.engine.command({ type: 'startSession' });
+    expect(ctx.engine.snapshot().session.state).toBe('lobby');
+    expect(ctx.engine.snapshot().headKeepers).toEqual(noKeepers);
+  });
+});
+
 describe('GameEngine gifts', () => {
   const NOW = 1_000_000;
 

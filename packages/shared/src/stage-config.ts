@@ -91,6 +91,12 @@ const stageConfigSchema = z.object({
   }),
   /** What the content zone shows and how it keeps text readable. */
   content: z.object({
+    /**
+     * The waiting screen (idle, lobby) and the summary each have two pages,
+     * their own and the head keepers ("Sen chính tuần này"); the page switches
+     * every this many seconds, starting on their own page.
+     */
+    pageSeconds: z.number().positive(),
     /** Longer nicknames are cut to this many characters plus "…". */
     nicknameMaxChars: z.number().int().positive(),
     /**

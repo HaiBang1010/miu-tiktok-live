@@ -2,12 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { byTeam, type CatId } from '@miu/shared';
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { questionSchema, type Question } from '../questions/types.js';
 import type { QuestionUsage } from '../questions/picking.js';
 import { addPlayerExp } from '../game/progression.js';
+import type { CorrectAnswer } from '../game/head-keepers.js';
 import * as schema from './schema.js';
 
 const MIGRATIONS_DIR = resolve(import.meta.dirname, '../../drizzle');
@@ -151,6 +152,12 @@ export interface GameStore {
   dropRounds(sessionId: number, numbers: readonly number[]): void;
   /** Stores a finished gift streak. */
   recordGift(gift: GiftRecord): void;
+  /**
+   * Every stored correct answer given at `since` or later (answered at: the
+   * round's opening plus the answer's latency), oldest first, with the team it
+   * was given for and the player's stored (raw) nickname.
+   */
+  correctAnswersSince(since: number): CorrectAnswer[];
 }
 
 export interface StoredCat extends CatProgress {
@@ -501,6 +508,19 @@ export function openStore(path: string): Store {
 
     recordGift(gift) {
       db.insert(gifts).values(gift).run();
+    },
+
+    correctAnswersSince(since) {
+      const answeredAt = sql<number>`${rounds.openedAt} + ${answers.latencyMs}`;
+      return db
+        .select({ userId: answers.userId, nickname: players.nickname, catId: answers.catId, answeredAt })
+        .from(answers)
+        .innerJoin(rounds, eq(rounds.id, answers.roundId))
+        .innerJoin(players, eq(players.userId, answers.userId))
+        .where(and(eq(answers.correct, true), eq(rounds.discarded, false), gte(answeredAt, since)))
+        .orderBy(asc(answeredAt), asc(answers.id))
+        .all()
+        .map((a) => ({ ...a, catId: a.catId as CatId }));
     },
 
     questionUsage() {

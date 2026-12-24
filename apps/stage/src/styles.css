@@ -492,6 +492,69 @@ body {
   color: #fde047;
 }
 
+/*
+ * Head keepers ("Sen chính tuần này"), the second page of the waiting screen
+ * and the summary: a 44px title, then one 38px line per cat. Height: 16 + 51
+ * title + 4 × 56 lines + 4 × 10 gaps + 16 = 347 of the zone's 390px. The cat
+ * name, separators and count never shrink; only the nickname is cut further.
+ */
+.head-keepers {
+  gap: 10px;
+  animation: slide-in-up 450ms ease-out;
+}
+
+.head-keepers-title {
+  font-size: 44px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.head-keepers-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.head-keepers-lines li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 56px;
+  padding: 0 16px;
+  border-left: 12px solid;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 10%);
+  font-size: 38px;
+  white-space: nowrap;
+}
+
+.head-keepers-lines li > * {
+  flex: none;
+}
+
+.head-keepers-lines .cat {
+  font-weight: 800;
+}
+
+.head-keepers-lines .sep {
+  white-space: pre;
+  color: #cbd5e1;
+}
+
+.head-keepers-lines .name {
+  flex: 0 1 auto;
+}
+
+.head-keepers-lines b {
+  color: #fde047;
+}
+
+.head-keepers-lines .none {
+  color: #cbd5e1;
+}
+
 /* Paused: the session is waiting for the host. */
 .paused {
   justify-content: center;
