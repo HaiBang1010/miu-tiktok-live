@@ -245,6 +245,36 @@ function SummaryPanel({ zone }: { zone: ZoneOf<'summary'> }) {
   );
 }
 
+/**
+ * "Sen chính tuần này": one line per cat, "Miu Cam · Lan · 23 câu đúng" or
+ * "Miu Cam · chưa có". A long nickname gives way so the count always shows.
+ */
+function HeadKeepersPanel({ zone }: { zone: ZoneOf<'headKeepers'> }) {
+  const { separator } = vi.headKeeper;
+  return (
+    <section className="panel head-keepers">
+      <div className="head-keepers-title">{vi.headKeeper.title}</div>
+      <ol className="head-keepers-lines">
+        {zone.lines.map(({ cat, keeper }) => (
+          <li key={cat.id} style={{ borderColor: cat.color }}>
+            <span className="cat">{cat.name}</span>
+            <span className="sep">{separator}</span>
+            {keeper ? (
+              <>
+                <span className="name">{keeper.nickname}</span>
+                <span className="sep">{separator}</span>
+                <b>{vi.headKeeper.correctAnswers(keeper.correctAnswers)}</b>
+              </>
+            ) : (
+              <span className="none">{vi.headKeeper.none}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function describe(event: LiveEvent): string {
   switch (event.type) {
     case 'chat':
@@ -278,6 +308,8 @@ function Content({ zone }: { zone: ContentZone }) {
       return <LeaderboardPanel zone={zone} />;
     case 'summary':
       return <SummaryPanel zone={zone} />;
+    case 'headKeepers':
+      return <HeadKeepersPanel zone={zone} />;
     case 'paused':
       return <section className="panel paused">{vi.session.paused}</section>;
     case 'blank':

@@ -18,6 +18,7 @@ import {
   type LiveEvent,
   type PlayerResultView,
   type RoundView,
+  type SessionState,
   type SfxCue,
   type StageConfig,
   type StageEvent,
@@ -65,6 +66,13 @@ export interface CountdownView {
 /** Large is 56px, small 44px; either way the question stays within three lines. */
 export type PromptSize = 'large' | 'small';
 
+/** One cat's line on the head keeper page: "Miu Cam · Lan · 23 câu đúng", or "Miu Cam · chưa có". */
+export interface HeadKeeperLineView {
+  cat: CatView;
+  /** The head keeper, nickname cut; null when nobody answered correctly for the cat this week. */
+  keeper: { nickname: string; correctAnswers: number } | null;
+}
+
 /** What the content zone shows. */
 export type ContentZone =
   /** Joining instructions; each cat's number is its cat id. */
@@ -107,6 +115,8 @@ export type ContentZone =
       })[];
       players: PlayerRowView[];
     }
+  /** "Sen chính tuần này": the second page of the waiting screen and the summary, one line per cat. */
+  | { mode: 'headKeepers'; lines: HeadKeeperLineView[] }
   /** The host paused: the pause message replaces whatever the session was showing. */
   | { mode: 'paused' }
   /** A state whose data has not arrived yet; nothing is drawn. */
@@ -219,6 +229,8 @@ export interface PresenterState {
   levelUps: { catIds: CatId[]; startedAt: number; outfitsBefore: Partial<Record<CatId, string>> } | null;
   /** Gift thank-you lines shown so far per kind; picks each kind's next template. */
   giftLines: Record<GiftLine, number>;
+  /** The session state on screen and when the stage saw it begin; its pages count from then. */
+  stateSince: { state: SessionState; at: number } | null;
 }
 
 /**
@@ -233,6 +245,7 @@ export function createStagePresenter(
   const { toasts: toastConfig, content: contentConfig } = stageConfig;
   const toastMs = toastConfig.seconds * 1000;
   const levelUpMs = stageConfig.catClips.levelUpClipSeconds * 1000;
+  const pageMs = contentConfig.pageSeconds * 1000;
   /** Cuts a nickname so one long name cannot break the layout. */
   const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
   const initial: PresenterState = {
@@ -246,6 +259,7 @@ export function createStagePresenter(
     cuedUntil: null,
     levelUps: null,
     giftLines: { food: 0, toy: 0, grooming: 0, roomEvent: 0, noTeam: 0 },
+    stateSince: null,
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -269,6 +283,7 @@ export function createStagePresenter(
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, joinsBatch, now),
       giftLines: gift ? { ...state.giftLines, [gift.line]: state.giftLines[gift.line] + 1 } : state.giftLines,
+      stateSince: stateSinceAfter(state.stateSince, snapshot, now),
     };
     const toast = gift?.toast ?? toastFor(event, snapshot, cut);
     if (!toast) return next;
@@ -308,7 +323,7 @@ export function createStagePresenter(
       header: {
         roundNumber: snapshot?.session.roundNumber || null,
       },
-      contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
+      contentZone: snapshot ? contentZone(snapshot, state, now) : { mode: 'blank' },
       catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
       toasts: {
         visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
@@ -324,13 +339,13 @@ export function createStagePresenter(
     };
   }
 
-  function contentZone(
-    snapshot: GameSnapshot,
-    countdown: PresenterState['countdown'],
-    now: number,
-  ): ContentZone {
+  function contentZone(snapshot: GameSnapshot, presenterState: PresenterState, now: number): ContentZone {
     const { state, paused } = snapshot.session;
     if (paused) return { mode: 'paused' };
+    const { countdown, stateSince } = presenterState;
+    if ((state === 'idle' || state === 'lobby' || state === 'summary') && onSecondPage(stateSince, now)) {
+      return headKeeperPage(snapshot);
+    }
     const cat = (catId: CatId) => snapshot.cats.find((c) => c.id === catId);
     const playerRow = (p: PlayerResultView): PlayerRowView[] => {
       const c = cat(p.catId);
@@ -407,6 +422,25 @@ export function createStagePresenter(
         };
       }
     }
+  }
+
+  /** Pages alternate every `pageSeconds` from when the state began, starting on the state's own page. */
+  function onSecondPage(stateSince: PresenterState['stateSince'], now: number): boolean {
+    if (!stateSince) return false;
+    return Math.floor(Math.max(0, now - stateSince.at) / pageMs) % 2 === 1;
+  }
+
+  function headKeeperPage(snapshot: GameSnapshot): ContentZone {
+    return {
+      mode: 'headKeepers',
+      lines: snapshot.cats.map((cat) => {
+        const keeper = snapshot.headKeepers[cat.id];
+        return {
+          cat,
+          keeper: keeper && { nickname: cut(keeper.nickname), correctAnswers: keeper.correctAnswers },
+        };
+      }),
+    };
   }
 
   function promptSize(prompt: string): PromptSize {
@@ -529,6 +563,17 @@ function cuesFor(event: StageEvent, state: PresenterState, joinsBatch: boolean):
     default:
       return [];
   }
+}
+
+/** Starts the page count over whenever the session state on screen changes. */
+function stateSinceAfter(
+  current: PresenterState['stateSince'],
+  snapshot: GameSnapshot | undefined,
+  now: number,
+): PresenterState['stateSince'] {
+  if (!snapshot) return current;
+  const { state } = snapshot.session;
+  return current?.state === state ? current : { state, at: now };
 }
 
 /** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */

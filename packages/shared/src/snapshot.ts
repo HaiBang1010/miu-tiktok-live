@@ -36,6 +36,8 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       return { ...snapshot, round: { ...snapshot.round, result: event.result } };
     case 'leaderboard':
       return { ...snapshot, leaderboard: event.leaderboard };
+    case 'headKeepers.updated':
+      return { ...snapshot, headKeepers: event.headKeepers };
     case 'cats.updated':
       return { ...snapshot, cats: event.cats };
     case 'cat.levelup':

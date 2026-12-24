@@ -185,6 +185,17 @@ export interface UnfinishedSessionView {
   rounds: number;
 }
 
+/**
+ * A cat's head keeper ("Sen chính"): the player with the most correct answers
+ * for that cat's team in the current week.
+ */
+export interface HeadKeeperView {
+  userId: string;
+  /** Sanitized. */
+  nickname: string;
+  correctAnswers: number;
+}
+
 /** Full state sent to a client when it connects or detects a `seq` gap. */
 export interface GameSnapshot {
   cats: CatView[];
@@ -206,6 +217,11 @@ export interface GameSnapshot {
   warnings: AdminWarning[];
   /** The host's audio settings; in core's memory only (a core restart returns to the config defaults). */
   audio: AudioSettings;
+  /**
+   * Each cat's head keeper this week, null for a cat nobody answered correctly
+   * for; refreshed on entering `idle`, `lobby` and `summary`.
+   */
+  headKeepers: Record<CatId, HeadKeeperView | null>;
 }
 
 /** The host's audio controls, set from admin and followed by the stage's audio player. */
@@ -267,6 +283,11 @@ export type StageEvent =
    * dance) shows instead for its length, except through celebrate and summary.
    */
   | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
+  /**
+   * The week's head keepers, refreshed on entering `idle`, `lobby` and
+   * `summary` (the summary counts the session that just ended).
+   */
+  | { type: 'headKeepers.updated'; headKeepers: Record<CatId, HeadKeeperView | null> }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */

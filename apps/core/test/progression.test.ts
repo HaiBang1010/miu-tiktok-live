@@ -7,6 +7,7 @@ import {
   levelStartExp,
   outfitForLevel,
   weekKey,
+  weekStart,
 } from '../src/game/progression.js';
 
 /** The shipped curve in config/game.json: level n needs 70 × n^1.55 EXP. */
@@ -194,5 +195,18 @@ describe('addPlayerExp', () => {
       week: 7,
       weekKey: '2026-12-21',
     });
+  });
+});
+
+describe('weekStart', () => {
+  // Monday 21 December 2026, 00:00 in UTC+7 is Sunday 20 December, 17:00 UTC.
+  const mondayMidnight = Date.UTC(2026, 11, 20, 17);
+
+  it.each([
+    ['Monday 00:00 UTC+7 itself', mondayMidnight, mondayMidnight],
+    ['Sunday 23:59 UTC+7 at the end of the week', mondayMidnight + 7 * 86_400_000 - 60_000, mondayMidnight],
+    ['one ms before Monday 00:00 UTC+7', mondayMidnight - 1, mondayMidnight - 7 * 86_400_000],
+  ])('%s', (_label, ms, start) => {
+    expect(weekStart(ms, 7)).toBe(start);
   });
 });
