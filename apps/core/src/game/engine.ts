@@ -243,13 +243,8 @@ export class GameEngine {
       maxQueued: deps.game.care.maxQueuedActions,
       actionMs: deps.game.care.actionSeconds * 1000,
       changed: (catId) => this.showCat(catId),
-      roomEventStarted: ({ id, itemId }) => {
-        const item = deps.gifts.items.find((i) => i.id === itemId);
-        // Only room-event items are ever queued as room events.
-        if (!item || !isRoomEvent(item)) return;
-        const startedAt = deps.clock.now();
-        const endsAt = startedAt + deps.game.care.actionSeconds * 1000;
-        this.roomEvent = { id, itemId, effect: item.effect, startedAt, endsAt };
+      roomEventStarted: ({ id, item, startedAt, endsAt }) => {
+        this.roomEvent = { id, itemId: item.id, effect: item.effect, startedAt, endsAt };
         deps.emit({ type: 'roomEvent.started', roomEvent: this.roomEvent });
       },
       roomEventEnded: ({ id }) => {
@@ -425,7 +420,7 @@ export class GameEngine {
     });
     this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
     if (catId === null || item === null) return;
-    if (isRoomEvent(item)) this.care.addRoomEvent(item.id);
+    if (isRoomEvent(item)) this.care.addRoomEvent(item);
     else this.care.add(catId, item);
   }
 

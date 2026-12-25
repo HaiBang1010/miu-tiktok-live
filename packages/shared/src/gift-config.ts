@@ -46,6 +46,9 @@ const roomEventItemSchema = z.object({
   effect: z.enum(ROOM_EFFECTS),
 });
 
+/** A room-event item: all four cats dance while its effect plays. */
+export type RoomEventItem = z.infer<typeof roomEventItemSchema>;
+
 const itemSchema = z.discriminatedUnion('category', [careItemSchema, roomEventItemSchema]);
 export type Item = z.infer<typeof itemSchema>;
 
@@ -84,7 +87,7 @@ export function effectPicturePath(name: string): string {
 }
 
 /** Whether an item is a room event (all four cats react) rather than a care item for one cat. */
-export function isRoomEvent(item: Item): item is z.infer<typeof roomEventItemSchema> {
+export function isRoomEvent(item: Item): item is RoomEventItem {
   return item.category === 'roomEvent';
 }
 
