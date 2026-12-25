@@ -2,6 +2,7 @@ import type { CatId, StageConfig } from '@miu/shared';
 import { Assets, Container, Graphics, Sprite, type Application, type Texture } from 'pixi.js';
 import type { PropView } from '../presenter';
 import type { PixiScene } from './pixi-layer';
+import { propChanges } from './props-plan';
 
 /** A rectangle in the props layer's own pixels. */
 export interface LayerRect {
@@ -26,6 +27,7 @@ interface SlotState {
   container: Container;
   mask: Graphics;
   square: LayerRect | null;
+  /** The item whose picture shows, or is loading; null when none. */
   itemId: string | null;
   sprite: Sprite | null;
   /** `performance.now()` when the sprite appeared, for the pop-in. */
@@ -39,8 +41,8 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
  * Draws each cat's prop: the item picture, `props.size` square, in the
  * bottom-right corner of the tile's clip square, popping in (from
  * `props.popInFrom` of its size over `props.popInMs`) when it appears and
- * gone at once when the presenter stops showing it. A picture that fails to load
- * draws nothing.
+ * gone at once when the presenter stops showing it, or stops giving the cat. A
+ * picture that fails to load draws nothing.
  */
 export function createPropsScene(app: Application, config: StageConfig['props']): PixiScene<PropSlot[]> {
   const slots = new Map<CatId, SlotState>();
@@ -108,12 +110,20 @@ export function createPropsScene(app: Application, config: StageConfig['props'])
           state.mask.clear().roundRect(square.x, square.y, square.width, square.height, slot.radius).fill(0xffffff);
           if (state.sprite) place(state, state.sprite);
         }
-        const itemId = slot.prop?.itemId ?? null;
-        if (itemId === state.itemId) continue;
-        state.itemId = itemId;
+      }
+      const shown = new Map<CatId, string>();
+      for (const [catId, state] of slots) if (state.itemId !== null) shown.set(catId, state.itemId);
+      const changes = propChanges(shown, input);
+      for (const catId of changes.clear) {
+        const state = slots.get(catId);
+        if (!state) continue;
+        state.itemId = null;
         clearSprite(state);
-        if (!slot.prop) continue;
-        const { url } = slot.prop;
+      }
+      for (const { catId, prop } of changes.show) {
+        const state = slotFor(catId);
+        const { itemId, url } = prop;
+        state.itemId = itemId;
         Assets.load<Texture>(url).then(
           (texture) => {
             // The care action may have ended, or another begun, while the picture loaded.

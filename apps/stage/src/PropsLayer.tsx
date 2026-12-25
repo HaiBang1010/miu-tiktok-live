@@ -1,18 +1,20 @@
 import { isCatId, type CatId } from '@miu/shared';
-import { useLayoutEffect, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { stageConfig } from './config';
 import { usePixiLayer } from './pixi/pixi-layer';
 import { createPropsScene, type PropSlot } from './pixi/props-scene';
 import type { CatTileView } from './presenter';
 
+type Squares = Map<CatId, Omit<PropSlot, 'catId' | 'prop'>>;
+
 /**
  * Where each cat's clip square sits inside the cat grid, in stage pixels (the
  * stage's CSS scale taken out), read from the clips CatTile draws.
  */
-function measureSquares(grid: HTMLElement): Map<CatId, Omit<PropSlot, 'catId' | 'prop'>> {
+function measureSquares(grid: HTMLElement): Squares {
   const gridRect = grid.getBoundingClientRect();
   const scale = grid.offsetWidth > 0 ? gridRect.width / grid.offsetWidth : 1;
-  const squares = new Map<CatId, Omit<PropSlot, 'catId' | 'prop'>>();
+  const squares: Squares = new Map();
   for (const clip of grid.querySelectorAll<HTMLElement>('[data-cat-clip]')) {
     const catId = Number(clip.dataset.catClip);
     if (!isCatId(catId)) continue;
@@ -52,18 +54,30 @@ export function PropsLayer({
     (app) => createPropsScene(app, stageConfig.props),
     [],
   );
+  const [squares, setSquares] = useState<Squares>(() => new Map());
 
-  // After the tiles are laid out: measure their clip squares and hand the props to the scene.
+  // Measure the clip squares once the tiles are laid out, again only if the
+  // cats shown change or the grid is resized (the stage itself is a fixed size).
+  const catIds = tiles.map((tile) => tile.cat.id).join(',');
   useLayoutEffect(() => {
-    if (!grid.current) return;
-    const squares = measureSquares(grid.current);
+    const element = grid.current;
+    if (!element) return;
+    const measure = () => setSquares(measureSquares(element));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [grid, catIds]);
+
+  // Every presenter tick: hand the props to the scene, at the measured squares.
+  useEffect(() => {
     update(
       tiles.flatMap((tile) => {
         const square = squares.get(tile.cat.id);
         return square ? [{ catId: tile.cat.id, ...square, prop: tile.prop }] : [];
       }),
     );
-  }, [grid, tiles, update]);
+  }, [squares, tiles, update]);
 
   return <div ref={host} className="pixi-layer" />;
 }
