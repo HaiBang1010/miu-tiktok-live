@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectedClips, type CatManifestEntry, type Item } from '@miu/shared';
 import { z } from 'zod';
-import { CLIP_FPS, CLIP_SIZE, ITEM_PICTURE_SIZE } from './clip-standard.js';
+import { CLIP_FPS, CLIP_SIZE, PICTURE_SIZE } from './clip-standard.js';
 import { ffprobePath, runTool, type FfmpegBinaries } from './ffmpeg.js';
 import { expectedEffectPictures, expectedItemPictures } from './item-pictures.js';
 
@@ -56,6 +56,35 @@ function frameRate(fraction: string): number {
 }
 
 /**
+ * Probes the first video stream of the file at `path` (from `rootDir`) for
+ * `entries` and reads ffprobe's JSON with `read`. Returns null after adding a
+ * failure when the file is missing, or unreadable (ffprobe fails or `read` throws).
+ */
+async function probeFile<T>(
+  options: FfmpegBinaries & { rootDir: string },
+  path: string,
+  entries: string,
+  failures: CheckFailure[],
+  read: (json: unknown) => T,
+): Promise<T | null> {
+  const file = join(options.rootDir, path);
+  if (!existsSync(file)) {
+    failures.push({ path, problem: 'missing', detail: 'file not found' });
+    return null;
+  }
+  try {
+    const output = await runTool(ffprobePath(options), [
+      ...['-v', 'error', '-select_streams', 'v:0'],
+      ...['-show_entries', entries, '-of', 'json', file],
+    ]);
+    return read(JSON.parse(output));
+  } catch (error) {
+    failures.push({ path, problem: 'unreadable', detail: (error as Error).message.split('\n')[0] ?? '' });
+    return null;
+  }
+}
+
+/**
  * Checks that every clip the manifest expects exists at the expected size and
  * frame rate, and that every level-up clip lasts as long as the stage plays it.
  * Never stops at the first problem: the report lists them all.
@@ -67,28 +96,14 @@ export async function checkClips(options: CheckOptions): Promise<CheckReport> {
   const failures: CheckFailure[] = [];
 
   for (const { path, state } of clips) {
-    const file = join(options.rootDir, path);
-    if (!existsSync(file)) {
-      failures.push({ path, problem: 'missing', detail: 'file not found' });
-      continue;
-    }
-
-    let stream: z.infer<typeof probeSchema>['streams'][number];
-    let seconds: number;
-    try {
-      const output = await runTool(ffprobePath(options), [
-        ...['-v', 'error', '-select_streams', 'v:0'],
-        ...['-show_entries', 'stream=width,height,r_frame_rate:format=duration', '-of', 'json', file],
-      ]);
-      const probe = probeSchema.parse(JSON.parse(output));
+    const probed = await probeFile(options, path, 'stream=width,height,r_frame_rate:format=duration', failures, (json) => {
+      const probe = probeSchema.parse(json);
       const [first] = probe.streams;
       if (!first) throw new Error('no video stream');
-      stream = first;
-      seconds = probe.format.duration;
-    } catch (error) {
-      failures.push({ path, problem: 'unreadable', detail: (error as Error).message.split('\n')[0] ?? '' });
-      continue;
-    }
+      return { stream: first, seconds: probe.format.duration };
+    });
+    if (!probed) continue;
+    const { stream, seconds } = probed;
 
     if (stream.width !== size || stream.height !== size) {
       failures.push({
@@ -140,28 +155,15 @@ const ALPHA_PIXEL_FORMATS: ReadonlySet<string> = new Set(['rgba', 'rgba64be', 'r
 export async function checkPictures(options: PictureCheckOptions): Promise<CheckReport> {
   const pictures = [...expectedItemPictures(options.items), ...expectedEffectPictures()];
   const failures: CheckFailure[] = [];
-  const size = ITEM_PICTURE_SIZE;
+  const size = PICTURE_SIZE;
 
   for (const { path } of pictures) {
-    const file = join(options.rootDir, path);
-    if (!existsSync(file)) {
-      failures.push({ path, problem: 'missing', detail: 'file not found' });
-      continue;
-    }
-
-    let stream: z.infer<typeof pictureProbeSchema>['streams'][number];
-    try {
-      const output = await runTool(ffprobePath(options), [
-        ...['-v', 'error', '-select_streams', 'v:0'],
-        ...['-show_entries', 'stream=codec_name,width,height,pix_fmt', '-of', 'json', file],
-      ]);
-      const [first] = pictureProbeSchema.parse(JSON.parse(output)).streams;
+    const stream = await probeFile(options, path, 'stream=codec_name,width,height,pix_fmt', failures, (json) => {
+      const [first] = pictureProbeSchema.parse(json).streams;
       if (!first) throw new Error('no picture');
-      stream = first;
-    } catch (error) {
-      failures.push({ path, problem: 'unreadable', detail: (error as Error).message.split('\n')[0] ?? '' });
-      continue;
-    }
+      return first;
+    });
+    if (!stream) continue;
 
     if (stream.codec_name !== 'png') {
       failures.push({ path, problem: 'format', detail: `${stream.codec_name}, expected png` });

@@ -15,6 +15,7 @@ import {
   type ChoiceLetter,
   DEFAULT_OUTFIT_ID,
   effectPicturePath,
+  type EffectPicture,
   type GameSnapshot,
   hasHeadKeeperPage,
   isRoomEvent,
@@ -570,7 +571,7 @@ export function createStagePresenter(
   return { initial, receive, present, takeCues };
 }
 
-function effectPictureUrl(name: string): string {
+function effectPictureUrl(name: EffectPicture): string {
   return `/${effectPicturePath(name)}`;
 }
 
