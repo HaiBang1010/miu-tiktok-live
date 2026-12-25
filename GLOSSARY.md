@@ -33,7 +33,7 @@ The 1080×1920 overlay that viewers see on the stream, with its own background; 
 _Avoid_: Screen, scene, canvas
 
 **Safe area**:
-The part of the stage that TikTok's own interface (host info, side buttons, comment area) does not cover; everything viewers must read stays inside it.
+The part of the stage that TikTok's own interface (host info, side buttons, comment area) does not cover; everything viewers must read stays inside it. Decorative background effects (a room event's effect) cover the whole stage, outside it too.
 _Avoid_: Safe zone, visible area
 
 **Cat tile**:
