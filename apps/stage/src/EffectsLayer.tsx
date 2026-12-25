@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { stageConfig } from './config';
 import { usePixiLayer } from './pixi/pixi-layer';
 import { createEffectsScene } from './pixi/effects-scene';
 import type { RoomEffectView } from './presenter';
@@ -20,7 +21,7 @@ export function EffectsLayer({
   const { host, update } = usePixiLayer<RoomEffectView | null>(
     width,
     height,
-    (app) => createEffectsScene(app, { width, height }),
+    (app) => createEffectsScene(app, { width, height }, stageConfig.effects),
     null,
   );
 

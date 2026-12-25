@@ -34,12 +34,11 @@ interface SlotState {
 
 /** Eases out: fast at first, settling at 1 without overshooting the corner. */
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-/** The pop-in starts at this share of the full size. */
-const POP_FROM = 0.4;
 
 /**
  * Draws each cat's prop: the item picture, `props.size` square, in the
- * bottom-right corner of the tile's clip square, popping in when it appears and
+ * bottom-right corner of the tile's clip square, popping in (from
+ * `props.popInFrom` of its size over `props.popInMs`) when it appears and
  * gone at once when the presenter stops showing it. A picture that fails to load
  * draws nothing.
  */
@@ -79,7 +78,7 @@ export function createPropsScene(app: Application, config: StageConfig['props'])
   const popIn = (state: SlotState, sprite: Sprite, now: number) => {
     const side = Math.max(sprite.texture.width, sprite.texture.height, 1);
     const t = config.popInMs > 0 ? Math.min(1, (now - state.shownAt) / config.popInMs) : 1;
-    sprite.scale.set((config.size / side) * (POP_FROM + (1 - POP_FROM) * easeOut(t)));
+    sprite.scale.set((config.size / side) * (config.popInFrom + (1 - config.popInFrom) * easeOut(t)));
     sprite.alpha = Math.min(1, t * 2);
   };
 
