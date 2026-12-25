@@ -1,4 +1,4 @@
-import type { CatId } from '@miu/shared';
+import { isCatId, type CatId } from '@miu/shared';
 import { useLayoutEffect, type RefObject } from 'react';
 import { stageConfig } from './config';
 import { usePixiLayer } from './pixi/pixi-layer';
@@ -14,7 +14,8 @@ function measureSquares(grid: HTMLElement): Map<CatId, Omit<PropSlot, 'catId' | 
   const scale = grid.offsetWidth > 0 ? gridRect.width / grid.offsetWidth : 1;
   const squares = new Map<CatId, Omit<PropSlot, 'catId' | 'prop'>>();
   for (const clip of grid.querySelectorAll<HTMLElement>('[data-cat-clip]')) {
-    const catId = Number(clip.dataset.catClip) as CatId;
+    const catId = Number(clip.dataset.catClip);
+    if (!isCatId(catId)) continue;
     const rect = clip.getBoundingClientRect();
     squares.set(catId, {
       square: {

@@ -6,6 +6,11 @@ import type { ConnectionStatus, LiveEvent } from './live-events.js';
 export type CatId = 1 | 2 | 3 | 4;
 export const CAT_IDS: readonly CatId[] = [1, 2, 3, 4];
 
+/** Whether `value` is a team's cat id, 1–4: for values read from outside the type system (database rows, DOM attributes). */
+export function isCatId(value: unknown): value is CatId {
+  return (CAT_IDS as readonly unknown[]).includes(value);
+}
+
 /** One value per team: `fn` called with each cat id. `byTeam(() => 0)` is a zero per team. */
 export function byTeam<T>(fn: (catId: CatId) => T): Record<CatId, T> {
   return Object.fromEntries(CAT_IDS.map((catId) => [catId, fn(catId)])) as Record<CatId, T>;
