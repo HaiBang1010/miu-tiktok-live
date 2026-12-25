@@ -4,7 +4,7 @@ A TikTok LIVE quiz game that runs on a single Mac. Four AI-generated cats repres
 
 Everything runs locally: no server, no AI calls during the stream, read-only access to the live.
 
-> Status: week 4 code done — gifts become items and care actions, outfits unlock by level, a read-only TikTok bridge with reconnects, and live recording and replay. Still to do by hand: read a real live for 15 minutes with the TikTok bridge, and the week 3 check in LIVE Studio. Next: week 5, a trimmed cat care milestone (prop images next to the cat, a room-event background effect, the weekly "Sen chính" per cat). Needs bars, likes as petting, the menu book and the big-gifter board are dropped to keep the game easy to follow.
+> Status: week 5 code done — each care action shows its item's picture in the corner of the cat's clip, room events play a background effect (falling fish, confetti with food, slow disco beams) with their own sound, and the waiting screen and the summary alternate with a weekly "Sen chính" (head keeper) page per cat. Real AI item and effect pictures are still placeholders. Still to do by hand: read a real live for 15 minutes with the TikTok bridge (week 4), and the week 3 check in LIVE Studio. Needs bars, likes as petting, the menu book and the big-gifter board are dropped to keep the game easy to follow; no more cat care code weeks are planned.
 > Full design (Vietnamese): [docs/Miu Arena — Kiến trúc & Setup.md](docs/Miu%20Arena%20—%20Kiến%20trúc%20&%20Setup.md)
 
 ## How it works
@@ -18,10 +18,10 @@ TikTok LIVE ──▶ miu-bridge ──▶ miu-core ──WS──▶ miu-stage 
 | Component | Path | Role |
 | --- | --- | --- |
 | `miu-bridge` | `apps/core/src/bridge` | Reads chat, gifts, likes, follows, room joins and viewer counts; normalizes them to `LiveEvent`. Real read-only (`tiktok`) and `mock` adapters; records and replays lives. |
-| `miu-core` | `apps/core` | Game engine: session state machine, teams, scoring, gifts, EXP. Single source of truth, stores data in SQLite. |
-| `miu-stage` | `apps/stage` | 1080×1920 overlay in React; cat clips play in DOM `<video>` elements. Only draws what core sends. |
+| `miu-core` | `apps/core` | Game engine: session state machine, teams, scoring, gifts and care actions, EXP, weekly head keepers. Single source of truth, stores data in SQLite. |
+| `miu-stage` | `apps/stage` | 1080×1920 overlay in React; cat clips play in DOM `<video>` elements, and two transparent PixiJS layers draw item pictures and room-event effects. Only draws what core sends. |
 | `miu-admin` | `apps/admin` | Start/pause/end the session, watch the bridge status and restart it ("Kết nối lại"), simulate viewers joining and answering, comments, gifts and a gift rain ("Mưa quà"), watch logs. |
-| `miu-studio` | `tools/studio` | Placeholder cat clips and sounds, and a clip checker (ffmpeg), driven by the cat manifest. |
+| `miu-studio` | `tools/studio` | Placeholder cat clips, item and effect pictures and sounds, and a clip and picture checker (ffmpeg), driven by the cat manifest and the item catalog. |
 
 ## Requirements
 
@@ -42,7 +42,7 @@ corepack enable && corepack prepare pnpm@latest --activate
 ```bash
 pnpm install
 cp .env.example .env
-pnpm studio:placeholders   # once after cloning: placeholder cat clips and sounds (gitignored)
+pnpm studio:placeholders   # once after cloning: placeholder cat clips, pictures and sounds (gitignored)
 pnpm dev
 ```
 
@@ -78,10 +78,25 @@ Record a real live with `BRIDGE_MODE=tiktok RECORD_LIVE=1`: each event is one JS
 Rules live in `config/*.json`; the numbers below are today's values.
 
 - **Gifts** (`config/items.json`, `config/gifts.json`): a finished gift streak becomes one item for the giver's cat. A known gift id gets its configured item; an unknown gift becomes food at a tier set by the streak's total diamonds (diamonds × repeat count): 1–9, 10–99, 100–499, 500–2,999. A total of 3,000 or more is a room event: all four cats dance together. The known gift ids are guesses until checked against a real recording. A viewer without a team is thanked and reminded to join; no cat gets an item. Every gift is stored in the `gifts` table.
-- **Care actions** (`care` in `config/game.json`): each cat plays its care actions one at a time, 4 seconds each (`actionSeconds`), with at most 5 waiting (`maxQueuedActions`); the celebration and the summary go first.
+- **Care actions** (`care` in `config/game.json`): each cat plays its care actions one at a time, 4 seconds each (`actionSeconds`), with at most 5 waiting (`maxQueuedActions`); the celebration and the summary go first. While a care action plays, its item's picture pops into the bottom-right corner of the cat's clip square (`props` in `config/stage.json`: 96px, 8px from the edges, 250 ms pop-in); there is none during the celebration, the summary, a level-up clip or a room event's dance.
+- **Room events**: all four cats dance for `actionSeconds` while the stage plays the event's `effect` from `config/items.json` behind the panels and cat tiles — `fishRain` (falling fish), `buffet` (confetti and the food pictures rising) or `disco` (soft beams sweeping once every 6 seconds, no flashing) — and the `roomEvent` sound once. Ordinary gifts make no sound.
+- **Head keeper ("Sen chính")**: each cat's player with the most correct answers for its team this week (weeks start Monday 00:00 at UTC+7, each answer counted in the week it was given; ties go to whoever reached the count first; gifts never count). The waiting screen and the summary switch between their own page and "Sen chính tuần này" every 8 seconds (`content.pageSeconds`).
 - **Levels and outfits**: level n starts at `levelBase × n^levelExponent` = 70 × n^1.55 cat EXP, so level 2 at 205, level 4 at 601, level 7 at 1,429. Each cat unlocks an outfit for good at levels 2, 4 and 7 (`unlockLevel` in `config/cats.json`); add more by adding manifest entries and clips. The outfit is always worked out from the level and never stored. On the summary, a level-up that unlocks an outfit reads "Cấp 4 · đồ mới!" on the cat's row; the level-up toast reads "Miu Cam lên cấp 4, mặc đồ mới!".
 - **Toasts** (`toasts` in `config/stage.json`): 3 on screen at once for 3 seconds each, at most 6 waiting (`maxQueued`). When the queue is full, the oldest waiting gift, room event or follow toast is dropped; level-up, team join and other toasts never are.
 - **TikTok bridge** (`config/bridge.json`): retries after 5, 15, 30, 60, 60… seconds, each attempt on a fresh library connection, up to 10 attempts, then waits for "Kết nối lại". The button is hidden, and core refuses the restart, while the bridge still retries on its own, since each attempt costs a signing request. It closes a gift streak itself after 10 seconds without an update. It uses `tiktok-live-connector` 2.6.0 (AGPL-3.0), imported only by `apps/core/src/bridge/tiktok.ts`.
+
+## Assets
+
+Cat clips, pictures and sounds are gitignored; `pnpm studio:placeholders` makes stand-ins until the real ones exist. Core serves them from the repo's `assets/` folder at the same paths (the dev stage proxies `/assets` to core).
+
+| Folder | Served at | What |
+| --- | --- | --- |
+| `assets/cats/` | `/assets/cats/…` | Cat clips: `<catId>/<outfitId>/<state>.webm` and `<catId>/levelup.webm`, WebM VP9, 720×720, 30fps |
+| `assets/items/` | `/assets/items/…` | One picture per food, toy and grooming item, named by item id: `food-salmon.png` |
+| `assets/effects/` | `/assets/effects/…` | Room-event effect pictures: `fish.png` (`fishRain`) and `confetti.png` (`buffet`, which also uses the food pictures); `disco` uses none |
+| `assets/sfx/` | `/assets/sfx/…` | Background music and SFX, as listed in `config/audio.json` |
+
+Item and effect pictures are static PNGs with an alpha channel (transparent background), sRGB, 512×512, the subject centred with about 8% margin. The checker enforces PNG, size and alpha.
 
 ## Scripts
 
@@ -93,8 +108,8 @@ Rules live in `config/*.json`; the numbers below are today's values.
 | `pnpm test` | Run Vitest |
 | `pnpm typecheck` | Type-check every package |
 | `pnpm lint` | Lint every package |
-| `pnpm studio:placeholders` | Generate the placeholder cat clips from `config/cats.json` (64 today: every outfit's states plus a level-up clip per cat) and the placeholder sounds from `config/audio.json` (needs ffmpeg) |
-| `pnpm studio:check` | Check every clip the cat manifest expects exists at 720×720 and 30fps, and every level-up clip lasts `catClips.levelUpClipSeconds` |
+| `pnpm studio:placeholders` | Generate the placeholder cat clips from `config/cats.json` (64 today: every outfit's states plus a level-up clip per cat), a placeholder picture per food, toy and grooming item in `config/items.json` (12 today), the 2 room-event effect pictures, and the placeholder sounds from `config/audio.json` (7 today) (needs ffmpeg) |
+| `pnpm studio:check` | Check every clip the cat manifest expects exists at 720×720 and 30fps, every level-up clip lasts `catClips.levelUpClipSeconds`, and every item and effect picture is a 512×512 PNG with an alpha channel; reports every problem in one run ("All 64 clips and 14 pictures pass." today) |
 
 ## Project layout
 
@@ -104,7 +119,7 @@ apps/stage       overlay
 apps/admin       control panel
 packages/shared  shared types and event names
 tools/studio     clip and sound tooling
-assets/          cat clips, SFX, approved questions
+assets/          cat clips, item and effect pictures, SFX, approved questions
 config/          game rules, items and gift rules, bridge settings, cat manifest
 data/            SQLite database and live recordings (not committed)
 docs/            design documents

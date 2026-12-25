@@ -71,14 +71,14 @@ Mỗi phiên là một chuỗi vòng câu hỏi 30–45 giây; đội thắng v�
 
 Mỗi món quà biến thành một vật phẩm cho mèo của đội người tặng. Quà chỉ đổi việc mèo đang làm trên overlay, không bao giờ đổi điểm, EXP của mèo, EXP cá nhân hay trang phục, để game vẫn công bằng cho người không tặng.
 
-| Nhóm (`category`) | Vật phẩm theo bậc 1 → 4 | Mèo làm gì | Dự kiến thêm (tuần 5) |
+| Nhóm (`category`) | Vật phẩm theo bậc 1 → 4 | Mèo làm gì | Thêm trên overlay |
 | --- | --- | --- | --- |
-| Đồ ăn (`food`) | Hạt khô → pate → cá hồi → mâm hải sản | Phát clip ăn (`eat`) | Ảnh đạo cụ cạnh mèo |
-| Đồ chơi (`toy`) | Cuộn len → cần câu lông → hộp carton → tháp cào móng | Phát clip chơi (`play`) | Ảnh đạo cụ cạnh mèo |
-| Chăm sóc (`grooming`) | Vuốt ve → chải lông → tắm bọt → spa | Phát clip chải lông (`groom`) | Không thêm gì: hiệu ứng lấp lánh vẽ sẵn trong clip `groom` (mục 7) |
-| Sự kiện cả phòng (`roomEvent`, không có bậc) | "Mưa cá", "Tiệc buffet", "Disco" | Cả 4 mèo cùng nhảy (chưa có clip riêng) | Hiệu ứng vài giây trên nền sân khấu, không bao giờ che ô mèo hay chữ |
+| Đồ ăn (`food`) | Hạt khô → pate → cá hồi → mâm hải sản | Phát clip ăn (`eat`) | Ảnh đạo cụ của món ở góc khung clip (mục 6) |
+| Đồ chơi (`toy`) | Cuộn len → cần câu lông → hộp carton → tháp cào móng | Phát clip chơi (`play`) | Ảnh đạo cụ của món ở góc khung clip |
+| Chăm sóc (`grooming`) | Vuốt ve → chải lông → tắm bọt → spa | Phát clip chải lông (`groom`) | Ảnh đạo cụ của món ở góc khung clip; hiệu ứng lấp lánh vẽ sẵn trong clip `groom` (mục 7), stage không vẽ thêm |
+| Sự kiện cả phòng (`roomEvent`, không có bậc) | "Mưa cá", "Tiệc buffet", "Disco" | Cả 4 mèo cùng nhảy (chưa có clip riêng) | Không có ảnh đạo cụ; hiệu ứng trên nền sân khấu (cá rơi, pháo giấy kèm đồ ăn, đèn disco) và SFX `roomEvent`, không bao giờ che ô mèo hay chữ (mục 6) |
 
-Vật phẩm (mã, nhóm, bậc, tên tiếng Việt hiện cho người xem) nằm trong `config/items.json`; mỗi nhóm đồ ăn, đồ chơi, chăm sóc có đúng một món cho mỗi bậc 1–4, và có ít nhất một sự kiện cả phòng. Quà không cho trang phục: trang phục chỉ đến từ lên cấp (xem phần EXP bên dưới).
+Vật phẩm (mã, nhóm, bậc, tên tiếng Việt hiện cho người xem; với sự kiện cả phòng thêm kiểu hiệu ứng `effect`: `fishRain`, `buffet` hoặc `disco`) nằm trong `config/items.json`; mỗi nhóm đồ ăn, đồ chơi, chăm sóc có đúng một món cho mỗi bậc 1–4, và có ít nhất một sự kiện cả phòng. Quà không cho trang phục: trang phục chỉ đến từ lên cấp (xem phần EXP bên dưới).
 
 **Quà thành vật phẩm nào (`config/gifts.json`):** core chỉ xử lý quà khi streak đã kết thúc (`streakEnded`), mỗi streak tính một lần. Tổng kim cương của streak = kim cương mỗi quà × số lần lặp (`diamonds × repeatCount`).
 
@@ -104,15 +104,16 @@ Khi nạp config, `zod` kiểm: mã quà đã biết không trùng và trỏ t�
 
 **Không có thanh nhu cầu (bỏ ngày 24/12/2026):** ý tưởng ban đầu cho mỗi mèo 3 thanh No, Vui, Sạch tự giảm khi đang live, thanh thấp thì mèo ủ rũ, và like thành "vuốt ve" cộng vào thanh Vui. Đã bỏ cả phần này vì người xem phải theo dõi quá nhiều thứ cùng lúc: quà chỉ làm mèo phát hành động chăm (ở trên), không để lại chỉ số nào trên mèo. Like không làm gì trong game: TikTok đã tự hiện tim bay trên màn hình, game không thêm gì nữa.
 
-**"Sen chính" (dự kiến tuần 5, chưa làm):**
+**"Sen chính":**
 
-- "Sen chính" của mỗi mèo là người chơi có nhiều câu trả lời đúng nhất cho đội của mèo đó trong tuần. Không dính tới quà, nên ai chơi chăm cho mèo của mình cũng giành được. Hòa thì người đạt số câu đó sớm hơn thắng.
-- Tuần tính giống bảng xếp hạng tuần: bắt đầu thứ Hai 00:00 giờ Việt Nam (UTC+7). Dữ liệu lấy từ bảng `answers` (mục 5), tên lấy từ bảng `players`, qua bộ lọc từ cấm như mọi nickname.
-- Chỉ hiện ở vùng nội dung, không hiện trên ô mèo. Màn chờ (`idle`, `lobby`) luân phiên 2 trang, mỗi trang 8 giây: hướng dẫn vào đội, rồi "Sen chính tuần này". Màn tổng kết (`summary`) cũng 2 trang: kết quả phiên, rồi "Sen chính tuần này" đã tính cả các câu đúng của phiên vừa xong. Màn tổng kết không còn chỗ cho thêm dòng nào, nên phải chia trang.
-- Mỗi mèo một dòng: "Miu Cam · Lan · 23 câu đúng"; mèo chưa có ai trả lời đúng trong tuần: "Miu Cam · chưa có".
+- "Sen chính" của mỗi mèo là người chơi có nhiều câu trả lời đúng nhất cho đội của mèo đó trong tuần. Không dính tới quà, nên ai chơi chăm cho mèo của mình cũng giành được. Hòa thì người đạt số câu đó sớm hơn thắng. Câu đúng chỉ tính cho đội mà người đó trả lời lúc ấy: ai đổi đội giữa tuần thì câu đúng cho mỗi đội tính riêng cho đội đó. Câu tự điền tính một lần mỗi người (lần đoán đúng đầu tiên), như khi chấm điểm.
+- Tuần bắt đầu thứ Hai 00:00 giờ Việt Nam (`progression.weeklyResetUtcOffsetHours` = 7), cùng mốc với bảng xếp hạng tuần, nhưng mỗi câu đúng tính vào tuần của **lúc trả lời** (giờ mở vòng + `latency_ms`), không theo tuần phiên bắt đầu như EXP cá nhân: phiên kéo dài qua 00:00 thứ Hai thì các câu đúng sau mốc đó đã tính cho tuần mới.
+- Dữ liệu lấy từ các câu đúng đã lưu trong bảng `answers` (bỏ vòng `discarded`, mục 5), tên lấy từ bảng `players` (nickname mới nhất), qua bộ lọc từ cấm như mọi nickname; trên overlay nickname dài hơn 16 ký tự bị cắt như toast. Core tính lại "Sen chính" mỗi khi phiên vào `idle`, `lobby` hoặc `summary` và gửi `headKeepers.updated` (mục 5). Lúc vào `summary`, bấm End đã lưu phiên vừa xong, nên trang "Sen chính" của màn tổng kết đã tính cả các câu đúng của phiên đó.
+- Chỉ hiện ở vùng nội dung, không hiện trên ô mèo. Màn chờ (`idle`, `lobby`) luân phiên 2 trang, mỗi trang `content.pageSeconds` (8 giây, `config/stage.json`): hướng dẫn vào đội, rồi "Sen chính tuần này". Màn tổng kết (`summary`) cũng 2 trang: kết quả phiên, rồi "Sen chính tuần này". Mỗi lần trạng thái phiên đổi, overlay bắt đầu lại từ trang đầu (hướng dẫn hoặc kết quả); overlay vừa mở hay tải lại cũng bắt đầu từ trang đầu. Khi tạm dừng, vùng nội dung hiện "Tạm dừng" thay cho cả hai trang. Màn tổng kết không còn chỗ cho thêm dòng nào, nên phải chia trang.
+- Mỗi mèo một dòng 38px dưới tiêu đề 44px "Sen chính tuần này": "Miu Cam · Lan · 23 câu đúng"; mèo chưa có ai trả lời đúng trong tuần: "Miu Cam · chưa có" (chữ ở `headKeeper` trong `packages/shared/src/i18n/vi.ts`).
 - Không còn danh hiệu hay bộ sưu tập nào khác: sổ thực đơn (`!thucdon`) và bảng "Đại gia của mèo" đã bỏ.
 
-**Giữ số clip trong tầm tay:** chỉ làm ba clip hành động chung (ăn, chơi, chải lông) và chỉ cho trang phục mặc định; trang phục khác mượn clip đó. Món cụ thể (hạt, cá hồi, cuộn len…) sau này là ảnh đạo cụ PNG hiện cạnh mèo trong lúc mèo làm hành động chăm (tuần 5, mục 6), nên đổi món chỉ cần sửa `config/items.json` và thêm ảnh, không phải tạo lại video.
+**Giữ số clip trong tầm tay:** chỉ làm ba clip hành động chung (ăn, chơi, chải lông) và chỉ cho trang phục mặc định; trang phục khác mượn clip đó. Món cụ thể (hạt, cá hồi, cuộn len…) là ảnh đạo cụ PNG hiện ở góc khung clip trong lúc mèo làm hành động chăm (mục 6), nên đổi món chỉ cần sửa `config/items.json` và thêm ảnh, không phải tạo lại video.
 
 **EXP và cấp độ (lưu vĩnh viễn):**
 
@@ -152,7 +153,7 @@ Toàn bộ dùng TypeScript trong một monorepo pnpm, chạy bằng một lện
 | Đọc live (`miu-bridge`) | `tiktok-live-connector` 2.6.0 (npm, ghim đúng phiên bản, giấy phép AGPL-3.0) | Thư viện phổ biến nhất, có sự kiện chat, gift, like, follow, member; chỉ đọc, không cần đăng nhập |
 | Game engine (`miu-core`) | Fastify + `ws` (WebSocket), `xstate` cho state machine, `zod` để kiểm dữ liệu | Logic rõ ràng, dễ test |
 | Lưu trữ | SQLite qua `better-sqlite3` + `drizzle-orm` | Một file `.db`, không cần cài server |
-| Overlay (`miu-stage`) | Vite + React, `zustand` cho state; clip mèo phát bằng thẻ `<video>` DOM; PixiJS (WebGL, từ tuần 5) vẽ ảnh đạo cụ trên khung clip mèo và hiệu ứng sự kiện cả phòng trên nền sân khấu | Đơn giản, mượt, đổi nền hoặc bỏ nền được |
+| Overlay (`miu-stage`) | Vite + React, `zustand` cho state; clip mèo phát bằng thẻ `<video>` DOM; PixiJS 8 (WebGL) vẽ ảnh đạo cụ trên khung clip mèo và hiệu ứng sự kiện cả phòng trên nền sân khấu | Đơn giản, mượt, đổi nền hoặc bỏ nền được |
 | Admin (`miu-admin`) | Vite + React + Tailwind | Điều khiển game, xem trạng thái bridge, giả lập người xem (vào đội, trả lời), comment, quà và "Mưa quà", xem log |
 | Clip mèo | WebM VP9, bản đầu giữ nền màu đội (alpha khi chuyển sang nền trong suốt), `ffmpeg` để chuyển đổi | Ghép 4 mèo lên một sân khấu |
 | Kiểm thử | Vitest | Test luật chấm điểm, EXP |
@@ -177,30 +178,31 @@ miu-arena/
 │  │  │  │  ├─ teams.ts            # vào đội, đổi đội
 │  │  │  │  ├─ gifts.ts            # quà → vật phẩm
 │  │  │  │  ├─ care-actions.ts     # hàng đợi hành động chăm của từng mèo
+│  │  │  │  ├─ head-keepers.ts     # "Sen chính" của từng mèo trong tuần
 │  │  │  │  └─ progression.ts      # EXP, level, trang phục theo cấp
 │  │  │  ├─ store/     # schema drizzle, đọc ghi SQLite
 │  │  │  ├─ ws/        # phát sự kiện tới overlay/admin
 │  │  │  └─ server.ts
 │  │  ├─ drizzle/      # migrations SQL
 │  │  └─ test/
-│  ├─ stage/           # miu-stage: overlay 1080×1920
+│  ├─ stage/           # miu-stage: overlay 1080×1920 (src/pixi/: hai lớp PixiJS cho ảnh đạo cụ và hiệu ứng)
 │  └─ admin/           # miu-admin: bảng điều khiển
 ├─ packages/
 │  └─ shared/          # kiểu dữ liệu, tên sự kiện dùng chung
 ├─ assets/
 │  ├─ cats/            # thư viện clip (xem mục 7), không commit file .webm
-│  ├─ items/           # ảnh đạo cụ PNG nền trong suốt, tên file = mã vật phẩm (tuần 5), không commit
-│  ├─ effects/         # ảnh cho hiệu ứng sự kiện cả phòng (cá, pháo giấy…) (tuần 5), không commit
+│  ├─ items/           # ảnh đạo cụ PNG nền trong suốt, tên file = mã vật phẩm, không commit
+│  ├─ effects/         # ảnh cho hiệu ứng sự kiện cả phòng (fish.png, confetti.png), không commit
 │  ├─ sfx/             # nhạc nền và SFX (xem mục 6), không commit
 │  └─ questions/       # câu hỏi đã duyệt (.json)
 ├─ tools/
 │  └─ studio/          # miu-studio: sinh clip/âm thanh placeholder, kiểm tra clip (ffmpeg)
 ├─ config/
 │  ├─ game.json        # thời gian vòng, điểm, công thức level, độ dài câu hỏi tối đa, hàng đợi chăm mèo
-│  ├─ stage.json       # bố cục overlay, vùng an toàn, toast, nền sân khấu
+│  ├─ stage.json       # bố cục overlay, vùng an toàn, toast, chuyển trang, ảnh đạo cụ, nền sân khấu
 │  ├─ audio.json       # nhạc nền, SFX từng cue, âm lượng mặc định
 │  ├─ gifts.json       # quà TikTok đã biết → vật phẩm, bậc kim cương của quà lạ, ngưỡng sự kiện cả phòng
-│  ├─ items.json       # vật phẩm: mã, nhóm, bậc, tên hiện cho người xem
+│  ├─ items.json       # vật phẩm: mã, nhóm, bậc, tên hiện cho người xem, kiểu hiệu ứng của sự kiện cả phòng
 │  ├─ bridge.json      # bridge thật: thời gian chờ kết nối lại, số lần thử, timeout streak quà
 │  ├─ banned-words.json # từ cấm, lọc trước khi hiện nickname và chat
 │  └─ cats.json        # manifest mèo, trang phục (cấp mở khóa, viền ô), trạng thái có clip
@@ -211,7 +213,7 @@ miu-arena/
 └─ pnpm-workspace.yaml
 ```
 
-Cổng mặc định: core `localhost:4000` (HTTP + WS), stage `localhost:5173`, admin `localhost:5174`. Bản build của stage được core phục vụ tại `localhost:4000/stage` để LIVE Studio trỏ vào một địa chỉ cố định. Core cũng phục vụ clip mèo tại `/assets/cats/…`, âm thanh tại `/assets/sfx/…`, và từ tuần 5 ảnh đạo cụ tại `/assets/items/…`, ảnh hiệu ứng tại `/assets/effects/…`; stage bản dev (cổng 5173) chuyển tiếp `/assets` sang core, nên bản dev và bản build dùng cùng đường dẫn.
+Cổng mặc định: core `localhost:4000` (HTTP + WS), stage `localhost:5173`, admin `localhost:5174`. Bản build của stage được core phục vụ tại `localhost:4000/stage` để LIVE Studio trỏ vào một địa chỉ cố định. Core cũng phục vụ clip mèo tại `/assets/cats/…`, âm thanh tại `/assets/sfx/…`, ảnh đạo cụ tại `/assets/items/…` và ảnh hiệu ứng tại `/assets/effects/…`; stage bản dev (cổng 5173) chuyển tiếp `/assets` sang core, nên bản dev và bản build dùng cùng đường dẫn.
 
 ## 5. Dữ liệu, sự kiện và state machine
 
@@ -222,14 +224,14 @@ Core là nguồn sự thật duy nhất: mọi sự kiện TikTok được chu�
 | Bảng | Cột chính | Ghi chú |
 | --- | --- | --- |
 | `players` | `user_id` (PK, id TikTok), `nickname`, `avatar_url`, `xp_total`, `xp_week`, `xp_week_key`, `first_seen`, `last_seen` | Định danh theo `user_id`, không theo nickname (nickname đổi được). `xp_week_key` là ngày thứ Hai của tuần mà `xp_week` thuộc về |
-| `cats` | `id` (1–4), `name`, `level`, `xp`, `full`, `fun`, `clean` | Trạng thái lâu dài của 4 mèo. Cấp được tính lại từ `xp` khi core khởi động; trang phục luôn tính từ cấp nên không lưu (migration `0004_drop_cat_outfit_id` đã xóa cột `outfit_id`). `full`, `fun`, `clean` là cột của thanh nhu cầu đã bỏ, không code nào dùng; tuần 5 xóa bằng một migration |
+| `cats` | `id` (1–4), `name`, `level`, `xp` | Trạng thái lâu dài của 4 mèo. Cấp được tính lại từ `xp` khi core khởi động; trang phục luôn tính từ cấp nên không lưu (migration `0004_drop_cat_outfit_id` đã xóa cột `outfit_id`). Migration `0005_drop_cat_needs` đã xóa ba cột `full`, `fun`, `clean` của thanh nhu cầu đã bỏ |
 | `sessions` | `id`, `started_at`, `ended_at` | Mỗi lần live = 1 phiên; `ended_at` trống nghĩa là phiên chưa End (core hỏi Tiếp tục hay End khi khởi động lại) |
 | `session_winners` | `session_id`, `cat_id` | Đội thắng phiên; nhiều dòng khi hòa |
 | `memberships` | `session_id`, `user_id`, `cat_id`, `switches`, `joined_at` | Đội của người chơi trong phiên |
 | `questions` | `id`, `topic`, `kind`, `prompt`, `choices` (JSON), `answer`, `aliases` (JSON), `difficulty`, `approved`, `times_used`, `last_used_at` | Chỉ lấy câu `approved = 1`; `last_used_at` dùng cho luật không lặp câu trong 7 ngày |
 | `rounds` | `id`, `session_id`, `number`, `question_id`, `opened_at`, `closed_at`, `winner_cat_id`, `team_scores` (JSON), `discarded` | `discarded` = vòng bị bỏ vì bấm End giữa vòng hoặc mất do crash sau checkpoint cuối |
-| `answers` | `round_id`, `user_id`, `cat_id`, `text`, `correct`, `points`, `latency_ms` | Dùng để xem lại và cân chỉnh luật |
-| `gifts` | `id`, `session_id`, `user_id`, `gift_name`, `gift_id`, `repeat_count`, `diamonds`, `cat_id`, `item_id`, `created_at` | Mỗi streak quà đã kết thúc là một dòng (migration `0003_gifts.sql`). `diamonds` là kim cương mỗi quà, tổng streak = `diamonds × repeat_count`. `session_id` trống khi không có phiên; `cat_id` và `item_id` trống khi người tặng chưa có đội. Dùng để tính "Sen chính" và "Đại gia của mèo" (tuần 5–6) |
+| `answers` | `id`, `round_id`, `user_id`, `cat_id`, `text`, `correct`, `points`, `latency_ms` | Mỗi người một dòng mỗi vòng. Dùng để xem lại, cân chỉnh luật và tính "Sen chính" (câu đúng của tuần, mục 2) |
+| `gifts` | `id`, `session_id`, `user_id`, `gift_name`, `gift_id`, `repeat_count`, `diamonds`, `cat_id`, `item_id`, `created_at` | Mỗi streak quà đã kết thúc là một dòng (migration `0003_gifts.sql`). `diamonds` là kim cương mỗi quà, tổng streak = `diamonds × repeat_count`. `session_id` trống khi không có phiên; `cat_id` và `item_id` trống khi người tặng chưa có đội. Dùng để xem lại quà và cân chỉnh luật quà; không tính vào "Sen chính" |
 | `event_log` | `id`, `ts`, `type`, `payload` (JSON) | Nhật ký thô để debug, xóa sau 7 ngày. Bảng đã có nhưng core chưa ghi |
 
 **Sự kiện vào (bridge → core), đã chuẩn hóa** (`packages/shared/src/live-events.ts`, kiểm bằng `zod`):
@@ -285,7 +287,10 @@ type LiveEvent =
 | `admin.warningCleared` | `kind` | Chỉ admin: gỡ cảnh báo khi vấn đề đã hết (vd âm thanh phát lại được) |
 | `audio.settings` | `musicOn`, `masterVolume` | Bật/tắt nhạc nền, đổi âm lượng tổng |
 | `session.unfinished` | `sessionId`, `startedAt`, `rounds` | Chỉ admin: hỏi Tiếp tục hay End phiên chưa End |
-| `cat.play` | `catId`, `state` (idle, dance, sad, hoặc hành động chăm eat, play, groom), `outfitId` | Đổi clip ngay, crossfade khoảng 150ms. Hành động chăm và điệu nhảy của sự kiện cả phòng cũng đến bằng sự kiện này; core gửi lại trạng thái của game khi hành động hết |
+| `cat.play` | `catId`, `state` (idle, dance, sad, hoặc hành động chăm eat, play, groom), `outfitId`, `itemId` (mã vật phẩm của hành động chăm, mã sự kiện cả phòng khi nhảy cho nó; `null` với trạng thái của game) | Đổi clip ngay, crossfade khoảng 150ms; hiện ảnh đạo cụ của `itemId` khi `state` là eat, play hoặc groom. Hành động chăm và điệu nhảy của sự kiện cả phòng cũng đến bằng sự kiện này; core gửi lại trạng thái của game khi hành động hết |
+| `roomEvent.started` | `roomEvent` (`id`, `itemId`, `effect`, `startedAt`, `endsAt`) | Cả 4 mèo bắt đầu nhảy cho một sự kiện cả phòng (gửi sau `cat.play` của 4 mèo): phát hiệu ứng `effect` từ `startedAt` tới `endsAt` (`care.actionSeconds` sau) và SFX `roomEvent`. `id` đánh số từ 1 theo thứ tự sự kiện cả phòng đến từ lúc core khởi động |
+| `roomEvent.ended` | `id` | Mèo thôi nhảy: đủ thời gian, hoặc `celebrate`/`summary` cắt ngang. Sự kiện bị cắt sau đó phát lại đủ thời gian với cùng `id` (gửi lại `roomEvent.started` với giờ mới) |
+| `headKeepers.updated` | `headKeepers` (mỗi mèo: `userId`, `nickname`, `correctAnswers`, hoặc `null`) | "Sen chính" của tuần; gửi khi phiên vào `idle`, `lobby` và `summary` (mục 2) |
 | `gift.received` | `userId`, `nickname`, `catId`, `item` (mã, nhóm, bậc, tên); `catId` và `item` là `null` khi người tặng chưa có đội | Toast cảm ơn theo mẫu xoay vòng của nhóm vật phẩm, sự kiện cả phòng, hoặc cảm ơn kèm nhắc vào đội; overlay tự viết dòng chữ và cắt nickname |
 | `bridge.status` | `bridge` (`mode`, `status`, `detail`, `attempt`, `maxAttempts`) | Admin hiện trạng thái bridge và nút "Kết nối lại"; stage chỉ hiện trong bảng debug (`?debug=1`) |
 | `cat.levelup` | `catId`, `level`, `outfitId` (trang phục lần lên cấp này mở khóa, `null` nếu không có) | Phát clip lên cấp một lần rồi về clip cũ, toast "<mèo> lên cấp N!", hoặc "<mèo> lên cấp N, mặc đồ mới!" khi mở khóa trang phục; SFX một lần cho cả đợt. Core gửi liền mọi `cat.levelup` của phiên, trước mọi `cat.outfit` |
@@ -294,7 +299,7 @@ type LiveEvent =
 | `viewer.followed` | `userId`, `nickname` | Toast follow; overlay tự viết dòng chữ và cắt nickname như mọi toast có nickname |
 | `toast` | `kind`, `text` | Thông báo ngắn core viết sẵn chữ, không chứa nickname. Hiện core chưa gửi loại nào: toast quà đến bằng `gift.received` |
 
-Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới. Snapshot có thêm `audio` (`musicOn`, `masterVolume`), `bridge`, `catPlay` (clip từng mèo đang phát, kể cả hành động chăm) và với mỗi mèo: `exp`, `levelStartExp`, `nextLevelExp`, `outfitId` (trang phục cao nhất mà cấp của mèo đã mở) và `outfits` (mọi trang phục trong manifest: cấp mở khóa, viền ô, các trạng thái có clip).
+Mỗi sự kiện có `seq` tăng dần; overlay thấy lệch `seq` thì xin `state.snapshot` mới. Snapshot có thêm `audio` (`musicOn`, `masterVolume`), `bridge`, `catPlay` (clip từng mèo đang phát, kể cả hành động chăm), `catItems` (mã vật phẩm của hành động chăm từng mèo đang phát, `null` nếu không có; overlay mở giữa lúc mèo đang ăn vẫn hiện đúng ảnh đạo cụ), `roomEvent` (sự kiện cả phòng mèo đang nhảy, như trong `roomEvent.started`, hoặc `null`; overlay mở giữa chừng hiện hiệu ứng nhưng không phát SFX), `headKeepers` (như `headKeepers.updated`) và với mỗi mèo: `exp`, `levelStartExp`, `nextLevelExp`, `outfitId` (trang phục cao nhất mà cấp của mèo đã mở) và `outfits` (mọi trang phục trong manifest: cấp mở khóa, viền ô, các trạng thái có clip).
 
 **Tin nhắn gửi lên core (stage/admin → core qua WebSocket), kiểm bằng `zod`:**
 
@@ -338,7 +343,7 @@ idle ──start──▶ lobby ──nextRound──▶ answering ──timeout
 
 ## 6. Overlay và âm thanh
 
-Overlay (`miu-stage`) là một sân khấu cố định 1080×1920 (đơn vị px của stage), tự co giãn cho vừa cửa sổ. Overlay chỉ vẽ những gì core gửi: một module thuần (stage presenter) nhận snapshot, chuỗi `StageEvent` và thời gian hiện tại, rồi trả về mọi thứ cần vẽ (header, nội dung vùng giữa, clip từng mèo, toast, SFX cần phát). Component React chỉ hiển thị kết quả đó. Mọi số đo, thời gian và âm thanh nằm trong `config/stage.json` và `config/audio.json`; chữ hiện cho người xem nằm trong `packages/shared/src/i18n/vi.ts`.
+Overlay (`miu-stage`) là một sân khấu cố định 1080×1920 (đơn vị px của stage), tự co giãn cho vừa cửa sổ. Overlay chỉ vẽ những gì core gửi: một module thuần (stage presenter) nhận snapshot, chuỗi `StageEvent` và thời gian hiện tại, rồi trả về mọi thứ cần vẽ (header, nội dung vùng giữa, clip và ảnh đạo cụ từng mèo, hiệu ứng sự kiện cả phòng, toast, SFX cần phát). Component React và hai lớp PixiJS chỉ hiển thị kết quả đó. Mọi số đo, thời gian và âm thanh nằm trong `config/stage.json` và `config/audio.json`; chữ hiện cho người xem nằm trong `packages/shared/src/i18n/vi.ts`.
 
 **Vùng an toàn:** giao diện TikTok che mất thông tin chủ live ở trên, cột nút ở cạnh phải và khung comment ở dưới. Lề vùng an toàn: trên 160px, phải 160px, dưới 480px, trái 48px, còn lại hộp 872×1280 (x 48–920, y 160–1440). Đây mới là ước lượng đầu; chỉnh `layout.safeArea` trong `config/stage.json` sau khi xem thử trong LIVE Studio.
 
@@ -352,7 +357,7 @@ Overlay (`miu-stage`) là một sân khấu cố định 1080×1920 (đơn vị 
 | Lưới mèo (`catGrid`) | 48, 822 | 872×616 | Lưới 2×2 ô mèo, khe 16px (`catTileGap`), mỗi ô khoảng 428×300 |
 
 - Header, khối nội dung + toast và lưới mèo cách nhau 16px.
-- Ô mèo không bao giờ bị che: không panel, toast hay banner nào vẽ đè lên lưới mèo, ở bất kỳ trạng thái nào.
+- Ô mèo không bao giờ bị che: không panel, toast hay banner nào vẽ đè lên lưới mèo, ở bất kỳ trạng thái nào. Thứ duy nhất vẽ lên ô mèo là ảnh đạo cụ, và chỉ bên trong khung clip, không đè lên chữ.
 - Bộ đếm "Câu x" (vd "Câu 3"): phiên không có số câu cố định, bạn bấm End mới hết, nên không hiện tổng số câu.
 
 **Ô mèo:** bên trái là clip vuông khoảng 212px (nhỏ hơn chiều cao ô để cột thông tin còn đủ chỗ cho chữ 36px), viền ô theo trang phục mèo đang mặc (`border` của trang phục trong manifest: một màu, hoặc dải màu gradient; trong config hiện tại trang phục `default` có viền màu đội). Bên phải, từ trên xuống:
@@ -364,16 +369,18 @@ Overlay (`miu-stage`) là một sân khấu cố định 1080×1920 (đơn vị 
 - Khi hiện đáp án (`reveal`, `celebrate`): điểm vòng của đội (vd "+12,5").
 - Ô phát sáng màu vàng trong lúc mèo phát clip lên cấp.
 
+Trong lúc mèo làm hành động chăm, ảnh đạo cụ của món nảy vào góc dưới bên phải khung clip (bên dưới).
+
 **Vùng nội dung theo trạng thái phiên:**
 
 | Trạng thái | Vùng nội dung hiện |
 | --- | --- |
-| `idle`, `lobby` | Hướng dẫn vào đội: comment 1, 2, 3 hoặc 4, kèm số và tên từng mèo ("Sắp bắt đầu!" khi đang ở `lobby`). Từ tuần 5 luân phiên với trang "Sen chính tuần này" (mục 2) |
+| `idle`, `lobby` | Hướng dẫn vào đội: comment 1, 2, 3 hoặc 4, kèm số và tên từng mèo ("Sắp bắt đầu!" khi đang ở `lobby`). Luân phiên với trang "Sen chính tuần này" mỗi `content.pageSeconds` (8 giây, mục 2) |
 | `answering` | Câu hỏi, 4 lựa chọn A–D hoặc gợi ý câu tự điền, vòng đếm ngược ở góc trên bên phải |
 | `reveal`, `celebrate` | Đáp án đúng tô xanh, banner đội thắng vòng hoặc dòng "Vòng này không có đội thắng", 3 người đúng nhanh nhất |
 | `intermission` | Bảng xếp hạng: điểm phiên từng đội, số vòng thắng, top 5 người chơi |
 | Tạm dừng (mọi trạng thái) | "Tạm dừng, chờ chút nhé"; mèo idle, trừ mèo đang làm hành động chăm |
-| `summary` | Đội thắng phiên, điểm từng đội, top 3 người chơi, EXP mỗi mèo nhận, dòng lên cấp. Từ tuần 5 có trang thứ hai "Sen chính tuần này" (mục 2) |
+| `summary` | Đội thắng phiên, điểm từng đội, top 3 người chơi, EXP mỗi mèo nhận, dòng lên cấp. Luân phiên với trang "Sen chính tuần này" mỗi `content.pageSeconds` (mục 2) |
 
 Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp nháy trong 5 giây cuối (`content.urgentSeconds`). Số người trong từng danh sách đặt ở `content` của `config/stage.json` (`fastestPlayers`, `leaderboardPlayers`, `summaryPlayers`).
 
@@ -389,7 +396,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 - Nickname dài hơn 16 ký tự bị cắt (đếm theo ký tự người xem thấy: chữ có dấu hay emoji tính là một) và thêm "…" (`content.nicknameMaxChars`).
 - Chữ nằm trên panel tối bán trong suốt.
 
-**Chuyển động:** chỉ dùng CSS transition và animation, không thư viện: câu hỏi trượt vào khi mở vòng, vòng đếm ngược nhấp nháy 5 giây cuối, đáp án đúng chuyển xanh, banner đội thắng, bảng xếp hạng trượt vào, toast hiện ra và biến mất.
+**Chuyển động:** chữ và panel chỉ dùng CSS transition và animation, không thư viện: câu hỏi trượt vào khi mở vòng, vòng đếm ngược nhấp nháy 5 giây cuối, đáp án đúng chuyển xanh, banner đội thắng, bảng xếp hạng và trang "Sen chính" trượt vào, toast hiện ra và biến mất. Ảnh đạo cụ nảy vào và hiệu ứng sự kiện cả phòng do PixiJS vẽ (bên dưới).
 
 **Nền sân khấu:** overlay tự vẽ nền để live không camera không bị chữ trôi trên nền đen. Bản đầu là gradient placeholder đặt ở `layout.background` trong `config/stage.json` (hiện `#312e81` → `#0f172a`, từ trên xuống); sau này thay bằng ảnh.
 
@@ -399,20 +406,20 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 | --- | --- |
 | `?guides=1` | Tô các vùng giao diện TikTok che và viền từng vùng của bố cục, để kiểm trước khi live |
 | `?debug=1` | Hiện bảng debug sự kiện live (mặc định ẩn) |
-| `?transparent=1` | Bỏ nền sân khấu, khi muốn dùng nền riêng trong LIVE Studio |
+| `?transparent=1` | Bỏ nền sân khấu, khi muốn dùng nền riêng trong LIVE Studio; hiệu ứng sự kiện cả phòng vẫn vẽ (trên nền trong suốt) |
 
-**Clip mèo trên overlay:** mỗi ô mèo phát clip bằng một thẻ `<video>` DOM (tắt tiếng; loop, trừ clip lên cấp). PixiJS không vẽ lại clip: clip vẫn là `<video>`, PixiJS (tuần 5) chỉ thêm hai lớp canvas trong suốt: một lớp nằm sau mọi panel và ô mèo, ngay trên nền sân khấu, cho hiệu ứng sự kiện cả phòng; một lớp phủ lên lưới mèo cho ảnh đạo cụ, chỉ vẽ bên trong khung clip của từng ô. Toàn bộ phần vẽ ô mèo nằm trong một component (`CatTile`).
-
-**Ảnh đạo cụ (tuần 5, chưa làm):** khi mèo bắt đầu một hành động chăm, ảnh của món vật phẩm (vd cá hồi) nảy nhẹ vào góc dưới bên phải khung clip, cỡ khoảng 96px, và biến mất khi hành động kết thúc. Mỗi món đồ ăn, đồ chơi, chăm sóc có một ảnh (12 ảnh), tên file là mã vật phẩm: `assets/items/food-salmon.png`. Quà lạ thành đồ ăn theo bậc kim cương nên hiện ảnh món đồ ăn của bậc đó. Sự kiện cả phòng không có ảnh đạo cụ.
-
-**Hiệu ứng sự kiện cả phòng (tuần 5, chưa làm):** mỗi sự kiện cả phòng trong `config/items.json` chọn một trong ba kiểu hiệu ứng có sẵn: cá rơi (Mưa cá), pháo giấy kèm hình đồ ăn bay lên (Tiệc buffet), các vệt đèn màu quét chậm (Disco; không nhấp nháy mạnh, an toàn cho người nhạy cảm với ánh sáng). Hiệu ứng kéo dài đúng lúc cả 4 mèo nhảy (`care.actionSeconds`), vẽ trên lớp PixiJS phía sau panel và ô mèo nên không bao giờ che chữ hay mèo, và phát SFX `roomEvent`. Thêm sự kiện mới chỉ cần chọn một kiểu có sẵn, không sửa code.
+**Clip mèo trên overlay:** mỗi ô mèo phát clip bằng một thẻ `<video>` DOM (tắt tiếng; loop, trừ clip lên cấp). PixiJS không vẽ lại clip: clip vẫn là `<video>`, PixiJS chỉ thêm hai lớp canvas trong suốt, không nhận chuột (`apps/stage/src/pixi/`): một lớp phủ cả sân khấu, nằm sau mọi panel, toast và ô mèo, ngay trên nền sân khấu, cho hiệu ứng sự kiện cả phòng; một lớp phủ lên lưới mèo cho ảnh đạo cụ, chỉ vẽ bên trong khung clip của từng ô (cắt theo khung clip đo từ DOM, kể cả góc bo). Hai lớp chỉ vẽ những gì stage presenter đưa, không có logic game. Toàn bộ phần vẽ ô mèo bằng DOM nằm trong một component (`CatTile`).
 
 - Đường dẫn clip lấy từ manifest và trang phục hiện tại của mèo (`outfitId` trong snapshot và trong `cat.play`): `assets/cats/<catId>/<outfitId>/<state>.webm`. Trang phục không có clip cho một trạng thái (vd hành động chăm) thì mượn clip trạng thái đó của trang phục `default`; trạng thái không trang phục nào có thì phát idle. Nhờ vậy trang phục mới chỉ cần thêm dòng manifest và ba clip idle, dance, sad.
 - Đổi trạng thái: chuyển clip ngay, clip mới crossfade đè lên clip cũ trong khoảng 150ms.
 - Lên cấp (`cat.levelup`): mèo phát clip `assets/cats/<catId>/levelup.webm` một lần trong `catClips.levelUpClipSeconds` giây (4 giây, khớp độ dài clip) rồi về clip đang phát (trong `summary` là nhảy hoặc buồn); các mèo lên cấp cùng lúc phát cùng lúc. Lần lên cấp mở khóa trang phục: clip lên cấp phát với viền ô của trang phục cũ, hết clip thì mèo hiện trong trang phục mới với viền mới.
 - Khi đang tạm dừng, core cho mèo về idle, trừ mèo đang làm hành động chăm (hành động chăm vẫn phát khi tạm dừng).
 - Clip lỗi hoặc thiếu file: ô hiện hình tròn tĩnh màu đội kèm tên mèo, overlay không bị vỡ.
-- Clip và âm thanh do core phục vụ tại `/assets/cats/…` và `/assets/sfx/…` (mục 4).
+- Clip, ảnh và âm thanh do core phục vụ tại `/assets/cats/…`, `/assets/items/…`, `/assets/effects/…` và `/assets/sfx/…` (mục 4).
+
+**Ảnh đạo cụ:** khi mèo bắt đầu một hành động chăm, ảnh của món vật phẩm (vd cá hồi) nảy vào góc dưới bên phải khung clip và biến mất ngay khi hành động kết thúc. Số đo ở `props` trong `config/stage.json`: cạnh ảnh `size` 96px, cách mép dưới và mép phải khung clip `margin` 8px, nảy từ 40% lên đủ cỡ trong `popInMs` 250ms. Mỗi món đồ ăn, đồ chơi, chăm sóc có một ảnh (12 ảnh), tên file là mã vật phẩm: `assets/items/food-salmon.png`, overlay tải tại `/assets/items/<mã vật phẩm>.png`. Quà lạ thành đồ ăn theo bậc kim cương nên hiện ảnh món đồ ăn của bậc đó. Mỗi hành động chăm trong hàng đợi hiện ảnh của món riêng nó khi tới lượt. Không hiện ảnh đạo cụ khi mèo nhảy cho sự kiện cả phòng, lúc `celebrate`, `summary` (hành động chăm đã chờ) và khi đang phát clip lên cấp. Ảnh lỗi hoặc thiếu file thì không vẽ gì.
+
+**Hiệu ứng sự kiện cả phòng:** mỗi sự kiện cả phòng trong `config/items.json` chọn một trong ba kiểu hiệu ứng có sẵn ở `effect` (`zod` kiểm lúc nạp): `fishRain` (Mưa cá: 26 con cá cỡ 90–150px rơi từ trên xuống, đung đưa), `buffet` (Tiệc buffet: pháo giấy và 4 ảnh đồ ăn bay từ dưới lên, xoay), `disco` (Disco: 5 vệt đèn mờ từ mép trên quét qua lại, mỗi lượt quét 6 giây, màu đổi dần; không nhấp nháy, độ sáng giữ nguyên, an toàn cho người nhạy cảm với ánh sáng). Hiệu ứng mờ dần vào và ra trong 0,4 giây, kéo dài đúng lúc cả 4 mèo nhảy (`care.actionSeconds`, 4 giây, theo `startedAt`/`endsAt` của core nên overlay mở giữa chừng vẫn khớp giờ), vẽ trên lớp PixiJS phía sau panel và ô mèo nên không bao giờ che chữ hay mèo (panel và ô mèo hơi trong suốt nên hiệu ứng hiện mờ phía sau chúng), và phát SFX `roomEvent` một lần mỗi sự kiện. Sự kiện bị `celebrate` hoặc `summary` cắt ngang thì hiệu ứng dừng và phát lại từ đầu khi mèo nhảy lại, không phát SFX lần nữa. Quà thường không có âm thanh. Thêm sự kiện mới chỉ cần chọn một kiểu có sẵn, không sửa code; thêm kiểu mới thì phải sửa code.
 
 **Âm thanh (`config/audio.json`):** overlay phát nhạc nền loop và SFX cho các khoảnh khắc chính. Stage presenter quyết định cue nào phát từ các sự kiện nhận được; trình phát âm thanh trên stage (thẻ audio DOM) chỉ làm theo.
 
@@ -424,7 +431,7 @@ Vòng đếm ngược tính ngay trên stage từ `endsAt` của vòng, nhấp n
 | `reveal` | `assets/sfx/reveal.wav` | 1 | Hết giờ, hiện đáp án |
 | `roundWinner` | `assets/sfx/round-winner.wav` | 1 | Vào `celebrate` khi vòng có đội thắng |
 | `levelUp` | `assets/sfx/level-up.wav` | 1 | Một lần cho cả đợt lên cấp, không phải mỗi mèo một lần |
-| `roomEvent` (tuần 5) | `assets/sfx/room-event.wav` | 1 | Lúc hiệu ứng sự kiện cả phòng bắt đầu. Quà thường không có âm thanh, để live đông không bị ồn |
+| `roomEvent` | `assets/sfx/room-event.wav` | 1 | Lúc hiệu ứng sự kiện cả phòng bắt đầu, một lần mỗi sự kiện (không phát lại khi sự kiện bị cắt ngang rồi nhảy lại). Quà thường không có âm thanh, để live đông không bị ồn |
 
 Âm lượng từng cue nhân với âm lượng tổng. `defaults` trong `config/audio.json` (nhạc bật, âm lượng tổng 1) là giá trị lúc core khởi động. Bản đầu dùng âm thanh placeholder do `miu-studio` sinh (mục 7); thay bằng nhạc và SFX có license trước khi live thật.
 
@@ -444,13 +451,13 @@ Mèo là thư viện clip tạo sẵn, không tạo trong lúc live. Bản đầ
 - 12 clip chăm mèo: 4 mèo × (ăn, chơi, chải lông), chỉ làm với trang phục `default`. Clip chải lông (`groom`) vẽ sẵn hiệu ứng lấp lánh quanh mèo; stage không vẽ thêm. Trang phục khác mượn clip này, nên khi diễn clip chăm trang phục tạm ẩn rồi hiện lại khi hết hành động. Bản sau có thể làm clip chăm cho từng trang phục (thêm 36 clip).
 - 4 clip lên cấp, mỗi mèo một clip dùng chung cho mọi trang phục.
 
-**Ảnh đạo cụ và ảnh hiệu ứng (tuần 5):** ngoài clip, cần 12 ảnh đạo cụ (một ảnh cho mỗi món đồ ăn, đồ chơi, chăm sóc trong `config/items.json`) và vài ảnh nhỏ cho hiệu ứng sự kiện cả phòng (cá, mảnh pháo giấy). Ảnh không phụ thuộc mèo hay trang phục, nên làm một lần dùng cho cả 4 mèo.
+**Ảnh đạo cụ và ảnh hiệu ứng:** ngoài clip, cần 12 ảnh đạo cụ (một ảnh cho mỗi món đồ ăn, đồ chơi, chăm sóc trong `config/items.json`) và 2 ảnh cho hiệu ứng sự kiện cả phòng: `assets/effects/fish.png` (con cá, cho `fishRain`) và `assets/effects/confetti.png` (vài mảnh pháo giấy, cho `buffet`, cùng 4 ảnh đạo cụ đồ ăn). `disco` chỉ vẽ hình, không cần ảnh. Danh sách ảnh hiệu ứng nằm trong code (`ROOM_EFFECT_PICTURES` ở `packages/shared/src/gift-config.ts`), không trong config. Ảnh không phụ thuộc mèo hay trang phục, nên làm một lần dùng cho cả 4 mèo.
 
 | Thuộc tính | Giá trị |
 | --- | --- |
-| Định dạng | PNG nền trong suốt (kênh alpha), màu sRGB. PixiJS đọc được cả WebP có alpha nếu sau này muốn file nhẹ hơn |
-| Kích thước | 512×512, món nằm giữa, chừa lề khoảng 8% để không bị cắt khi nảy; trên stage hiện khoảng 96px nên 512px đủ nét khi LIVE Studio phóng to |
-| Tên file | Mã vật phẩm: `assets/items/food-salmon.png`; ảnh hiệu ứng theo tên kiểu: `assets/effects/fish.png` |
+| Định dạng | PNG nền trong suốt (kênh alpha), màu sRGB, ảnh tĩnh. Overlay và trình kiểm chỉ nhận đuôi `.png` |
+| Kích thước | 512×512, món nằm giữa, chừa lề khoảng 8% để không bị cắt khi nảy; trên stage ảnh đạo cụ hiện 96px, ảnh hiệu ứng 90–150px, nên 512px đủ nét khi LIVE Studio phóng to |
+| Tên file | Ảnh đạo cụ theo mã vật phẩm: `assets/items/food-salmon.png`; ảnh hiệu ứng theo thứ nó vẽ: `assets/effects/fish.png`, `assets/effects/confetti.png` |
 | Phong cách | Cùng phong cách vẽ với mèo, nhìn từ góc hơi chếch, không chữ, không bóng đổ ra ngoài nền |
 
 Công cụ tạo ảnh AI thường xuất PNG hoặc JPG có nền: tách nền (công cụ xóa nền của Canva, remove.bg hoặc `rembg` chạy local) rồi xuất PNG trong suốt trước khi bỏ vào `assets/items/`. Ảnh tĩnh là đủ: hiệu ứng nảy, rơi, bay do PixiJS làm, không cần ảnh động.
@@ -525,12 +532,12 @@ Mã `outfit-a`, `outfit-b`, `outfit-c` là tên tạm cho tới khi có thiết 
 
 | Lệnh | Tác dụng |
 | --- | --- |
-| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 64 clip: 4 mèo × (`default` với idle, dance, sad, eat, play, groom + 3 trang phục với idle, dance, sad), cộng 4 clip lên cấp, dài đúng `catClips.levelUpClipSeconds` trong `config/stage.json`) và mọi âm thanh placeholder theo `config/audio.json` (tiếng bíp ngắn và một đoạn nhạc loop đơn giản) |
-| `pnpm studio:check` | Kiểm mọi clip manifest cần (mỗi trạng thái mà từng trang phục liệt kê, cộng clip lên cấp của từng mèo): có file, đúng 720×720, đúng 30 fps; clip lên cấp dài đúng `catClips.levelUpClipSeconds` (lệch tối đa 0,1 giây). Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có |
+| `pnpm studio:placeholders` | Sinh mọi clip placeholder theo `config/cats.json` (hiện 64 clip: 4 mèo × (`default` với idle, dance, sad, eat, play, groom + 3 trang phục với idle, dance, sad), cộng 4 clip lên cấp, dài đúng `catClips.levelUpClipSeconds` trong `config/stage.json`), 12 ảnh đạo cụ placeholder theo `config/items.json` (hình tròn màu theo nhóm kèm tên tiếng Việt của món, trên PNG 512×512 trong suốt), 2 ảnh hiệu ứng placeholder (con cá, mảnh pháo giấy) và mọi âm thanh placeholder theo `config/audio.json` (hiện 7: tiếng bíp ngắn cho từng SFX, kể cả `roomEvent`, và một đoạn nhạc loop đơn giản) |
+| `pnpm studio:check` | Kiểm mọi clip manifest cần (mỗi trạng thái mà từng trang phục liệt kê, cộng clip lên cấp của từng mèo): có file, đúng 720×720, đúng 30 fps; clip lên cấp dài đúng `catClips.levelUpClipSeconds` (lệch tối đa 0,1 giây). Kiểm mọi ảnh đạo cụ (mỗi món đồ ăn, đồ chơi, chăm sóc) và mọi ảnh hiệu ứng: có file, là PNG, đúng 512×512, có kênh alpha. Báo tất cả lỗi một lượt (không dừng ở lỗi đầu tiên), thoát với mã lỗi nếu có; hết lỗi thì in "All 64 clips and 14 pictures pass." |
 
-Clip và âm thanh sinh ra không được commit (nằm trong `.gitignore`), nên máy mới clone về cần chạy `pnpm studio:placeholders` một lần.
+Clip, ảnh và âm thanh sinh ra không được commit (nằm trong `.gitignore`), nên máy mới clone về cần chạy `pnpm studio:placeholders` một lần.
 
-**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest, đúng kích thước và fps, clip lên cấp đúng độ dài overlay phát (`pnpm studio:check`). Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
+**Kiểm tra tự động trong `miu-studio`:** đã có: đủ file theo manifest và `config/items.json`, clip đúng kích thước và fps, clip lên cấp đúng độ dài overlay phát, ảnh đúng PNG 512×512 có alpha (`pnpm studio:check`). Chưa kiểm màu sRGB và lề 8% của ảnh. Thêm khi có clip AI thật: frame đầu/cuối gần giống nhau (so sánh SSIM bằng ffmpeg), dung lượng dưới ngưỡng.
 
 **Trước khi dùng thật:** đọc điều khoản của model bạn chọn xem gói đang dùng có cho phép sử dụng thương mại (live có nhận quà) không; gắn nhãn "Mèo do AI tạo" trên overlay.
 
@@ -583,7 +590,7 @@ REPLAY_SPEED=1                     # phát lại nhanh gấp bao nhiêu lần (v
 
 **Bước 4 — Chạy thử không cần live:**
 
-1. Lần đầu sau khi clone: `pnpm studio:placeholders` để sinh clip mèo và âm thanh placeholder (cần ffmpeg). Rồi `pnpm dev` → core, stage, admin cùng chạy.
+1. Lần đầu sau khi clone: `pnpm studio:placeholders` để sinh clip mèo, ảnh đạo cụ, ảnh hiệu ứng và âm thanh placeholder (cần ffmpeg). Rồi `pnpm dev` → core, stage, admin cùng chạy.
 2. Mở `localhost:5174` (admin), bấm "+20 viewers" (người xem giả vào đội ngẫu nhiên), thử "Comment". Khung quà: chọn một quà đã cấu hình hoặc "Unknown gift" kèm số kim cương, số lần lặp, người tặng (trong một đội hoặc chưa có đội), rồi bấm "Gift"; bấm "Mưa quà" để 30 người xem giả cùng tặng quà ngẫu nhiên.
 3. Chạy thử một phiên: bấm Start, rồi Next round; tick "Answer every round" để người xem giả tự trả lời mỗi vòng (khoảng 60% đúng), hoặc bấm "Viewers answer" từng vòng. Các vòng tự chuyển tiếp; bấm End để tính và lưu EXP.
 4. Mở `localhost:5173` (stage) ở cửa sổ 9:16 để xem overlay phản ứng; click một lần vào trang để Chrome cho phát nhạc và SFX. Thêm `?guides=1` để thấy vùng TikTok che, `?debug=1` để xem sự kiện live (mục 6).
@@ -625,7 +632,7 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 2. **Tuần 2 — Game loop (đã xong):** state machine, vào đội, quiz, chấm điểm, SQLite, test Vitest cho điểm. Xong khi: chạy trọn 10 vòng bằng mock.
 3. **Tuần 3 — Overlay (đã xong phần code, còn bước xem thử trong LIVE Studio):** bố cục A trong vùng an toàn, 4 ô mèo phát clip placeholder (`<video>` DOM), câu hỏi, vòng đếm ngược, bảng xếp hạng, tổng kết, dải toast, nền sân khấu, nhạc nền và SFX kèm điều khiển trong admin, `miu-studio` sinh và kiểm clip. Xong khi: mọi trạng thái nằm trong vùng an toàn, không chồng nhau ở 1080×1920 (bật `?guides=1`), và xem một lần trong LIVE Studio hoặc OBS thấy overlay, nghe được nhạc nền và SFX.
 4. **Tuần 4 — Quà, trang phục theo cấp, bridge thật (đã xong phần code, còn bước bạn thử bridge thật):** quà thành vật phẩm (bảng `gifts`, `config/items.json`, `config/gifts.json`, quà lạ theo bậc kim cương, sự kiện cả phòng), hàng đợi hành động chăm cho từng mèo, toast cảm ơn xoay vòng; trang phục mở khóa ở cấp 2, 4, 7 với viền ô riêng, công thức level mới 70 × n^1,55; bridge TikTok chỉ đọc với kết nối lại và trạng thái trong admin; ghi và phát lại live; khung giả lập quà và "Mưa quà" trong admin; placeholder cho mọi trang phục và clip chăm. Xong khi: một phiên mock có quà mọi nhóm, "Mưa quà" và sự kiện cả phòng chạy đúng luật hàng đợi, mèo lên cấp mặc trang phục mới; phát lại một live đông ở tốc độ 5× mà mỗi sự kiện core xử lý dưới 50 ms và stage không lệch `seq`; bridge thật đọc live của một kênh khác trong 15 phút (comment, quà, like, follow, số người xem đều đến, admin báo "đã kết nối", rút mạng thì bridge tự kết nối lại).
-5. **Tuần 5 — Chăm mèo gọn (đang lên kế hoạch):** ảnh đạo cụ cạnh mèo khi mèo làm hành động chăm, hiệu ứng trên nền sân khấu cho sự kiện cả phòng, "Sen chính" ở màn chờ và màn tổng kết, xóa ba cột `full`, `fun`, `clean`. Thanh No/Vui/Sạch, like thành vuốt ve, sổ thực đơn và bảng "Đại gia của mèo" đã bỏ (mục 1). Không còn tuần code nào cho phần chăm mèo sau tuần 5. Xong khi: một phiên mock có quà đủ 3 nhóm × 4 bậc và mỗi hành động chăm hiện đúng ảnh món; cả 3 sự kiện cả phòng chạy đúng hiệu ứng và có tiếng; sau vài vòng có người đúng, màn chờ và màn tổng kết hiện đúng Sen chính của 4 mèo và chuyển trang đúng; ảnh chụp 1080×1920 không có gì tràn khỏi vùng an toàn; migration xóa ba cột chạy được trên bản sao `data/miu.db`.
+5. **Tuần 5 — Chăm mèo gọn (đã xong phần code):** ảnh đạo cụ ở góc khung clip khi mèo làm hành động chăm, hiệu ứng trên nền sân khấu cho sự kiện cả phòng (`fishRain`, `buffet`, `disco`) kèm SFX `roomEvent`, hai lớp PixiJS, "Sen chính" ở màn chờ và màn tổng kết (2 trang, đổi mỗi 8 giây), `miu-studio` sinh và kiểm ảnh đạo cụ, ảnh hiệu ứng, migration `0005_drop_cat_needs` xóa ba cột `full`, `fun`, `clean`. Ảnh đạo cụ và ảnh hiệu ứng AI thật vẫn chưa có (đang dùng placeholder). Thanh No/Vui/Sạch, like thành vuốt ve, sổ thực đơn và bảng "Đại gia của mèo" đã bỏ (mục 1). Không còn tuần code nào cho phần chăm mèo sau tuần 5. Xong khi: một phiên mock có quà đủ 3 nhóm × 4 bậc và mỗi hành động chăm hiện đúng ảnh món; cả 3 sự kiện cả phòng chạy đúng hiệu ứng và có tiếng; sau vài vòng có người đúng, màn chờ và màn tổng kết hiện đúng Sen chính của 4 mèo và chuyển trang đúng; ảnh chụp 1080×1920 không có gì tràn khỏi vùng an toàn; migration xóa ba cột chạy được trên bản sao `data/miu.db`.
 6. **Song song tuần 1–8 — Mèo AI + nuôi acc phụ:** thiết kế 4 mèo và 3 trang phục mỗi mèo, làm 64 clip và ảnh đạo cụ; đăng video ngắn mèo nhảy để kéo follow.
 7. **Khi acc phụ đủ điều kiện — Live thử:** 3–5 buổi, mỗi buổi 60–90 phút; xem lại bảng `answers`, `gifts` để chỉnh điểm và thời gian vòng.
 
@@ -633,7 +640,7 @@ Tổng chi phí bản đầu khoảng 0,5–3 triệu đồng (ước tính), ph
 
 - [ ] `pnpm start` chạy, admin báo bridge "đã kết nối" sau khi bấm Go LIVE
 - [ ] Overlay hiện đúng trong LIVE Studio (địa chỉ `localhost:4000/stage`, không tham số dev), nghe được nhạc nền và SFX; admin không có cảnh báo bị chặn âm thanh
-- [ ] `pnpm studio:check` báo đủ clip
+- [ ] `pnpm studio:check` báo đủ clip và ảnh
 - [ ] Ngân hàng còn ít nhất 60 câu chưa dùng trong 7 ngày qua
 - [ ] `caffeinate` đang chạy, Không làm phiền đang bật, cắm sạc
 - [ ] Nhãn "Mèo do AI tạo" hiển thị
