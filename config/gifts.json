@@ -6,8 +6,11 @@
     { "giftId": 5658, "name": "Perfume", "diamonds": 20, "itemId": "grooming-brushing" },
     { "giftId": 5879, "name": "Doughnut", "diamonds": 30, "itemId": "food-pate" },
     { "giftId": 5660, "name": "Hand Hearts", "diamonds": 100, "itemId": "toy-feather-wand" },
+    { "giftId": 8843, "name": "Sunglasses", "diamonds": 199, "itemId": "grooming-bubble-bath" },
     { "giftId": 6267, "name": "Corgi", "diamonds": 299, "itemId": "toy-carton-box" },
-    { "giftId": 7168, "name": "Money Gun", "diamonds": 500, "itemId": "food-seafood-platter" }
+    { "giftId": 7168, "name": "Money Gun", "diamonds": 500, "itemId": "food-seafood-platter" },
+    { "giftId": 6369, "name": "Swan", "diamonds": 699, "itemId": "grooming-spa" },
+    { "giftId": 11046, "name": "Galaxy", "diamonds": 1000, "itemId": "toy-scratching-tower" }
   ],
   "unknownGiftCategory": "food",
   "tierBands": [

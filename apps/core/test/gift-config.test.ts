@@ -1,7 +1,8 @@
-import { parseGiftsConfig, parseItemsConfig } from '@miu/shared';
+import { giftRainUnknownDiamonds, isRoomEvent, parseGiftsConfig, parseItemsConfig, UNKNOWN_GIFT_ID } from '@miu/shared';
 import { readGiftCatalog } from '@miu/shared/config-files';
 import { describe, expect, it } from 'vitest';
 import { ROOT_DIR } from '../src/config.js';
+import { resolveGift } from '../src/game/gifts.js';
 
 const items = {
   items: [
@@ -142,5 +143,17 @@ describe('gifts config', () => {
     expect(shipped.rules.tierBands).toEqual(bands);
     expect(shipped.rules.roomEventMinDiamonds).toBe(3000);
     expect(shipped.rules.unknownGiftCategory).toBe('food');
+  });
+
+  it('lets the admin gift simulator reach every food, toy and grooming item in the shipped config', () => {
+    const shipped = readGiftCatalog(ROOT_DIR);
+    // What the simulator can send: each known gift once, and unknown gifts at each tier band.
+    const sent = [
+      ...shipped.rules.knownGifts.map((g) => ({ giftId: g.giftId, diamonds: g.diamonds, repeatCount: 1 })),
+      ...giftRainUnknownDiamonds(shipped.rules).map((diamonds) => ({ giftId: UNKNOWN_GIFT_ID, diamonds, repeatCount: 1 })),
+    ];
+    const reached = new Set(sent.map((gift) => resolveGift(gift, shipped, 0).id));
+    const careItems = shipped.items.filter((i) => !isRoomEvent(i)).map((i) => i.id);
+    expect(careItems.filter((id) => !reached.has(id))).toEqual([]);
   });
 });
