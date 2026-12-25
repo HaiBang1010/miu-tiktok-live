@@ -322,6 +322,7 @@ function Content({ zone }: { zone: ContentZone }) {
 export function App() {
   const scale = useStageScale();
   const view = useStage((s) => s.view);
+  const viewAt = useStage((s) => s.viewAt);
   const socket = useStage((s) => s.socket);
   const { stage, zones, catTileGap, background } = layout;
   const catGrid = useRef<HTMLDivElement>(null);
@@ -339,7 +340,7 @@ export function App() {
       }}
     >
       {/* First, so every zone (panels, toasts, cat tiles) is drawn over it. */}
-      <EffectsLayer effect={view.roomEffect} width={stage.width} height={stage.height} />
+      <EffectsLayer effect={view.roomEffect} at={viewAt} width={stage.width} height={stage.height} />
 
       <Zone name="header" rect={zones.header}>
         <div className="game-name">{vi.gameName}</div>

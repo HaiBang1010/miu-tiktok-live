@@ -1,8 +1,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { EFFECT_PICTURES, effectPicturePath, isRoomEvent, itemPicturePath, type CareCategory, type Item } from '@miu/shared';
-import { ITEM_PICTURE_MARGIN, ITEM_PICTURE_SIZE } from './clip-standard.js';
+import {
+  EFFECT_PICTURES,
+  effectPicturePath,
+  isRoomEvent,
+  itemPicturePath,
+  type CareCategory,
+  type EffectPicture,
+  type Item,
+} from '@miu/shared';
+import { PICTURE_MARGIN, PICTURE_SIZE } from './clip-standard.js';
 import { ffmpegPath, runTool, type FfmpegBinaries } from './ffmpeg.js';
 import { parseHexColor, renderPlaceholderArt, type PlaceholderArt, type Rgb } from './placeholder-art.js';
 
@@ -28,13 +36,18 @@ export function expectedItemPictures(items: readonly Item[]): ExpectedItemPictur
 
 /** An effect picture and its path. */
 export interface ExpectedEffectPicture {
-  name: string;
+  name: EffectPicture;
   path: string;
 }
 
 /** Every room-event effect picture, in the order of `EFFECT_PICTURES`. */
 export function expectedEffectPictures(): ExpectedEffectPicture[] {
   return EFFECT_PICTURES.map((name) => ({ name, path: effectPicturePath(name) }));
+}
+
+/** Side of a placeholder's art: the picture less its margin on each side. */
+function pictureArtSize(): number {
+  return Math.round(PICTURE_SIZE * (1 - 2 * PICTURE_MARGIN));
 }
 
 /** Placeholder circle colours by category, so food, toys and grooming look different at a glance. */
@@ -50,7 +63,7 @@ const CATEGORY_COLORS: Record<CareCategory, string> = {
  * PNG, at `assets/items/<itemId>.png` under `rootDir`. Returns the paths written.
  */
 export async function generateItemPictures(options: ItemPictureOptions): Promise<string[]> {
-  const size = Math.round(ITEM_PICTURE_SIZE * (1 - 2 * ITEM_PICTURE_MARGIN));
+  const size = pictureArtSize();
   return writePictures(
     expectedItemPictures(options.items).map(({ item, path }) => ({
       path,
@@ -73,7 +86,7 @@ export interface EffectPictureOptions extends FfmpegBinaries {
  * under `rootDir`. Returns the paths written.
  */
 export async function generateEffectPictures(options: EffectPictureOptions): Promise<string[]> {
-  const size = Math.round(ITEM_PICTURE_SIZE * (1 - 2 * ITEM_PICTURE_MARGIN));
+  const size = pictureArtSize();
   return writePictures(
     expectedEffectPictures().map(({ name, path }) => ({ path, art: renderEffectArt(name, size) })),
     options,
@@ -97,7 +110,7 @@ async function writePictures(
         ...['-hide_banner', '-loglevel', 'error', '-y'],
         ...['-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${art.size}x${art.size}`, '-i', artFile],
         // Centred on a transparent square: the margin stays see-through.
-        ...['-vf', `pad=${ITEM_PICTURE_SIZE}:${ITEM_PICTURE_SIZE}:(ow-iw)/2:(oh-ih)/2:color=black@0`],
+        ...['-vf', `pad=${PICTURE_SIZE}:${PICTURE_SIZE}:(ow-iw)/2:(oh-ih)/2:color=black@0`],
         ...['-frames:v', '1', '-pix_fmt', 'rgba', '-update', '1', output],
       ]);
       written.push(path);
@@ -130,7 +143,7 @@ function rect(color: string, cx: number, cy: number, w: number, h: number, turn:
 }
 
 /** Placeholder shapes of each effect picture: a fish facing right, a handful of confetti pieces. */
-const EFFECT_SHAPES: Record<string, Shape[]> = {
+const EFFECT_SHAPES: Record<EffectPicture, Shape[]> = {
   fish: [
     // Tail, body, eye: later shapes paint over earlier ones.
     { color: parseHexColor('#38BDF8'), inside: (x, y) => x >= 0.02 && x <= 0.3 && Math.abs(y - 0.5) <= (0.3 - x) * 1.2 },
@@ -147,8 +160,8 @@ const EFFECT_SHAPES: Record<string, Shape[]> = {
 };
 
 /** A placeholder effect picture: its shapes on a transparent square. */
-function renderEffectArt(name: string, size: number): PlaceholderArt {
-  const shapes = EFFECT_SHAPES[name] ?? [];
+function renderEffectArt(name: EffectPicture, size: number): PlaceholderArt {
+  const shapes = EFFECT_SHAPES[name];
   const rgba = new Uint8Array(size * size * 4);
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {

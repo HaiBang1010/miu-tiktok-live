@@ -1,4 +1,4 @@
-import { CAT_IDS, byTeam, type CareCategory, type CareClipState, type CatId } from '@miu/shared';
+import { CAT_IDS, byTeam, type CareCategory, type CareClipState, type CatId, type RoomEventItem } from '@miu/shared';
 import type { Clock, TimerHandle } from '../clock.js';
 
 /** The clip a cat plays for an item of each care category. */
@@ -17,8 +17,13 @@ export interface CareAction {
 /** A room event received: numbered from 1 in the order they arrive since core started. */
 export interface RoomEventTurn {
   id: number;
-  /** The room-event item. */
-  itemId: string;
+  item: RoomEventItem;
+}
+
+/** A room event the four cats are dancing to, from `startedAt` until `endsAt` (epoch ms). */
+export interface DancingRoomEvent extends RoomEventTurn {
+  startedAt: number;
+  endsAt: number;
 }
 
 export interface CareActionsOptions {
@@ -30,9 +35,9 @@ export interface CareActionsOptions {
   /** A cat started or stopped a care action; `playing(catId)` says which, if any. */
   changed: (catId: CatId) => void;
   /** All four cats started dancing to a room event (after `changed` for each). */
-  roomEventStarted: (roomEvent: RoomEventTurn) => void;
+  roomEventStarted: (roomEvent: DancingRoomEvent) => void;
   /** The cats stopped dancing to a room event: it ran its length, or the game's own moment cut it short. */
-  roomEventEnded: (roomEvent: RoomEventTurn) => void;
+  roomEventEnded: (roomEvent: DancingRoomEvent) => void;
 }
 
 /**
@@ -51,7 +56,7 @@ export class CareActions {
   /** Room events waiting, oldest first; they go ahead of every queue. */
   private readonly roomEvents: RoomEventTurn[] = [];
   /** The room event all four cats are dancing to; null when none. */
-  private dancingTo: RoomEventTurn | null = null;
+  private dancingTo: DancingRoomEvent | null = null;
   private nextRoomEventId = 1;
   /** Set through the game's own moments (celebration, summary), when nothing plays. */
   private held = false;
@@ -75,8 +80,8 @@ export class CareActions {
   }
 
   /** Queues a room event ahead of every care action waiting; a full queue never refuses one. */
-  addRoomEvent(itemId: string): void {
-    this.roomEvents.push({ id: this.nextRoomEventId, itemId });
+  addRoomEvent(item: RoomEventItem): void {
+    this.roomEvents.push({ id: this.nextRoomEventId, item });
     this.nextRoomEventId += 1;
     this.advance();
   }
@@ -94,8 +99,8 @@ export class CareActions {
       this.roomEventTimer = null;
     }
     if (cutShort) {
-      // The room event goes back to the front of the waiting room events.
-      this.roomEvents.unshift(cutShort);
+      // The room event goes back to the front of the waiting room events, to dance again in full.
+      this.roomEvents.unshift({ id: cutShort.id, item: cutShort.item });
       this.dancingTo = null;
     }
     for (const catId of stopped) {
@@ -124,13 +129,15 @@ export class CareActions {
   private advance(): CatId[] {
     if (this.held) return [];
     const free = CAT_IDS.filter((catId) => this.current[catId] === null);
-    const roomEvent = this.roomEvents[0];
-    if (roomEvent !== undefined) {
+    const waiting = this.roomEvents[0];
+    if (waiting !== undefined) {
       // Free cats wait for the others, so that all four dance together.
       if (free.length < CAT_IDS.length) return [];
       this.roomEvents.shift();
+      const startedAt = this.options.clock.now();
+      const roomEvent: DancingRoomEvent = { ...waiting, startedAt, endsAt: startedAt + this.options.actionMs };
       this.dancingTo = roomEvent;
-      for (const catId of CAT_IDS) this.current[catId] = { state: 'dance', itemId: roomEvent.itemId };
+      for (const catId of CAT_IDS) this.current[catId] = { state: 'dance', itemId: roomEvent.item.id };
       this.roomEventTimer = this.options.clock.setTimeout(() => {
         this.roomEventTimer = null;
         this.dancingTo = null;

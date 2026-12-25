@@ -1,5 +1,5 @@
 import { Application } from 'pixi.js';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 /** What a Pixi layer draws: it is told the latest input and owns its display objects. */
 export interface PixiScene<Input> {
@@ -26,6 +26,10 @@ export function usePixiLayer<Input>(
   const scene = useRef<PixiScene<Input> | null>(null);
   const latest = useRef(initial);
   const create = useRef(createScene);
+  // Always the latest: a size change rebuilds the scene with the closure of that render, never a stale one.
+  useLayoutEffect(() => {
+    create.current = createScene;
+  });
 
   useEffect(() => {
     const element = host.current;

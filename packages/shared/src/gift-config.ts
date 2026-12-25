@@ -46,6 +46,9 @@ const roomEventItemSchema = z.object({
   effect: z.enum(ROOM_EFFECTS),
 });
 
+/** A room-event item: all four cats dance while its effect plays. */
+export type RoomEventItem = z.infer<typeof roomEventItemSchema>;
+
 const itemSchema = z.discriminatedUnion('category', [careItemSchema, roomEventItemSchema]);
 export type Item = z.infer<typeof itemSchema>;
 
@@ -69,22 +72,27 @@ export const EFFECT_PICTURES_DIR = 'assets/effects';
  * what they show); the buffet also uses the food item pictures. Disco draws
  * shapes only. Every picture listed here is required by the clip checker.
  */
-export const ROOM_EFFECT_PICTURES: Record<RoomEffect, readonly string[]> = {
+export const ROOM_EFFECT_PICTURES = {
   fishRain: ['fish'],
   buffet: ['confetti'],
   disco: [],
-};
+} as const satisfies Record<RoomEffect, readonly string[]>;
+
+/** The name of a room-event effect picture, e.g. `fish`. */
+export type EffectPicture = (typeof ROOM_EFFECT_PICTURES)[RoomEffect][number];
 
 /** Every effect picture, each once: what `assets/effects/` must hold. */
-export const EFFECT_PICTURES: readonly string[] = [...new Set(Object.values(ROOM_EFFECT_PICTURES).flat())];
+export const EFFECT_PICTURES: readonly EffectPicture[] = [
+  ...new Set<EffectPicture>(Object.values(ROOM_EFFECT_PICTURES).flat()),
+];
 
 /** A room-event effect picture: a 512×512 PNG with transparency, `assets/effects/<name>.png`. */
-export function effectPicturePath(name: string): string {
+export function effectPicturePath(name: EffectPicture): string {
   return `${EFFECT_PICTURES_DIR}/${name}.png`;
 }
 
 /** Whether an item is a room event (all four cats react) rather than a care item for one cat. */
-export function isRoomEvent(item: Item): item is z.infer<typeof roomEventItemSchema> {
+export function isRoomEvent(item: Item): item is RoomEventItem {
   return item.category === 'roomEvent';
 }
 

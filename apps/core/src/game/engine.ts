@@ -13,6 +13,7 @@ import {
   type GameSnapshot,
   type GiftCatalog,
   type GiftEvent,
+  hasHeadKeeperPage,
   type HeadKeeperView,
   isRoomEvent,
   type HostCommand,
@@ -243,13 +244,8 @@ export class GameEngine {
       maxQueued: deps.game.care.maxQueuedActions,
       actionMs: deps.game.care.actionSeconds * 1000,
       changed: (catId) => this.showCat(catId),
-      roomEventStarted: ({ id, itemId }) => {
-        const item = deps.gifts.items.find((i) => i.id === itemId);
-        // Only room-event items are ever queued as room events.
-        if (!item || !isRoomEvent(item)) return;
-        const startedAt = deps.clock.now();
-        const endsAt = startedAt + deps.game.care.actionSeconds * 1000;
-        this.roomEvent = { id, itemId, effect: item.effect, startedAt, endsAt };
+      roomEventStarted: ({ id, item, startedAt, endsAt }) => {
+        this.roomEvent = { id, itemId: item.id, effect: item.effect, startedAt, endsAt };
         deps.emit({ type: 'roomEvent.started', roomEvent: this.roomEvent });
       },
       roomEventEnded: ({ id }) => {
@@ -307,7 +303,7 @@ export class GameEngine {
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
       if (pauseChanged) for (const catId of CAT_IDS) this.showCat(catId);
       // The summary reads the ended session too: End has stored it by now.
-      if (stateChanged && (state === 'idle' || state === 'lobby' || state === 'summary')) {
+      if (stateChanged && hasHeadKeeperPage(state)) {
         this.headKeepers = this.readHeadKeepers();
         this.deps.emit({ type: 'headKeepers.updated', headKeepers: this.headKeepers });
       }
@@ -425,7 +421,7 @@ export class GameEngine {
     });
     this.deps.emit({ type: 'gift.received', userId: gift.userId, nickname: gift.nickname, catId, item });
     if (catId === null || item === null) return;
-    if (isRoomEvent(item)) this.care.addRoomEvent(item.id);
+    if (isRoomEvent(item)) this.care.addRoomEvent(item);
     else this.care.add(catId, item);
   }
 

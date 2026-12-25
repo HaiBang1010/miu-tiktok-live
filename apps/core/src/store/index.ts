@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import { byTeam, type CatId } from '@miu/shared';
+import { byTeam, isCatId, type CatId } from '@miu/shared';
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -155,7 +155,8 @@ export interface GameStore {
   /**
    * Every stored correct answer given at `since` or later (answered at: the
    * round's opening plus the answer's latency), oldest first, with the team it
-   * was given for and the player's stored (raw) nickname.
+   * was given for and the player's stored (raw) nickname. A row whose team is
+   * not a cat id 1–4 is skipped.
    */
   correctAnswersSince(since: number): CorrectAnswer[];
 }
@@ -520,7 +521,7 @@ export function openStore(path: string): Store {
         .where(and(eq(answers.correct, true), eq(rounds.discarded, false), gte(answeredAt, since)))
         .orderBy(asc(answeredAt), asc(answers.id))
         .all()
-        .map((a) => ({ ...a, catId: a.catId as CatId }));
+        .flatMap(({ catId, ...a }) => (isCatId(catId) ? [{ ...a, catId }] : []));
     },
 
     questionUsage() {

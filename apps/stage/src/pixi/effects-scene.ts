@@ -1,34 +1,8 @@
+import type { StageConfig } from '@miu/shared';
 import { Assets, Container, Graphics, Sprite, type Application, type Texture } from 'pixi.js';
 import type { RoomEffectView } from '../presenter';
 import type { PixiScene } from './pixi-layer';
-
-/** The whole effect fades in at its start and out at its end over this long. */
-const FADE_MS = 400;
-
-/** Pictures in the fish rain and the buffet: how many, how big and how fast (stage pixels). */
-const PARTICLES = 26;
-const PARTICLE_SIZE = { min: 90, max: 150 };
-const PARTICLE_SPEED = { min: 260, max: 460 };
-/** Particles enter one after another over this long, so the effect builds up. */
-const PARTICLE_STAGGER_MS = 1600;
-
-/**
- * Disco: soft beams sweeping slowly from the top, their colours drifting.
- * Nothing blinks: each beam keeps its brightness and only turns and changes hue,
- * one full sweep every `DISCO_SWEEP_SECONDS` (far below the 3 flashes per second
- * that is the safe limit for viewers sensitive to flashing light).
- */
-const DISCO_BEAMS = 5;
-const DISCO_SWEEP_SECONDS = 6;
-const DISCO_HUE_SECONDS = 9;
-const DISCO_SWING_RADIANS = 0.45;
-const DISCO_BEAM_LENGTH = 2300;
-/** Each beam is a few nested cones, faint at the edge, for a soft look without a blur filter. */
-const DISCO_BEAM_LAYERS = [
-  { halfWidth: 0.2, alpha: 0.07 },
-  { halfWidth: 0.13, alpha: 0.08 },
-  { halfWidth: 0.07, alpha: 0.1 },
-];
+import { createSceneClock, effectFrame } from './scene-time';
 
 /** A repeatable pseudo-random number in [0, 1) for particle `i`, value `k`: the same effect looks the same. */
 function random(i: number, k: number): number {
@@ -38,6 +12,13 @@ function random(i: number, k: number): number {
 
 const between = ({ min, max }: { min: number; max: number }, t: number) => min + (max - min) * t;
 
+/** What the effects layer draws: the presenter's room-event effect, and the time the presenter used. */
+export interface EffectsInput {
+  effect: RoomEffectView | null;
+  /** When the presenter computed `effect` (epoch ms); the scene runs on this time, not its own clock. */
+  now: number;
+}
+
 /** One running effect: its display objects and how to move them at a time since its start. */
 interface Running {
   view: RoomEffectView;
@@ -45,15 +26,25 @@ interface Running {
   animate: (elapsedMs: number) => void;
 }
 
+type EffectsConfig = StageConfig['effects'];
+
 /**
  * Draws the room-event effect the presenter gives it on the full stage, behind
  * every panel and cat tile: fish falling (`fishRain`), confetti and food rising
- * (`buffet`), soft disco beams sweeping (`disco`). It follows the effect's own
- * start and end times, so a stage that connects mid-dance joins in step. A
- * picture that fails to load draws nothing.
+ * (`buffet`), soft disco beams sweeping (`disco`), as `config.effects` tunes
+ * them. It runs on the presenter's time (moved on smoothly between updates) and
+ * follows the effect's own start and end, so a stage that connects mid-dance
+ * joins in step and an effect that has ended never starts over. A picture that
+ * fails to load draws nothing.
  */
-export function createEffectsScene(app: Application, size: { width: number; height: number }): PixiScene<RoomEffectView | null> {
+export function createEffectsScene(
+  app: Application,
+  size: { width: number; height: number },
+  config: EffectsConfig,
+): PixiScene<EffectsInput> {
   let running: Running | null = null;
+  let effect: RoomEffectView | null = null;
+  const clock = createSceneClock();
   const warned = new Set<string>();
 
   const stop = () => {
@@ -67,7 +58,7 @@ export function createEffectsScene(app: Application, size: { width: number; heig
     const current: Running = { view, container, animate: () => {} };
     running = current;
     if (view.kind === 'disco') {
-      current.animate = discoBeams(container, size);
+      current.animate = discoBeams(container, size, config.disco);
       return;
     }
     // Load every picture first, then lay the particles out in picture order.
@@ -86,29 +77,32 @@ export function createEffectsScene(app: Application, size: { width: number; heig
       if (running !== current) return;
       const textures = loaded.filter((texture): texture is Texture => texture !== null);
       if (textures.length === 0) return;
-      current.animate = particles(container, size, textures, view.kind === 'fishRain' ? 'fall' : 'rise');
+      current.animate = particles(container, size, textures, view.kind === 'fishRain' ? 'fall' : 'rise', config.particles);
     });
   };
 
+  /** Draws the effect as it is at the scene's time: started, moved on, or stopped. */
   const tick = () => {
-    if (!running) return;
-    const now = Date.now();
-    const { startedAt, endsAt } = running.view;
-    if (now >= endsAt) {
+    const frame = effectFrame(effect, clock.now(), config.fadeMs);
+    if (!frame || !effect) {
       stop();
       return;
     }
-    running.container.alpha = Math.max(0, Math.min(1, (now - startedAt) / FADE_MS, (endsAt - now) / FADE_MS));
-    running.animate(now - startedAt);
+    // The same room event keeps running; one started over after a cut gets a fresh start.
+    if (running?.view.id !== effect.id || running.view.startedAt !== effect.startedAt) {
+      stop();
+      start(effect);
+    }
+    if (!running) return;
+    running.container.alpha = frame.alpha;
+    running.animate(frame.elapsedMs);
   };
   app.ticker.add(tick);
 
   return {
-    update(view) {
-      // The same room event keeps running; one started over after a cut gets a fresh start.
-      if (view?.id === running?.view.id && view?.startedAt === running?.view.startedAt) return;
-      stop();
-      if (view) start(view);
+    update(input) {
+      effect = input.effect;
+      clock.sync(input.now);
       tick();
     },
     destroy() {
@@ -127,12 +121,14 @@ function particles(
   { width, height }: { width: number; height: number },
   textures: Texture[],
   direction: 'fall' | 'rise',
+  config: EffectsConfig['particles'],
 ): (elapsedMs: number) => void {
-  const items = Array.from({ length: PARTICLES }, (_, i) => {
+  const { count } = config;
+  const items = Array.from({ length: count }, (_, i) => {
     const texture = textures[i % textures.length] as Texture;
     const sprite = new Sprite(texture);
     sprite.anchor.set(0.5);
-    const side = between(PARTICLE_SIZE, random(i, 1));
+    const side = between(config.size, random(i, 1));
     sprite.scale.set(side / Math.max(texture.width, texture.height, 1));
     sprite.visible = false;
     container.addChild(sprite);
@@ -140,9 +136,9 @@ function particles(
       sprite,
       side,
       // Spread across the width in lanes, jittered, so they never bunch up.
-      x: ((i + random(i, 2)) / PARTICLES) * width,
-      speed: between(PARTICLE_SPEED, random(i, 3)),
-      delayMs: random(i, 4) * PARTICLE_STAGGER_MS,
+      x: ((i + random(i, 2)) / count) * width,
+      speed: between(config.speed, random(i, 3)),
+      delayMs: random(i, 4) * config.staggerMs,
       swayPx: 20 + random(i, 5) * 40,
       swayMs: 1600 + random(i, 6) * 1600,
       spin: (random(i, 7) - 0.5) * 1.6,
@@ -162,29 +158,38 @@ function particles(
   };
 }
 
-/** Soft beams of light from points along the top edge, sweeping slowly with drifting colours. */
-function discoBeams(container: Container, { width }: { width: number; height: number }): (elapsedMs: number) => void {
-  const beams = Array.from({ length: DISCO_BEAMS }, (_, i) => {
+/**
+ * Soft beams of light from points along the top edge, sweeping slowly with
+ * drifting colours. Nothing blinks: each beam keeps its brightness and only
+ * turns and changes hue (config validation keeps the sweep slow).
+ */
+function discoBeams(
+  container: Container,
+  { width }: { width: number; height: number },
+  config: EffectsConfig['disco'],
+): (elapsedMs: number) => void {
+  const { beams: count, beamLength: length } = config;
+  const beams = Array.from({ length: count }, (_, i) => {
     const beam = new Graphics();
-    for (const { halfWidth, alpha } of DISCO_BEAM_LAYERS) {
+    for (const { halfWidth, alpha } of config.beamLayers) {
       // A cone pointing down from its origin, drawn white and tinted each frame.
       beam
         .moveTo(0, 0)
-        .lineTo(-DISCO_BEAM_LENGTH * halfWidth, DISCO_BEAM_LENGTH)
-        .lineTo(DISCO_BEAM_LENGTH * halfWidth, DISCO_BEAM_LENGTH)
+        .lineTo(-length * halfWidth, length)
+        .lineTo(length * halfWidth, length)
         .closePath()
         .fill({ color: 0xffffff, alpha });
     }
     beam.blendMode = 'add';
-    beam.position.set(((i + 0.5) / DISCO_BEAMS) * width, -40);
+    beam.position.set(((i + 0.5) / count) * width, -40);
     container.addChild(beam);
-    return { beam, phase: i / DISCO_BEAMS, hueOffset: i / DISCO_BEAMS };
+    return { beam, phase: i / count, hueOffset: i / count };
   });
   return (elapsedMs) => {
     const seconds = elapsedMs / 1000;
     for (const { beam, phase, hueOffset } of beams) {
-      beam.rotation = Math.sin(2 * Math.PI * (seconds / DISCO_SWEEP_SECONDS + phase)) * DISCO_SWING_RADIANS;
-      beam.tint = hueColor((seconds / DISCO_HUE_SECONDS + hueOffset) % 1);
+      beam.rotation = Math.sin(2 * Math.PI * (seconds / config.sweepSeconds + phase)) * config.swingRadians;
+      beam.tint = hueColor((seconds / config.hueSeconds + hueOffset) % 1);
     }
   };
 }

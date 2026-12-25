@@ -2018,6 +2018,30 @@ describe('GameEngine head keepers', () => {
     expect(ctx.events.reduce(applyStageEvent, initial)).toEqual(ctx.engine.snapshot());
   });
 
+  it('counts a fill-in question once per player: the first correct guess', () => {
+    const fillIn: FillInQuestion = {
+      id: 'f1',
+      topic: 'animals',
+      kind: 'fillIn',
+      prompt: 'Fill in one?',
+      answer: 'Con mèo',
+      aliases: ['Miu'],
+    };
+    const ctx = setup([fillIn]);
+    ctx.engine.handle(ctx.chat('u1', '1', 'Lan'));
+    ctx.engine.command({ type: 'startSession' });
+    ctx.engine.command({ type: 'nextRound' });
+    vi.advanceTimersByTime(2_000);
+    ctx.engine.handle(ctx.chat('u1', 'con chó', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'con mèo', 'Lan'));
+    ctx.engine.handle(ctx.chat('u1', 'miu', 'Lan'));
+    vi.advanceTimersByTime(18_000 + 4_000 + 6_000);
+    ctx.engine.command({ type: 'endSession' });
+
+    expect(ctx.engine.snapshot().session.state).toBe('summary');
+    expect(ctx.engine.snapshot().headKeepers[1]).toEqual({ userId: 'u1', nickname: 'Lan', correctAnswers: 1 });
+  });
+
   it('refreshes on entering the lobby', () => {
     const ctx = setup();
     playOneRoundAndEnd(ctx);

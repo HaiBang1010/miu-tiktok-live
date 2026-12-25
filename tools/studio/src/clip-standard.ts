@@ -23,8 +23,9 @@ export const PLACEHOLDER_SECONDS: Record<CatClipState, number> = {
 };
 
 /**
- * The item picture standard from the design doc ("Ảnh đạo cụ"): a still PNG
- * with an alpha channel, 512×512, the item centred with about 8% margin.
+ * The picture standard from the design doc ("Ảnh đạo cụ và ảnh hiệu ứng"), for
+ * item pictures and effect pictures alike: a still PNG with an alpha channel,
+ * 512×512, the subject centred with about 8% margin.
  */
-export const ITEM_PICTURE_SIZE = 512;
-export const ITEM_PICTURE_MARGIN = 0.08;
+export const PICTURE_SIZE = 512;
+export const PICTURE_MARGIN = 0.08;

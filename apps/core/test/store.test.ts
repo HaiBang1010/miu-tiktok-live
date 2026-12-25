@@ -47,4 +47,15 @@ describe('Store correctAnswersSince', () => {
       { userId: 'u1', nickname: 'Nick u1', catId: 3, answeredAt: WEEK_START + MINUTE + 5_000 },
     ]);
   });
+
+  it('skips a stored answer whose team is not a cat id 1–4', () => {
+    const store = storeWithRounds([
+      // A row the database could hold but the game never writes: team 7.
+      { openedAt: WEEK_START, answers: [answer('u1', 7 as CatId, true, 1_000), answer('u2', 4, true, 2_000)] },
+    ]);
+
+    expect(store.correctAnswersSince(WEEK_START)).toEqual([
+      { userId: 'u2', nickname: 'Nick u2', catId: 4, answeredAt: WEEK_START + 2_000 },
+    ]);
+  });
 });
