@@ -13,6 +13,7 @@ import {
   type GameSnapshot,
   type GiftCatalog,
   type GiftEvent,
+  hasHeadKeeperPage,
   type HeadKeeperView,
   isRoomEvent,
   type HostCommand,
@@ -302,7 +303,7 @@ export class GameEngine {
       this.deps.emit({ type: 'session.state', session: this.sessionView() });
       if (pauseChanged) for (const catId of CAT_IDS) this.showCat(catId);
       // The summary reads the ended session too: End has stored it by now.
-      if (stateChanged && (state === 'idle' || state === 'lobby' || state === 'summary')) {
+      if (stateChanged && hasHeadKeeperPage(state)) {
         this.headKeepers = this.readHeadKeepers();
         this.deps.emit({ type: 'headKeepers.updated', headKeepers: this.headKeepers });
       }

@@ -1,5 +1,6 @@
 import {
   applyStageEvent,
+  CARE_CLIP_STATES,
   catClipPath,
   clipUrl,
   displayLength,
@@ -15,6 +16,7 @@ import {
   DEFAULT_OUTFIT_ID,
   effectPicturePath,
   type GameSnapshot,
+  hasHeadKeeperPage,
   isRoomEvent,
   type Item,
   itemPicturePath,
@@ -235,8 +237,8 @@ export interface PropView {
   url: string;
 }
 
-/** Play states that show the item of their care action; a room event's dance shows none. */
-const PROP_STATES: ReadonlySet<CatPlayState> = new Set(['eat', 'play', 'groom']);
+/** Play states that show the item of their care action: the care clips; a room event's dance shows none. */
+const PROP_STATES: ReadonlySet<CatPlayState> = new Set(CARE_CLIP_STATES);
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
 export interface PresenterState {
@@ -389,7 +391,7 @@ export function createStagePresenter(
     const { state, paused } = snapshot.session;
     if (paused) return { mode: 'paused' };
     const { countdown, stateSince } = presenterState;
-    if ((state === 'idle' || state === 'lobby' || state === 'summary') && onSecondPage(stateSince, now)) {
+    if (hasHeadKeeperPage(state) && onSecondPage(stateSince, now)) {
       return headKeeperPage(snapshot);
     }
     const cat = (catId: CatId) => snapshot.cats.find((c) => c.id === catId);

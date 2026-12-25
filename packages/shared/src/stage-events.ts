@@ -191,6 +191,15 @@ export interface UnfinishedSessionView {
 }
 
 /**
+ * Whether the content zone in `state` has the head keeper page ("Sen chính
+ * tuần này") as its second page: the waiting screen (idle, lobby) and the
+ * summary. Core refreshes the head keepers on entering these states.
+ */
+export function hasHeadKeeperPage(state: SessionState): boolean {
+  return state === 'idle' || state === 'lobby' || state === 'summary';
+}
+
+/**
  * A cat's head keeper ("Sen chính"): the player with the most correct answers
  * for that cat's team in the current week.
  */
