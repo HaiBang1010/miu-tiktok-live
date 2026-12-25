@@ -33,15 +33,15 @@ The 1080×1920 overlay that viewers see on the stream, with its own background; 
 _Avoid_: Screen, scene, canvas
 
 **Safe area**:
-The part of the stage that TikTok's own interface (host info, side buttons, comment area) does not cover; everything viewers must read stays inside it.
+The part of the stage that TikTok's own interface (host info, side buttons, comment area) does not cover; everything viewers must read stays inside it. Decorative background effects (a room event's effect) cover the whole stage, outside it too.
 _Avoid_: Safe zone, visible area
 
 **Cat tile**:
-The fixed box on the stage where one cat's clip plays next to its team's details (name, level, cat EXP progress, team size, answers and round score); nothing is ever drawn over it.
+The fixed box on the stage where one cat's clip plays next to its team's details (name, level, cat EXP progress, team size, answers and round score); nothing is drawn over it except a prop inside the clip.
 _Avoid_: Cat card, cat slot, cat panel
 
 **Content zone**:
-The single area of the stage, above the cat tiles, that shows whatever the session is doing right now (joining instructions, the question, the leaderboard, the summary) with the toasts along its bottom edge.
+The single area of the stage, above the cat tiles, that shows whatever the session is doing right now (joining instructions, the question, the leaderboard, the summary, the head keepers) with the toasts along its bottom edge.
 _Avoid_: Main panel, center area
 
 **Toast**:
@@ -146,6 +146,10 @@ _Avoid_: Upgrade, rank up
 A player's lifetime experience, grown by the points they earned in each session; it ranks players on the weekly leaderboard.
 _Avoid_: XP, player score
 
+**Head keeper**:
+The player with the most correct answers for one team in the current week, shown to viewers as "Sen chính"; gifts never count towards it.
+_Avoid_: Top fan, MVP, top gifter
+
 ### Gifts
 
 **Gift**:
@@ -161,9 +165,13 @@ What a gift turns into for the giver's cat: something to eat, something to play 
 _Avoid_: Reward, prop (the prop is only its picture)
 
 **Care action**:
-A short cat clip the cat plays when it receives an item (eating, playing or grooming), one at a time per cat.
+A short cat clip the cat plays when it receives an item (eating, playing or grooming), one at a time per cat, with the item's prop shown while it plays.
 _Avoid_: Animation, reaction
 
+**Prop**:
+The picture of the item a care action is for, shown in a corner of the cat's clip while the action plays; never drawn over the cat tile's details.
+_Avoid_: Icon, sticker, item (the item is what the gift became)
+
 **Room event**:
-An item from a very large gift that makes all four cats react together.
+An item from a very large gift that makes all four cats dance together while its effect (falling fish, confetti, disco lights) plays behind everything viewers read, with a sound.
 _Avoid_: Global event, party

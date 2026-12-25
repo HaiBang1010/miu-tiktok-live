@@ -2,6 +2,7 @@ import {
   byTeam,
   CAT_IDS,
   type GameSnapshot,
+  type RoomEventView,
   type RoundResultView,
   type RoundView,
   type SessionView,
@@ -18,6 +19,7 @@ const presenter = createStagePresenter(
     toasts: { maxVisible: 3, seconds: 3, maxQueued: 6 },
     catClips: { levelUpClipSeconds: 4 },
     content: {
+      pageSeconds: 8,
       nicknameMaxChars: 16,
       largePromptMaxChars: 38,
       urgentSeconds: 5,
@@ -27,6 +29,7 @@ const presenter = createStagePresenter(
     },
   },
   { countdownTickSeconds: 5 },
+  [],
 );
 
 function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
@@ -52,10 +55,13 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
       players: [],
     },
     catPlay: byTeam(() => 'idle' as const),
+    catItems: byTeam((): string | null => null),
+    roomEvent: null,
     sessionResult: null,
     unfinishedSession: null,
     warnings: [],
     audio: { musicOn: true, masterVolume: 1 },
+    headKeepers: byTeam(() => null),
     ...overrides,
   };
 }
@@ -224,6 +230,51 @@ describe('stage presenter: SFX cues', () => {
     expect(stage.run(T0, T0 + 3_000)).toEqual(
       [500, 1_500].map((ms) => ({ at: T0 + ms, cue: 'countdownTick' })),
     );
+  });
+});
+
+describe('stage presenter: room-event SFX', () => {
+  const roomEvent = (id: number): RoomEventView => ({
+    id,
+    itemId: 'room-fish-rain',
+    effect: 'fishRain',
+    startedAt: T0,
+    endsAt: T0 + 8_000,
+  });
+  const fishRain = { id: 'room-fish-rain', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' } as const;
+  const kibble = { id: 'food-kibble', category: 'food', tier: 1, name: 'hạt khô' } as const;
+
+  it('plays the room-event cue once when the room event starts', () => {
+    const stage = stageInLobby();
+    // The gift itself is silent: the sound goes with the effect, when the cats start dancing.
+    expect(
+      stage.receive({ type: 'gift.received', userId: 'u1', nickname: 'Lan', catId: 1, item: fishRain }, T0),
+    ).toEqual([]);
+    expect(stage.receive({ type: 'roomEvent.started', roomEvent: roomEvent(1) }, T0)).toEqual(['roomEvent']);
+    expect(stage.run(T0 + 250, T0 + 9_000)).toEqual([]);
+    expect(stage.receive({ type: 'roomEvent.ended', id: 1 }, T0 + 8_000)).toEqual([]);
+  });
+
+  it('stays silent when a room event cut short starts again, and plays for the next room event', () => {
+    const stage = stageInLobby();
+    stage.receive({ type: 'roomEvent.started', roomEvent: roomEvent(1) }, T0);
+    stage.receive({ type: 'roomEvent.ended', id: 1 }, T0 + 1_000);
+
+    expect(stage.receive({ type: 'roomEvent.started', roomEvent: roomEvent(1) }, T0 + 9_000)).toEqual([]);
+    expect(stage.receive({ type: 'roomEvent.started', roomEvent: roomEvent(2) }, T0 + 17_000)).toEqual([
+      'roomEvent',
+    ]);
+  });
+
+  it('never plays a sound for an ordinary gift or its care action', () => {
+    const stage = stageInLobby();
+    expect(
+      stage.receive({ type: 'gift.received', userId: 'u1', nickname: 'Lan', catId: 1, item: kibble }, T0),
+    ).toEqual([]);
+    expect(
+      stage.receive({ type: 'cat.play', catId: 1, state: 'eat', outfitId: 'default', itemId: 'food-kibble' }, T0),
+    ).toEqual([]);
+    expect(stage.run(T0 + 250, T0 + 5_000)).toEqual([]);
   });
 });
 

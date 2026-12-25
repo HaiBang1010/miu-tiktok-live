@@ -30,7 +30,7 @@ function CatClip({ tile: { cat, clip, levelUp } }: { tile: CatTileView }) {
   const markFailed = (src: string) => setFailed((current) => new Set(current).add(src));
 
   return (
-    <div className="cat-clip">
+    <div className="cat-clip" data-cat-clip={cat.id}>
       {layers.map(({ key, src, loop }) => {
         const className = key === 0 ? 'cat-clip-layer' : 'cat-clip-layer cat-clip-fade-in';
         return failed.has(src) ? (

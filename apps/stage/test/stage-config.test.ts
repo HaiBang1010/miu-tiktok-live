@@ -12,7 +12,54 @@ describe('stage config', () => {
     expect(parseStageConfig(shipped).catClips).toEqual({ levelUpClipSeconds: 4 });
   });
 
+  it("pops a 96px item picture into the clip square's bottom-right corner, 8px in, from 40% size over a quarter second", () => {
+    expect(parseStageConfig(shipped).props).toEqual({ size: 96, margin: 8, popInMs: 250, popInFrom: 0.4 });
+  });
+
+  it('fades room-event effects in and out, rains 26 pictures and sweeps 5 disco beams once every 6 seconds', () => {
+    const { effects } = parseStageConfig(shipped);
+    expect(effects.fadeMs).toBe(400);
+    expect(effects.particles).toEqual({
+      count: 26,
+      size: { min: 90, max: 150 },
+      speed: { min: 260, max: 460 },
+      staggerMs: 1600,
+    });
+    expect(effects.disco).toMatchObject({ beams: 5, sweepSeconds: 6, hueSeconds: 9 });
+  });
+
+  const props = shipped.props;
+  const effects = shipped.effects;
+  const particles = effects.particles;
+  const disco = effects.disco;
+
   it.each([
+    ['a missing props section', { ...shipped, props: undefined }],
+    ['a zero prop size', { ...shipped, props: { ...props, size: 0 } }],
+    ['a negative prop margin', { ...shipped, props: { ...props, margin: -1 } }],
+    ['a missing prop pop-in time', { ...shipped, props: { size: 96, margin: 8, popInFrom: 0.4 } }],
+    ['a prop popping in from above full size', { ...shipped, props: { ...props, popInFrom: 1.5 } }],
+    ['a missing effects section', { ...shipped, effects: undefined }],
+    ['a negative effect fade', { ...shipped, effects: { ...effects, fadeMs: -1 } }],
+    ['no effect particles', { ...shipped, effects: { ...effects, particles: { ...particles, count: 0 } } }],
+    [
+      'a particle size range upside down',
+      { ...shipped, effects: { ...effects, particles: { ...particles, size: { min: 150, max: 90 } } } },
+    ],
+    [
+      'a particle speed range upside down',
+      { ...shipped, effects: { ...effects, particles: { ...particles, speed: { min: 460, max: 260 } } } },
+    ],
+    ['no disco beams', { ...shipped, effects: { ...effects, disco: { ...disco, beams: 0 } } }],
+    [
+      'a disco sweep fast enough to flash',
+      { ...shipped, effects: { ...effects, disco: { ...disco, sweepSeconds: 0.5 } } },
+    ],
+    ['a disco beam without layers', { ...shipped, effects: { ...effects, disco: { ...disco, beamLayers: [] } } }],
+    [
+      'a disco beam layer brighter than opaque',
+      { ...shipped, effects: { ...effects, disco: { ...disco, beamLayers: [{ halfWidth: 0.2, alpha: 2 }] } } },
+    ],
     ['a missing toasts section', { ...shipped, toasts: undefined }],
     ['no visible toasts', { ...shipped, toasts: { maxVisible: 0, seconds: 3, maxQueued: 6 } }],
     ['a fractional toast cap', { ...shipped, toasts: { maxVisible: 2.5, seconds: 3, maxQueued: 6 } }],
@@ -128,6 +175,7 @@ describe('stage config: background', () => {
 describe('stage config: content zone', () => {
   it('loads the shipped readability rules and how many players each view lists', () => {
     expect(parseStageConfig(shipped).content).toEqual({
+      pageSeconds: 8,
       nicknameMaxChars: 16,
       largePromptMaxChars: 38,
       urgentSeconds: 5,
@@ -141,6 +189,8 @@ describe('stage config: content zone', () => {
     ['a missing content section', { ...shipped, content: undefined }],
     ['a zero nickname length', { ...shipped, content: { ...shipped.content, nicknameMaxChars: 0 } }],
     ['a fractional player count', { ...shipped, content: { ...shipped.content, fastestPlayers: 1.5 } }],
+    ['a missing page time', { ...shipped, content: { ...shipped.content, pageSeconds: undefined } }],
+    ['a zero page time', { ...shipped, content: { ...shipped.content, pageSeconds: 0 } }],
   ])('rejects %s', (_name, input) => {
     expect(() => parseStageConfig(input)).toThrow(/Invalid config stage\.json/);
   });

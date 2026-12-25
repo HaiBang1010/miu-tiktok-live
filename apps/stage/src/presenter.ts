@@ -1,5 +1,6 @@
 import {
   applyStageEvent,
+  CARE_CLIP_STATES,
   catClipPath,
   clipUrl,
   displayLength,
@@ -13,11 +14,19 @@ import {
   type CatView,
   type ChoiceLetter,
   DEFAULT_OUTFIT_ID,
+  effectPicturePath,
+  type EffectPicture,
   type GameSnapshot,
+  hasHeadKeeperPage,
   isRoomEvent,
+  type Item,
+  itemPicturePath,
   type LiveEvent,
   type PlayerResultView,
+  type RoomEffect,
+  ROOM_EFFECT_PICTURES,
   type RoundView,
+  type SessionState,
   type SfxCue,
   type StageConfig,
   type StageEvent,
@@ -65,6 +74,13 @@ export interface CountdownView {
 /** Large is 56px, small 44px; either way the question stays within three lines. */
 export type PromptSize = 'large' | 'small';
 
+/** One cat's line on the head keeper page: "Miu Cam · Lan · 23 câu đúng", or "Miu Cam · chưa có". */
+export interface HeadKeeperLineView {
+  cat: CatView;
+  /** The head keeper, nickname cut; null when nobody answered correctly for the cat this week. */
+  keeper: { nickname: string; correctAnswers: number } | null;
+}
+
 /** What the content zone shows. */
 export type ContentZone =
   /** Joining instructions; each cat's number is its cat id. */
@@ -107,6 +123,8 @@ export type ContentZone =
       })[];
       players: PlayerRowView[];
     }
+  /** "Sen chính tuần này": the second page of the waiting screen and the summary, one line per cat. */
+  | { mode: 'headKeepers'; lines: HeadKeeperLineView[] }
   /** The host paused: the pause message replaces whatever the session was showing. */
   | { mode: 'paused' }
   /** A state whose data has not arrived yet; nothing is drawn. */
@@ -126,6 +144,8 @@ export interface StageView {
     /** Waiting for a free slot, in the order they will be shown. */
     queued: ToastView[];
   };
+  /** The room-event effect playing behind the panels and cat tiles; null when none. */
+  roomEffect: RoomEffectView | null;
   /** What the stage's audio player should be doing; SFX cues come from `takeCues`. */
   audio: AudioSettings;
   /** For the debug panel. */
@@ -135,6 +155,17 @@ export interface StageView {
     bridge: BridgeView | undefined;
     viewers: number;
   };
+}
+
+/** A room event's background effect, playing from `startedAt` until `endsAt` (epoch ms). */
+export interface RoomEffectView {
+  /** The room event's id: a new id is a new effect, started over. */
+  id: number;
+  kind: RoomEffect;
+  startedAt: number;
+  endsAt: number;
+  /** URLs of the pictures the effect draws (served by core); empty for an effect of drawn shapes. */
+  pictures: string[];
 }
 
 /** Until the stage has heard from core, no music. */
@@ -196,7 +227,19 @@ export interface CatTileView {
   answered: number | null;
   /** The team's round score once the round result is in (reveal, celebrate); null otherwise. */
   roundScore: number | null;
+  /** The item picture shown in the clip's corner while a care action plays; null otherwise. */
+  prop: PropView | null;
 }
+
+/** The picture of the item a cat's care action is for. */
+export interface PropView {
+  itemId: string;
+  /** Served by core (and proxied by the dev stage). */
+  url: string;
+}
+
+/** Play states that show the item of their care action: the care clips; a room event's dance shows none. */
+const PROP_STATES: ReadonlySet<CatPlayState> = new Set(CARE_CLIP_STATES);
 
 /** What the presenter remembers between events. Treat as opaque outside this module. */
 export interface PresenterState {
@@ -219,6 +262,10 @@ export interface PresenterState {
   levelUps: { catIds: CatId[]; startedAt: number; outfitsBefore: Partial<Record<CatId, string>> } | null;
   /** Gift thank-you lines shown so far per kind; picks each kind's next template. */
   giftLines: Record<GiftLine, number>;
+  /** The session state on screen and when the stage saw it begin; its pages count from then. */
+  stateSince: { state: SessionState; at: number } | null;
+  /** The id of the last room event whose cue played; a room event cut short and started again stays silent. */
+  cuedRoomEvent: number | null;
 }
 
 /**
@@ -229,12 +276,24 @@ export interface PresenterState {
 export function createStagePresenter(
   stageConfig: Pick<StageConfig, 'toasts' | 'content' | 'catClips'>,
   audioConfig: Pick<AudioConfig, 'countdownTickSeconds'>,
+  /** The item catalog (`config/items.json`): the buffet effect draws its food pictures. */
+  items: readonly Item[],
 ) {
   const { toasts: toastConfig, content: contentConfig } = stageConfig;
   const toastMs = toastConfig.seconds * 1000;
   const levelUpMs = stageConfig.catClips.levelUpClipSeconds * 1000;
+  const pageMs = contentConfig.pageSeconds * 1000;
   /** Cuts a nickname so one long name cannot break the layout. */
   const cut = (nickname: string) => truncateDisplay(nickname, contentConfig.nicknameMaxChars);
+  const effectPictures: Record<RoomEffect, string[]> = {
+    fishRain: ROOM_EFFECT_PICTURES.fishRain.map(effectPictureUrl),
+    // Confetti with the food the cats eat, rising.
+    buffet: [
+      ...ROOM_EFFECT_PICTURES.buffet.map(effectPictureUrl),
+      ...items.filter((item) => item.category === 'food').map((item) => `/${itemPicturePath(item.id)}`),
+    ],
+    disco: ROOM_EFFECT_PICTURES.disco.map(effectPictureUrl),
+  };
   const initial: PresenterState = {
     snapshot: undefined,
     toasts: [],
@@ -246,6 +305,8 @@ export function createStagePresenter(
     cuedUntil: null,
     levelUps: null,
     giftLines: { food: 0, toy: 0, grooming: 0, roomEvent: 0, noTeam: 0 },
+    stateSince: null,
+    cuedRoomEvent: null,
   };
 
   function receive(state: PresenterState, event: StageEvent, now: number): PresenterState {
@@ -265,10 +326,12 @@ export function createStagePresenter(
       snapshot,
       debugEvents,
       pendingCues,
+      cuedRoomEvent: cuedRoomEventAfter(state.cuedRoomEvent, event),
       lastEventType: event.type,
       countdown: countdownFor(state.countdown, snapshot, now),
       levelUps: levelUpsAfter(state, event, joinsBatch, now),
       giftLines: gift ? { ...state.giftLines, [gift.line]: state.giftLines[gift.line] + 1 } : state.giftLines,
+      stateSince: stateSinceAfter(state.stateSince, snapshot, now),
     };
     const toast = gift?.toast ?? toastFor(event, snapshot, cut);
     if (!toast) return next;
@@ -308,8 +371,9 @@ export function createStagePresenter(
       header: {
         roundNumber: snapshot?.session.roundNumber || null,
       },
-      contentZone: snapshot ? contentZone(snapshot, state.countdown, now) : { mode: 'blank' },
+      contentZone: snapshot ? contentZone(snapshot, state, now) : { mode: 'blank' },
       catTiles: snapshot ? catTiles(snapshot, levelUpPlaying(state, now)) : [],
+      roomEffect: roomEffect(snapshot, now),
       toasts: {
         visible: state.toasts.filter((t) => t.shownAt <= now && now < t.shownAt + toastMs).map(toView),
         queued: state.toasts.filter((t) => t.shownAt > now).map(toView),
@@ -324,13 +388,13 @@ export function createStagePresenter(
     };
   }
 
-  function contentZone(
-    snapshot: GameSnapshot,
-    countdown: PresenterState['countdown'],
-    now: number,
-  ): ContentZone {
+  function contentZone(snapshot: GameSnapshot, presenterState: PresenterState, now: number): ContentZone {
     const { state, paused } = snapshot.session;
     if (paused) return { mode: 'paused' };
+    const { countdown, stateSince } = presenterState;
+    if (hasHeadKeeperPage(state) && onSecondPage(stateSince, now)) {
+      return headKeeperPage(snapshot);
+    }
     const cat = (catId: CatId) => snapshot.cats.find((c) => c.id === catId);
     const playerRow = (p: PlayerResultView): PlayerRowView[] => {
       const c = cat(p.catId);
@@ -409,6 +473,33 @@ export function createStagePresenter(
     }
   }
 
+  /** The effect of the room event the cats dance to, until its end. */
+  function roomEffect(snapshot: GameSnapshot | undefined, now: number): RoomEffectView | null {
+    const roomEvent = snapshot?.roomEvent;
+    if (!roomEvent || now >= roomEvent.endsAt) return null;
+    const { id, effect, startedAt, endsAt } = roomEvent;
+    return { id, kind: effect, startedAt, endsAt, pictures: effectPictures[effect] };
+  }
+
+  /** Pages alternate every `pageSeconds` from when the state began, starting on the state's own page. */
+  function onSecondPage(stateSince: PresenterState['stateSince'], now: number): boolean {
+    if (!stateSince) return false;
+    return Math.floor(Math.max(0, now - stateSince.at) / pageMs) % 2 === 1;
+  }
+
+  function headKeeperPage(snapshot: GameSnapshot): ContentZone {
+    return {
+      mode: 'headKeepers',
+      lines: snapshot.cats.map((cat) => {
+        const keeper = snapshot.headKeepers[cat.id];
+        return {
+          cat,
+          keeper: keeper && { nickname: cut(keeper.nickname), correctAnswers: keeper.correctAnswers },
+        };
+      }),
+    };
+  }
+
   function promptSize(prompt: string): PromptSize {
     return displayLength(prompt) <= contentConfig.largePromptMaxChars ? 'large' : 'small';
   }
@@ -480,6 +571,10 @@ export function createStagePresenter(
   return { initial, receive, present, takeCues };
 }
 
+function effectPictureUrl(name: EffectPicture): string {
+  return `/${effectPicturePath(name)}`;
+}
+
 /** The level-up batch after an event; `joinsBatch` says whether a level-up joins the current batch. */
 function levelUpsAfter(
   state: PresenterState,
@@ -526,9 +621,33 @@ function cuesFor(event: StageEvent, state: PresenterState, joinsBatch: boolean):
     case 'cat.levelup':
       // One cue per level-up batch.
       return joinsBatch ? [] : ['levelUp'];
+    case 'roomEvent.started':
+      // One cue per room event, as its effect starts: not again when a dance cut short starts over.
+      return event.roomEvent.id === state.cuedRoomEvent ? [] : ['roomEvent'];
     default:
       return [];
   }
+}
+
+/**
+ * The room event whose cue has played: the one starting, or for a snapshot the
+ * one already dancing (its effect shows without a sound).
+ */
+function cuedRoomEventAfter(current: number | null, event: StageEvent): number | null {
+  if (event.type === 'roomEvent.started') return event.roomEvent.id;
+  if (event.type === 'state.snapshot') return event.snapshot.roomEvent?.id ?? current;
+  return current;
+}
+
+/** Starts the page count over whenever the session state on screen changes. */
+function stateSinceAfter(
+  current: PresenterState['stateSince'],
+  snapshot: GameSnapshot | undefined,
+  now: number,
+): PresenterState['stateSince'] {
+  if (!snapshot) return current;
+  const { state } = snapshot.session;
+  return current?.state === state ? current : { state, at: now };
 }
 
 /** Remembers a round's answer window the first time it is seen, so a resume keeps the ring's scale. */
@@ -568,8 +687,15 @@ function catTiles(snapshot: GameSnapshot, levelingUp: LevelingUp): CatTileView[]
       // Until round.closed arrives the round is still in its answer window, as in the content zone.
       answered: round && !round.result ? round.answeredByTeam[cat.id] : null,
       roundScore: round?.result ? round.result.teamScores[cat.id] : null,
+      prop: levelUp ? null : propFor(play, snapshot.catItems[cat.id]),
     };
   });
+}
+
+/** The prop a care action shows: its item's picture, while the cat plays a care clip. */
+function propFor(play: CatPlayState, itemId: string | null): PropView | null {
+  if (itemId === null || !PROP_STATES.has(play)) return null;
+  return { itemId, url: `/${itemPicturePath(itemId)}` };
 }
 
 function levelProgress({ exp, levelStartExp, nextLevelExp }: CatView): number {

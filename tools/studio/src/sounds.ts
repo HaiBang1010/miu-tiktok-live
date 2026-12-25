@@ -57,6 +57,17 @@ const CUE_NOTES: Record<SfxCue, Note[]> = {
     [D5 * 2, 0.07],
     [G5 * 2, 0.35],
   ],
+  // A falling then rising glissando: something big happens to the whole room.
+  roomEvent: [
+    [G5, 0.06],
+    [E5, 0.06],
+    [C5, 0.06],
+    [G4, 0.06],
+    [C5, 0.08],
+    [E5, 0.08],
+    [G5, 0.08],
+    [C6, 0.45],
+  ],
 };
 
 /** Adds one plucked note (quick attack, exponential decay) to `buffer` at `start` seconds. */

@@ -1,9 +1,11 @@
 import { type LiveEvent, type StageRect } from '@miu/shared';
 import { vi } from '@miu/shared/i18n/vi';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { stageConfig } from './config';
 import { readDevFlags } from './dev-flags';
 import { CatTile } from './CatTile';
+import { EffectsLayer } from './EffectsLayer';
+import { PropsLayer } from './PropsLayer';
 import type { ChoiceView, ContentZone, CountdownView, PlayerRowView } from './presenter';
 import { useStage } from './store';
 
@@ -245,6 +247,36 @@ function SummaryPanel({ zone }: { zone: ZoneOf<'summary'> }) {
   );
 }
 
+/**
+ * "Sen chính tuần này": one line per cat, "Miu Cam · Lan · 23 câu đúng" or
+ * "Miu Cam · chưa có". A long nickname gives way so the count always shows.
+ */
+function HeadKeepersPanel({ zone }: { zone: ZoneOf<'headKeepers'> }) {
+  const { separator } = vi.headKeeper;
+  return (
+    <section className="panel head-keepers">
+      <div className="head-keepers-title">{vi.headKeeper.title}</div>
+      <ol className="head-keepers-lines">
+        {zone.lines.map(({ cat, keeper }) => (
+          <li key={cat.id} style={{ borderColor: cat.color }}>
+            <span className="cat">{cat.name}</span>
+            <span className="sep">{separator}</span>
+            {keeper ? (
+              <>
+                <span className="name">{keeper.nickname}</span>
+                <span className="sep">{separator}</span>
+                <b>{vi.headKeeper.correctAnswers(keeper.correctAnswers)}</b>
+              </>
+            ) : (
+              <span className="none">{vi.headKeeper.none}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function describe(event: LiveEvent): string {
   switch (event.type) {
     case 'chat':
@@ -278,6 +310,8 @@ function Content({ zone }: { zone: ContentZone }) {
       return <LeaderboardPanel zone={zone} />;
     case 'summary':
       return <SummaryPanel zone={zone} />;
+    case 'headKeepers':
+      return <HeadKeepersPanel zone={zone} />;
     case 'paused':
       return <section className="panel paused">{vi.session.paused}</section>;
     case 'blank':
@@ -288,8 +322,10 @@ function Content({ zone }: { zone: ContentZone }) {
 export function App() {
   const scale = useStageScale();
   const view = useStage((s) => s.view);
+  const viewAt = useStage((s) => s.viewAt);
   const socket = useStage((s) => s.socket);
   const { stage, zones, catTileGap, background } = layout;
+  const catGrid = useRef<HTMLDivElement>(null);
 
   return (
     <div
@@ -303,6 +339,9 @@ export function App() {
           : `linear-gradient(${background.angle}deg, ${background.from}, ${background.to})`,
       }}
     >
+      {/* First, so every zone (panels, toasts, cat tiles) is drawn over it. */}
+      <EffectsLayer effect={view.roomEffect} at={viewAt} width={stage.width} height={stage.height} />
+
       <Zone name="header" rect={zones.header}>
         <div className="game-name">{vi.gameName}</div>
         {view.header.roundNumber !== null && (
@@ -324,11 +363,17 @@ export function App() {
       </Zone>
 
       <Zone name="cat-grid" rect={zones.catGrid}>
-        <div className="cat-grid" style={{ gap: catTileGap }}>
+        <div ref={catGrid} className="cat-grid" style={{ gap: catTileGap }}>
           {view.catTiles.map((tile) => (
             <CatTile key={tile.cat.id} tile={tile} />
           ))}
         </div>
+        <PropsLayer
+          grid={catGrid}
+          tiles={view.catTiles}
+          width={zones.catGrid.width}
+          height={zones.catGrid.height}
+        />
       </Zone>
 
       {devFlags.guides && <Guides />}

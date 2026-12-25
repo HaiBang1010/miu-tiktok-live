@@ -36,6 +36,8 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
       return { ...snapshot, round: { ...snapshot.round, result: event.result } };
     case 'leaderboard':
       return { ...snapshot, leaderboard: event.leaderboard };
+    case 'headKeepers.updated':
+      return { ...snapshot, headKeepers: event.headKeepers };
     case 'cats.updated':
       return { ...snapshot, cats: event.cats };
     case 'cat.levelup':
@@ -55,7 +57,12 @@ export function applyStageEvent(snapshot: GameSnapshot, event: StageEvent): Game
           cat.id === event.catId ? { ...cat, outfitId: event.outfitId } : cat,
         ),
         catPlay: { ...snapshot.catPlay, [event.catId]: event.state },
+        catItems: { ...snapshot.catItems, [event.catId]: event.itemId },
       };
+    case 'roomEvent.started':
+      return { ...snapshot, roomEvent: event.roomEvent };
+    case 'roomEvent.ended':
+      return snapshot.roomEvent?.id === event.id ? { ...snapshot, roomEvent: null } : snapshot;
     case 'admin.warning':
       return {
         ...snapshot,

@@ -4,6 +4,11 @@ import { parseConfig } from './parse-config.js';
 const px = z.number().int().nonnegative();
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'expected a #rrggbb colour');
 
+/** A range a value is picked from, `min` up to `max`. */
+const rangeSchema = z
+  .object({ min: z.number().positive(), max: z.number().positive() })
+  .refine((range) => range.min <= range.max, { path: ['min'], message: 'min must not exceed max' });
+
 /** A rectangle on the stage, in stage units from the top-left corner. */
 const rectSchema = z.object({ x: px, y: px, width: px.positive(), height: px.positive() });
 export type StageRect = z.infer<typeof rectSchema>;
@@ -91,6 +96,12 @@ const stageConfigSchema = z.object({
   }),
   /** What the content zone shows and how it keeps text readable. */
   content: z.object({
+    /**
+     * The waiting screen (idle, lobby) and the summary each have two pages,
+     * their own and the head keepers ("Sen chính tuần này"); the page switches
+     * every this many seconds, starting on their own page.
+     */
+    pageSeconds: z.number().positive(),
     /** Longer nicknames are cut to this many characters plus "…". */
     nicknameMaxChars: z.number().int().positive(),
     /**
@@ -113,6 +124,67 @@ const stageConfigSchema = z.object({
   catClips: z.object({
     /** How long a level-up clip plays before the cat returns to its play state; match the clip's length. */
     levelUpClipSeconds: z.number().positive(),
+  }),
+  /** The item picture a cat tile shows in its clip square's bottom-right corner while a care action plays. */
+  props: z.object({
+    /** Side of the square the picture is drawn in. */
+    size: z.number().int().positive(),
+    /** Gap between the picture and the clip square's bottom and right edges. */
+    margin: z.number().int().nonnegative(),
+    /** How long the picture takes to pop in (grow to full size) when the care action starts. */
+    popInMs: z.number().int().nonnegative(),
+    /** The share of its full size the picture pops in from, 0–1. */
+    popInFrom: z.number().min(0).max(1),
+  }),
+  /**
+   * How the room-event effects look: drawn on the full stage behind the panels
+   * and cat tiles, in stage pixels. Which effect a room event plays is in
+   * `config/items.json`; how long it plays is `care.actionSeconds` in game.json.
+   */
+  effects: z.object({
+    /** The whole effect fades in at its start and out at its end over this long. */
+    fadeMs: z.number().int().nonnegative(),
+    /** The pictures of the fish rain (falling) and the buffet (rising). */
+    particles: z.object({
+      /** Pictures on screen at once. */
+      count: z.number().int().positive(),
+      /** Side of each picture, picked between `min` and `max`. */
+      size: rangeSchema,
+      /** Pixels per second each picture travels, picked between `min` and `max`. */
+      speed: rangeSchema,
+      /** The pictures enter one after another over this long, so the effect builds up. */
+      staggerMs: z.number().int().nonnegative(),
+    }),
+    /**
+     * Soft beams sweeping slowly from the top edge, their colours drifting.
+     * Nothing blinks: each beam keeps its brightness and only turns and changes hue.
+     */
+    disco: z.object({
+      beams: z.number().int().positive(),
+      /**
+       * Seconds for one full sweep back and forth. A beam passes a point twice
+       * per sweep, so at 1 second or more no spot lights up more than twice a
+       * second, below the 3 flashes per second that is the safe limit for
+       * viewers sensitive to flashing light.
+       */
+      sweepSeconds: z.number().min(1, 'a disco sweep under 1 second could flash more than 3 times per second'),
+      /** Seconds for a beam's colour to go once round the colour wheel. */
+      hueSeconds: z.number().positive(),
+      /** How far each beam swings either side of straight down. */
+      swingRadians: z.number().positive(),
+      /** How far each beam reaches from the top edge. */
+      beamLength: z.number().int().positive(),
+      /** Each beam is a few nested cones, faint at the edge, for a soft look without a blur filter. */
+      beamLayers: z
+        .array(
+          z.object({
+            /** The cone's half width at its far end, as a share of `beamLength`. */
+            halfWidth: z.number().positive(),
+            alpha: z.number().positive().max(1),
+          }),
+        )
+        .min(1),
+    }),
   }),
   layout: layoutSchema,
 });

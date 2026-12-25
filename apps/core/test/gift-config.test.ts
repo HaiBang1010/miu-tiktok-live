@@ -1,7 +1,8 @@
-import { parseGiftsConfig, parseItemsConfig } from '@miu/shared';
+import { giftRainUnknownDiamonds, isRoomEvent, parseGiftsConfig, parseItemsConfig, UNKNOWN_GIFT_ID } from '@miu/shared';
 import { readGiftCatalog } from '@miu/shared/config-files';
 import { describe, expect, it } from 'vitest';
 import { ROOT_DIR } from '../src/config.js';
+import { resolveGift } from '../src/game/gifts.js';
 
 const items = {
   items: [
@@ -17,7 +18,7 @@ const items = {
     { id: 'grooming-2', category: 'grooming', tier: 2, name: 'chải lông' },
     { id: 'grooming-3', category: 'grooming', tier: 3, name: 'tắm bọt' },
     { id: 'grooming-4', category: 'grooming', tier: 4, name: 'spa' },
-    { id: 'room-1', category: 'roomEvent', name: 'Mưa cá' },
+    { id: 'room-1', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' },
   ],
 };
 
@@ -39,7 +40,7 @@ describe('items config', () => {
   it('accepts food, toy and grooming items in tiers 1–4 and room events without a tier', () => {
     const parsed = parseItemsConfig(items);
     expect(parsed.items).toHaveLength(13);
-    expect(parsed.items.at(-1)).toEqual({ id: 'room-1', category: 'roomEvent', name: 'Mưa cá' });
+    expect(parsed.items.at(-1)).toEqual({ id: 'room-1', category: 'roomEvent', name: 'Mưa cá', effect: 'fishRain' });
   });
 
   it.each([
@@ -60,6 +61,16 @@ describe('items config', () => {
       'one item per category and tier',
     ],
     ['no room event', { items: items.items.filter((i) => i.category !== 'roomEvent') }, 'room event'],
+    [
+      'a room event without an effect',
+      { items: [...items.items, { id: 'room-2', category: 'roomEvent', name: 'x' }] },
+      'effect',
+    ],
+    [
+      'a room event with an unknown effect',
+      { items: [...items.items, { id: 'room-2', category: 'roomEvent', name: 'x', effect: 'fireworks' }] },
+      'effect',
+    ],
     [
       'an unknown category',
       { items: [...items.items, { id: 'hat-1', category: 'outfit', tier: 1, name: 'x' }] },
@@ -124,8 +135,25 @@ describe('gifts config', () => {
       'Tiệc buffet',
       'Disco',
     ]);
+    expect(shipped.items.flatMap((i) => (i.category === 'roomEvent' ? [i.effect] : []))).toEqual([
+      'fishRain',
+      'buffet',
+      'disco',
+    ]);
     expect(shipped.rules.tierBands).toEqual(bands);
     expect(shipped.rules.roomEventMinDiamonds).toBe(3000);
     expect(shipped.rules.unknownGiftCategory).toBe('food');
+  });
+
+  it('lets the admin gift simulator reach every food, toy and grooming item in the shipped config', () => {
+    const shipped = readGiftCatalog(ROOT_DIR);
+    // What the simulator can send: each known gift once, and unknown gifts at each tier band.
+    const sent = [
+      ...shipped.rules.knownGifts.map((g) => ({ giftId: g.giftId, diamonds: g.diamonds, repeatCount: 1 })),
+      ...giftRainUnknownDiamonds(shipped.rules).map((diamonds) => ({ giftId: UNKNOWN_GIFT_ID, diamonds, repeatCount: 1 })),
+    ];
+    const reached = new Set(sent.map((gift) => resolveGift(gift, shipped, 0).id));
+    const careItems = shipped.items.filter((i) => !isRoomEvent(i)).map((i) => i.id);
+    expect(careItems.filter((id) => !reached.has(id))).toEqual([]);
   });
 });

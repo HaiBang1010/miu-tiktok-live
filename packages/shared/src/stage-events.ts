@@ -1,10 +1,15 @@
 import type { CareClipState, CatOutfit } from './cat-manifest.js';
-import type { Item } from './gift-config.js';
+import type { Item, RoomEffect } from './gift-config.js';
 import type { ConnectionStatus, LiveEvent } from './live-events.js';
 
 /** Team / cat identifier. Each of the 4 teams is represented by one cat. */
 export type CatId = 1 | 2 | 3 | 4;
 export const CAT_IDS: readonly CatId[] = [1, 2, 3, 4];
+
+/** Whether `value` is a team's cat id, 1–4: for values read from outside the type system (database rows, DOM attributes). */
+export function isCatId(value: unknown): value is CatId {
+  return (CAT_IDS as readonly unknown[]).includes(value);
+}
 
 /** One value per team: `fn` called with each cat id. `byTeam(() => 0)` is a zero per team. */
 export function byTeam<T>(fn: (catId: CatId) => T): Record<CatId, T> {
@@ -185,6 +190,46 @@ export interface UnfinishedSessionView {
   rounds: number;
 }
 
+/**
+ * Whether the content zone in `state` has the head keeper page ("Sen chính
+ * tuần này") as its second page: the waiting screen (idle, lobby) and the
+ * summary. Core refreshes the head keepers on entering these states.
+ */
+export function hasHeadKeeperPage(state: SessionState): boolean {
+  return state === 'idle' || state === 'lobby' || state === 'summary';
+}
+
+/**
+ * A cat's head keeper ("Sen chính"): the player with the most correct answers
+ * for that cat's team in the current week.
+ */
+export interface HeadKeeperView {
+  userId: string;
+  /** Sanitized. */
+  nickname: string;
+  correctAnswers: number;
+}
+
+/**
+ * A room event the four cats are dancing to: the stage plays its effect
+ * behind the panels and cat tiles from `startedAt` until `endsAt`
+ * (`care.actionSeconds` later), unless the game's own moment cuts it short.
+ */
+export interface RoomEventView {
+  /**
+   * Numbered from 1 in the order room events arrive since core started. A
+   * room event cut short plays again later in full with the same id.
+   */
+  id: number;
+  /** The room-event item. */
+  itemId: string;
+  effect: RoomEffect;
+  /** Epoch ms. */
+  startedAt: number;
+  /** Epoch ms. */
+  endsAt: number;
+}
+
 /** Full state sent to a client when it connects or detects a `seq` gap. */
 export interface GameSnapshot {
   cats: CatView[];
@@ -198,6 +243,10 @@ export interface GameSnapshot {
   leaderboard: LeaderboardView;
   /** The clip each cat is playing, care actions included. */
   catPlay: Record<CatId, CatPlayState>;
+  /** The item of the care action each cat is playing (a room event's item while it dances for one); null otherwise. */
+  catItems: Record<CatId, string | null>;
+  /** The room event the four cats are dancing to; null otherwise. */
+  roomEvent: RoomEventView | null;
   /** The session's outcome during `summary`; null otherwise. */
   sessionResult: SessionResultView | null;
   /** Waiting for the host to resume or end a session left unfinished; null otherwise. */
@@ -206,6 +255,11 @@ export interface GameSnapshot {
   warnings: AdminWarning[];
   /** The host's audio settings; in core's memory only (a core restart returns to the config defaults). */
   audio: AudioSettings;
+  /**
+   * Each cat's head keeper this week, null for a cat nobody answered correctly
+   * for; refreshed on entering `idle`, `lobby` and `summary`.
+   */
+  headKeepers: Record<CatId, HeadKeeperView | null>;
 }
 
 /** The host's audio controls, set from admin and followed by the stage's audio player. */
@@ -265,8 +319,22 @@ export type StageEvent =
    * (all idle with no session winner); otherwise, and while the host pauses,
    * every cat is idle. A care action (eat, play, groom, or a room event's
    * dance) shows instead for its length, except through celebrate and summary.
+   * `itemId` is the care action's item (the room event's item for its dance);
+   * null for a game state.
    */
-  | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string }
+  | { type: 'cat.play'; catId: CatId; state: CatPlayState; outfitId: string; itemId: string | null }
+  /**
+   * All four cats started dancing to a room event (sent after their `cat.play`):
+   * the stage plays its effect and the `roomEvent` SFX.
+   */
+  | { type: 'roomEvent.started'; roomEvent: RoomEventView }
+  /** The cats stopped dancing to room event `id`: it ran its length, or celebrate or summary cut it short. */
+  | { type: 'roomEvent.ended'; id: number }
+  /**
+   * The week's head keepers, refreshed on entering `idle`, `lobby` and
+   * `summary` (the summary counts the session that just ended).
+   */
+  | { type: 'headKeepers.updated'; headKeepers: Record<CatId, HeadKeeperView | null> }
   /** Published at intermission, and reset to zero when the session returns to idle. */
   | { type: 'leaderboard'; leaderboard: LeaderboardView }
   /** The host ended the session: emitted on entering `summary`. */

@@ -7,7 +7,7 @@ Guidance for Claude Code when working in this repository.
 - **Chat with the user in Vietnamese.** Every reply, question and summary in the conversation is Vietnamese.
 - **Everything in the repo is English**: code, identifiers, comments, commit messages, branch names, log messages, error messages, config keys, file and folder names, test names, and technical terms (state machine, overlay, adapter, snapshot, leaderboard…).
 - **Exception 1 — the design doc stays Vietnamese:** `docs/Miu Arena — Kiến trúc & Setup.md`. Edit it in Vietnamese; do not translate it.
-- **Exception 2 — text shown to viewers is Vietnamese:** overlay labels, toasts, gift lines and chat commands (`!diem`, `!thucdon`) are for Vietnamese viewers. Keep these strings in locale/config files (e.g. `config/` or `packages/shared/src/i18n/vi.ts`), never hard-coded inside logic. The code around them stays English.
+- **Exception 2 — text shown to viewers is Vietnamese:** overlay labels, toasts, gift lines and chat commands (`!diem`) are for Vietnamese viewers. Keep these strings in locale/config files (e.g. `config/` or `packages/shared/src/i18n/vi.ts`), never hard-coded inside logic. The code around them stays English.
 
 ## Project
 
@@ -20,13 +20,13 @@ Component code names: `miu-bridge` (reads the live), `miu-core` (game engine), `
 pnpm monorepo, TypeScript everywhere, Node.js 22 LTS.
 
 - `apps/core`: Fastify + `ws`, `xstate` session machine, `zod` validation, SQLite via `better-sqlite3` + `drizzle-orm`. Contains the bridge adapters in `src/bridge/`: `tiktok.ts` (read-only, the only module importing `tiktok-live-connector`) and `mock.ts` (admin simulation and recording replay).
-- `apps/stage`: Vite + React + `zustand`, 1080×1920 overlay with its own background (`?transparent=1` drops it). Cat clips play in DOM `<video>` elements; PixiJS arrives with the prop images feature. Layout, safe area and toasts live in `config/stage.json`, music and SFX in `config/audio.json`; dev aids are `?guides=1`, `?debug=1`, `?transparent=1`, never on the live URL.
+- `apps/stage`: Vite + React + `zustand`, 1080×1920 overlay with its own background (`?transparent=1` drops it). Cat clips play in DOM `<video>` elements; PixiJS 8 draws only two transparent layers from presenter output: item pictures inside each clip square (`src/PropsLayer.tsx`) and the room-event effect on the full stage behind the panels and cat tiles (`src/EffectsLayer.tsx`); their scenes and the shared `pixi-layer.ts` hook are in `src/pixi/`. Layout, safe area, toasts, page timing, props and room-event effect tuning (`effects`) live in `config/stage.json`, music and SFX in `config/audio.json`; dev aids are `?guides=1`, `?debug=1`, `?transparent=1`, never on the live URL.
 - `apps/admin`: Vite + React + Tailwind.
 - `packages/shared`: event types (`LiveEvent`, `StageEvent`) and shared constants.
-- `tools/studio`: placeholder clip and sound generator and clip checker, driven by the cat manifest (`config/cats.json`); needs ffmpeg.
+- `tools/studio`: placeholder clip, picture and sound generator and checker, driven by the cat manifest (`config/cats.json`) and the item catalog (`config/items.json`); needs ffmpeg.
 - Tests: Vitest.
 
-Ports: core `4000` (HTTP + WS, also serves the stage build at `/stage` and cat clips and sounds at `/assets/cats` and `/assets/sfx`; the dev stage proxies `/assets` to core), stage `5173`, admin `5174`.
+Ports: core `4000` (HTTP + WS, also serves the stage build at `/stage` and cat clips, item pictures, effect pictures and sounds at `/assets/cats`, `/assets/items`, `/assets/effects` and `/assets/sfx`; the dev stage proxies `/assets` to core), stage `5173`, admin `5174`.
 
 ## Commands
 
@@ -36,8 +36,8 @@ pnpm dev        # core + stage + admin in watch mode
 pnpm test       # Vitest
 pnpm typecheck
 pnpm lint
-pnpm studio:placeholders  # generate placeholder cat clips and sounds (gitignored; run once after cloning)
-pnpm studio:check         # confirm every clip in the cat manifest exists at 720×720, 30fps (level-up clips at catClips.levelUpClipSeconds)
+pnpm studio:placeholders  # generate placeholder cat clips, item and effect pictures, and sounds (gitignored; run once after cloning)
+pnpm studio:check         # confirm every clip in the cat manifest exists at 720×720, 30fps (level-up clips at catClips.levelUpClipSeconds), and every item and effect picture is a 512×512 PNG with alpha
 ```
 
 ## Architecture rules
@@ -58,7 +58,7 @@ pnpm studio:check         # confirm every clip in the cat manifest exists at 720
 - Strict TypeScript, ESM, no `any` without a comment explaining why.
 - Validate every external input (TikTok events, WS messages, config files) with `zod` at the boundary.
 - Scoring, team assignment and progression are pure functions with Vitest tests; change a rule only together with its test.
-- Do not commit `.env`, `data/*.db` or raw AI clips.
+- Do not commit `.env`, `data/*.db`, raw AI clips, or cat clips, item and effect pictures and sounds (all gitignored).
 
 ## Agent skills
 

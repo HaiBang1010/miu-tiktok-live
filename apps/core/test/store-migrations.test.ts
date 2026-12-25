@@ -124,9 +124,7 @@ describe('the cat outfit column migration', () => {
     const path = join(dir, 'miu.db');
     migrateUpTo(path, dir, '0003_gifts');
     const old = new Database(path);
-    const insert = old.prepare(
-      'INSERT INTO cats (id, name, level, xp, outfit_id, full, fun, clean) VALUES (?, ?, ?, ?, ?, 90, 80, 70)',
-    );
+    const insert = old.prepare('INSERT INTO cats (id, name, level, xp, outfit_id) VALUES (?, ?, ?, ?, ?)');
     insert.run(1, 'Miu Cam', 4, 3200, null);
     insert.run(2, 'Miu Xám', 2, 1500, 'outfit-a');
     old.close();
@@ -140,9 +138,39 @@ describe('the cat outfit column migration', () => {
 
     const migrated = new Database(path);
     const columns = migrated.prepare('PRAGMA table_info(cats)').all() as { name: string }[];
-    const needs = migrated.prepare('SELECT full, fun, clean FROM cats WHERE id = 2').get();
     migrated.close();
     expect(columns.map((c) => c.name)).not.toContain('outfit_id');
-    expect(needs).toEqual({ full: 90, fun: 80, clean: 70 });
+  });
+});
+
+describe('the cat needs columns migration', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'miu-migrate-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps every cat with its name, level and EXP, and drops the unused needs columns', () => {
+    const path = join(dir, 'miu.db');
+    migrateUpTo(path, dir, '0004_drop_cat_outfit_id');
+    const old = new Database(path);
+    const insert = old.prepare('INSERT INTO cats (id, name, level, xp) VALUES (?, ?, ?, ?)');
+    insert.run(1, 'Miu Cam', 5, 4100);
+    insert.run(3, 'Miu Trắng', 1, 0);
+    old.close();
+
+    const store = openStore(path);
+    expect(store.cats()).toEqual([
+      { id: 1, name: 'Miu Cam', exp: 4100, level: 5 },
+      { id: 3, name: 'Miu Trắng', exp: 0, level: 1 },
+    ]);
+    store.close();
+
+    const migrated = new Database(path);
+    const columns = migrated.prepare('PRAGMA table_info(cats)').all() as { name: string }[];
+    migrated.close();
+    expect(columns.map((c) => c.name).sort()).toEqual(['id', 'level', 'name', 'xp']);
   });
 });

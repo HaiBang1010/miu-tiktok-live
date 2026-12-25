@@ -10,7 +10,7 @@ export default defineConfig(({ command }) => ({
     strictPort: true,
     proxy: {
       '/ws': { target: 'ws://127.0.0.1:4000', ws: true },
-      // Cat clips and sounds are served by core, at the same paths as in the built stage.
+      // Cat clips, item pictures, effect pictures and sounds are served by core, at the same paths as in the built stage.
       '/assets': { target: 'http://127.0.0.1:4000' },
     },
   },

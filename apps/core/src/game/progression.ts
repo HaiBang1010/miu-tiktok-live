@@ -64,6 +64,11 @@ export function weekKey(ms: number, utcOffsetHours: number): string {
   return monday.toISOString().slice(0, 10);
 }
 
+/** Epoch ms of Monday 00:00 at `utcOffsetHours` that starts the week `ms` falls in. */
+export function weekStart(ms: number, utcOffsetHours: number): number {
+  return Date.parse(`${weekKey(ms, utcOffsetHours)}T00:00:00Z`) - utcOffsetHours * HOUR_MS;
+}
+
 /** A player's EXP: lifetime, and for the week `weekKey`. */
 export interface PlayerExp {
   total: number;

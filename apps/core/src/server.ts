@@ -6,6 +6,8 @@ import fastifyWebsocket from '@fastify/websocket';
 import {
   canRestartBridge,
   CAT_CLIPS_DIR,
+  EFFECT_PICTURES_DIR,
+  ITEM_PICTURES_DIR,
   clientMessageSchema,
   SOUNDS_DIR,
   WS_PATH,
@@ -237,6 +239,20 @@ await app.register(fastifyStatic, { root: join(ROOT_DIR, CAT_CLIPS_DIR), prefix:
 await app.register(fastifyStatic, {
   root: join(ROOT_DIR, SOUNDS_DIR),
   prefix: `/${SOUNDS_DIR}/`,
+  decorateReply: false,
+});
+
+// Item pictures, shown on a cat tile while its care action plays (`assets/items/<itemId>.png`).
+await app.register(fastifyStatic, {
+  root: join(ROOT_DIR, ITEM_PICTURES_DIR),
+  prefix: `/${ITEM_PICTURES_DIR}/`,
+  decorateReply: false,
+});
+
+// Room-event effect pictures, drawn behind the panels while the cats dance (`assets/effects/<name>.png`).
+await app.register(fastifyStatic, {
+  root: join(ROOT_DIR, EFFECT_PICTURES_DIR),
+  prefix: `/${EFFECT_PICTURES_DIR}/`,
   decorateReply: false,
 });
 
