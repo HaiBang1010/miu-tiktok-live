@@ -2,6 +2,7 @@ import type { StageConfig } from '@miu/shared';
 import { Assets, Container, Graphics, Sprite, type Application, type Texture } from 'pixi.js';
 import type { RoomEffectView } from '../presenter';
 import type { PixiScene } from './pixi-layer';
+import { createSceneClock, effectFrame } from './scene-time';
 
 /** A repeatable pseudo-random number in [0, 1) for particle `i`, value `k`: the same effect looks the same. */
 function random(i: number, k: number): number {
@@ -10,6 +11,13 @@ function random(i: number, k: number): number {
 }
 
 const between = ({ min, max }: { min: number; max: number }, t: number) => min + (max - min) * t;
+
+/** What the effects layer draws: the presenter's room-event effect, and the time the presenter used. */
+export interface EffectsInput {
+  effect: RoomEffectView | null;
+  /** When the presenter computed `effect` (epoch ms); the scene runs on this time, not its own clock. */
+  now: number;
+}
 
 /** One running effect: its display objects and how to move them at a time since its start. */
 interface Running {
@@ -24,18 +32,20 @@ type EffectsConfig = StageConfig['effects'];
  * Draws the room-event effect the presenter gives it on the full stage, behind
  * every panel and cat tile: fish falling (`fishRain`), confetti and food rising
  * (`buffet`), soft disco beams sweeping (`disco`), as `config.effects` tunes
- * them. It follows the effect's own start and end times, so a stage that
- * connects mid-dance joins in step. A picture that fails to load draws nothing.
+ * them. It runs on the presenter's time (moved on smoothly between updates) and
+ * follows the effect's own start and end, so a stage that connects mid-dance
+ * joins in step and an effect that has ended never starts over. A picture that
+ * fails to load draws nothing.
  */
 export function createEffectsScene(
   app: Application,
   size: { width: number; height: number },
   config: EffectsConfig,
-): PixiScene<RoomEffectView | null> {
+): PixiScene<EffectsInput> {
   let running: Running | null = null;
+  let effect: RoomEffectView | null = null;
+  const clock = createSceneClock();
   const warned = new Set<string>();
-  // A zero fade shows the effect at full strength at once.
-  const fadeMs = Math.max(config.fadeMs, 1);
 
   const stop = () => {
     running?.container.destroy({ children: true });
@@ -71,25 +81,28 @@ export function createEffectsScene(
     });
   };
 
+  /** Draws the effect as it is at the scene's time: started, moved on, or stopped. */
   const tick = () => {
-    if (!running) return;
-    const now = Date.now();
-    const { startedAt, endsAt } = running.view;
-    if (now >= endsAt) {
+    const frame = effectFrame(effect, clock.now(), config.fadeMs);
+    if (!frame || !effect) {
       stop();
       return;
     }
-    running.container.alpha = Math.max(0, Math.min(1, (now - startedAt) / fadeMs, (endsAt - now) / fadeMs));
-    running.animate(now - startedAt);
+    // The same room event keeps running; one started over after a cut gets a fresh start.
+    if (running?.view.id !== effect.id || running.view.startedAt !== effect.startedAt) {
+      stop();
+      start(effect);
+    }
+    if (!running) return;
+    running.container.alpha = frame.alpha;
+    running.animate(frame.elapsedMs);
   };
   app.ticker.add(tick);
 
   return {
-    update(view) {
-      // The same room event keeps running; one started over after a cut gets a fresh start.
-      if (view?.id === running?.view.id && view?.startedAt === running?.view.startedAt) return;
-      stop();
-      if (view) start(view);
+    update(input) {
+      effect = input.effect;
+      clock.sync(input.now);
       tick();
     },
     destroy() {

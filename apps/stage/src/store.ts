@@ -34,21 +34,26 @@ interface StageState {
    * or tick (the presenter owns no clock of its own), computed once per change.
    */
   view: StageView;
+  /** The time `view` was presented at: the Pixi layers draw at the same time. */
+  viewAt: number;
   setSocket: (status: SocketStatus) => void;
   apply: (event: StageEvent) => void;
   tick: () => void;
 }
 
 /** Fires the cues due at `now`, then stores the presenter state with the view it presents. */
-function presentAt(state: PresenterState, now: number): Pick<StageState, 'presenter' | 'view'> {
+function presentAt(state: PresenterState, now: number): Pick<StageState, 'presenter' | 'view' | 'viewAt'> {
   const next = fireCues(state, now);
-  return { presenter: next, view: presenter.present(next, now) };
+  return { presenter: next, view: presenter.present(next, now), viewAt: now };
 }
+
+const startedAt = Date.now();
 
 export const useStage = create<StageState>((set, get) => ({
   socket: 'connecting',
   presenter: presenter.initial,
-  view: presenter.present(presenter.initial, Date.now()),
+  view: presenter.present(presenter.initial, startedAt),
+  viewAt: startedAt,
   setSocket: (socket) => set({ socket }),
   apply: (event) => {
     const now = Date.now();
